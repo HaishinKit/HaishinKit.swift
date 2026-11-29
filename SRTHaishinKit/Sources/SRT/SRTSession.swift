@@ -2,7 +2,7 @@
 import Foundation
 import HaishinKit
 
-actor SRTSession: StreamSession, StreamSessionStatisticsProvider {
+actor SRTSession: StreamSession, StreamSessionStatisticsProvider, StreamSessionMonitoringDriver {
     var connected: Bool {
         get async {
             await connection.connected
@@ -23,6 +23,10 @@ actor SRTSession: StreamSession, StreamSessionStatisticsProvider {
 
     func observeSessionEvents() -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
     func latestSessionEvent() -> StreamSessionEvent? { eventSource.latestEvent }
+
+    func driveNetworkMonitor(resetInterval: Bool) async -> NetworkMonitorEvent? {
+        await connection.updateStatistics(resetInterval: resetInterval)
+    }
 
     func sampleStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
         guard let attempt = eventSource.attemptId, await connection.connected,

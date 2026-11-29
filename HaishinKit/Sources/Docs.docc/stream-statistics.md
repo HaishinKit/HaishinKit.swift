@@ -23,12 +23,45 @@ low-level integrations. Connection snapshots do not include an unrelated stream'
 counters. Use `StreamSession` to combine the connection and its stream, or explicitly call
 `stream.getEncodingStatistics(resetInterval:)`.
 
-These APIs are additive. They keep the existing `StreamSession` and `StreamConvertible`
-requirements, `readyState` consumption, legacy automatic monitoring and bitrate strategies
-unchanged. Optional `StreamSessionStatisticsProvider` and `StreamEncodingStatisticsProvider`
-capabilities supply the new data. Existing custom conformers return `nil` without changes.
-The new sampling baseline is independent of the legacy `NetworkMonitor` baseline; resetting it
-does not reset native SRT interval counters or change the old automatic notification cadence.
+The existing `StreamSession` and `StreamConvertible` requirements remain unchanged. Optional
+`StreamSessionStatisticsProvider` and `StreamEncodingStatisticsProvider` capabilities supply
+data; existing custom conformers return `nil` without changes.
+
+## Migrate legacy monitoring in 2.4
+
+RTMP/SRT no longer start an internal one-second monitoring task. `getStatistics` only measures;
+it does not drive a bitrate strategy. The opt-in recorder schedules its own explicit sampling,
+without dispatching strategy events. RTC uses the canonical snapshots and has no legacy monitor.
+
+Applications that still use a configured legacy bitrate strategy, `RTMPStream.currentFPS`,
+`RTMPStream.info.currentBytesPerSecond`, or cached `SRTConnection.performanceData` must explicitly
+refresh them. For example, own and cancel this task with the application's broadcast lifecycle:
+
+```swift
+let monitoring = Task {
+    while !Task.isCancelled {
+        do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+        _ = await session.updateStatistics(resetInterval: true)
+    }
+}
+// At the end of the broadcast:
+monitoring.cancel()
+```
+
+`RTMPConnection` and `SRTConnection` expose the same `updateStatistics` operation for low-level
+callers. A `false` peek preserves baselines/native intervals and does not dispatch a strategy
+or refresh stream information. The first sample establishes a baseline and returns `nil`.
+Subsequent rates use the actual elapsed monotonic time, not an assumed one-second interval.
+Coordinate one driver per connection. `getStatistics` has a separate interval and never clears
+native SRT interval counters. A resetting legacy refresh also clears SRT's native interval
+metrics; cumulative totals remain cumulative.
+
+This is a behavioral change: strategies and legacy information stay idle unless explicitly
+driven. Existing custom sessions need not adopt `StreamSessionMonitoringDriver`; unsupported
+sessions (including RTC) return `nil` from `updateStatistics`. The examples own their monitoring
+tasks. RTMP acknowledgements run from received-byte progress and continue without any monitoring
+or recorder task. The UInt16 legacy FPS field starts at zero until an interval is measured;
+prefer the optional canonical encoder-output FPS when distinguishing unknown from measured zero.
 
 ## Save one file per broadcast
 

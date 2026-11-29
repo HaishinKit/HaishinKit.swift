@@ -207,7 +207,8 @@ public actor RTMPStream {
         }
     }
     package var outputs: [any StreamOutput] = []
-    private var frameCount: UInt16 = 0
+    private var frameCount: UInt64 = 0
+    private var frameSampleTime: Int64?
     private var audioBuffer: AVAudioCompressedBuffer?
     private var howToPublish: RTMPStream.HowToPublish = .live
     private var continuation: CheckedContinuation<RTMPResponse, any Swift.Error>? {
@@ -776,7 +777,7 @@ extension RTMPStream: _Stream {
                 do {
                     let decodeTimeStamp = sampleBuffer.decodeTimeStamp.isValid ? sampleBuffer.decodeTimeStamp : sampleBuffer.presentationTimeStamp
                     let timedelta = try videoTimestamp.update(decodeTimeStamp)
-                    frameCount += 1
+                    frameCount &+= 1
                     videoFormat = sampleBuffer.formatDescription
                     guard let message = RTMPVideoMessage(streamId: id, timestamp: timedelta, sampleBuffer: sampleBuffer) else {
                         return
@@ -832,9 +833,19 @@ extension RTMPStream: _Stream {
 
     public func dispatch(_ event: NetworkMonitorEvent) async {
         await bitRateStrategy?.adjustBitrate(event, stream: self)
-        currentFPS = frameCount
+        let now = streamMonotonicTime()
+        if case .reset = event {
+            currentFPS = 0
+            info.clear()
+        } else {
+            if let previous = frameSampleTime, now > previous {
+                let fps = Double(frameCount) * 1_000_000_000 / Double(now - previous)
+                currentFPS = UInt16(min(Double(UInt16.max), fps))
+            } else { currentFPS = 0 }
+            info.update(time: now)
+        }
+        frameSampleTime = now
         frameCount = 0
-        info.update()
     }
 }
 

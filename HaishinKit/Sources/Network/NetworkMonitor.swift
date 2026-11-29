@@ -1,109 +1,39 @@
 import Foundation
 
-/// An objec thatt provides the RTMPConnection, SRTConnection's monitoring events.
+/// Caller-driven legacy strategy measurements. No background task is created.
 package final actor NetworkMonitor {
-    /// The error domain codes.
-    public enum Error: Swift.Error {
-        /// An invalid internal stare.
-        case invalidState
-    }
-
-    /// An asynchronous sequence for network monitoring  event.
-    public var event: AsyncStream<NetworkMonitorEvent> {
-        AsyncStream { continuation in
-            self.continuation = continuation
-        }
-    }
-
-    public private(set) var isRunning = false
-    private var timer: Task<Void, Never>? {
-        didSet {
-            oldValue?.cancel()
-        }
-    }
-    private var measureInterval = 3
-    private var currentBytesInPerSecond = 0
-    private var currentBytesOutPerSecond = 0
-    private var previousTotalBytesIn = 0
-    private var previousTotalBytesOut = 0
-    private var previousQueueBytesOut: [Int] = []
-    private var continuation: AsyncStream<NetworkMonitorEvent>.Continuation? {
-        didSet {
-            oldValue?.finish()
-        }
-    }
+    package enum Error: Swift.Error { case invalidState }
     private weak var reporter: (any NetworkTransportReporter)?
+    private var sampler = StreamStatisticsSampler()
+    private var previousQueueBytesOut: [Int] = []
+    private var lastReport: NetworkTransportReport?
 
-    /// Creates a new instance.
-    package init(_ reporter: some NetworkTransportReporter) {
-        self.reporter = reporter
-    }
+    package init(_ reporter: some NetworkTransportReporter) { self.reporter = reporter }
 
-    private func collect() async throws -> NetworkMonitorEvent {
-        guard let report = await reporter?.makeNetworkTransportReport() else {
-            throw Error.invalidState
-        }
-        let totalBytesIn = report.totalBytesIn
-        let totalBytesOut = report.totalBytesOut
-        let queueBytesOut = report.queueBytesOut
-        currentBytesInPerSecond = totalBytesIn - previousTotalBytesIn
-        currentBytesOutPerSecond = totalBytesOut - previousTotalBytesOut
-        previousTotalBytesIn = totalBytesIn
-        previousTotalBytesOut = totalBytesOut
-        previousQueueBytesOut.append(queueBytesOut)
-        let eventReport = NetworkMonitorReport(
-            totalBytesIn: totalBytesIn,
-            totalBytesOut: totalBytesOut,
-            currentQueueBytesOut: queueBytesOut,
-            currentBytesInPerSecond: currentBytesInPerSecond,
-            currentBytesOutPerSecond: currentBytesOutPerSecond
-        )
-        if measureInterval <= previousQueueBytesOut.count {
-            defer {
-                previousQueueBytesOut.removeFirst()
-            }
-            var total = 0
-            for i in 0..<previousQueueBytesOut.count - 1 where previousQueueBytesOut[i] < previousQueueBytesOut[i + 1] {
-                total += 1
-            }
-            if total == measureInterval - 1 {
-                return .publishInsufficientBWOccured(report: eventReport)
-            } else if total == 0 {
-                return .status(report: eventReport)
+    /// A peek leaves rate and congestion baselines unchanged and dispatches nothing.
+    package func collect(resetInterval: Bool) async throws -> NetworkMonitorEvent? {
+        guard let report = await reporter?.makeNetworkTransportReport(resetInterval: resetInterval) else { throw Error.invalidState }
+        if let previous = lastReport {
+            guard report.timestampNanos > previous.timestampNanos else { return nil }
+            if report.totalBytesOut < previous.totalBytesOut || report.totalBytesIn < previous.totalBytesIn {
+                previousQueueBytesOut.removeAll()
             }
         }
-        return .status(report: eventReport)
-    }
-}
-
-extension NetworkMonitor: AsyncRunner {
-    // MARK: AsyncRunner
-    package func startRunning() {
-        guard !isRunning else {
-            return
+        lastReport = report
+        guard let value = sampler.sample(sent: Int64(report.totalBytesOut), received: Int64(report.totalBytesIn),
+            queued: Int64(report.queueBytesOut), layer: "legacy_transport", resetInterval: resetInterval, time: report.timestampNanos) else { return nil }
+        let event = NetworkMonitorReport(totalBytesIn: report.totalBytesIn, totalBytesOut: report.totalBytesOut,
+            currentQueueBytesOut: report.queueBytesOut,
+            currentBytesInPerSecond: Int(clamping: Int64(min(Double(Int64.max).nextDown, value.receiveBitrate / 8))),
+            currentBytesOutPerSecond: Int(clamping: Int64(min(Double(Int64.max).nextDown, value.sendBitrate / 8))))
+        if resetInterval {
+            previousQueueBytesOut.append(report.queueBytesOut)
+            if previousQueueBytesOut.count > 3 { previousQueueBytesOut.removeFirst() }
         }
-        isRunning = true
-        timer = Task {
-            let timer = AsyncStream {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-            }
-            for await _ in timer {
-                do {
-                    let event = try await collect()
-                    continuation?.yield(event)
-                } catch {
-                    continuation?.finish()
-                }
-            }
+        if previousQueueBytesOut.count == 3,
+           previousQueueBytesOut[0] < previousQueueBytesOut[1], previousQueueBytesOut[1] < previousQueueBytesOut[2] {
+            return .publishInsufficientBWOccured(report: event)
         }
-    }
-
-    package func stopRunning() {
-        guard isRunning else {
-            return
-        }
-        isRunning = false
-        timer = nil
-        continuation = nil
+        return .status(report: event)
     }
 }

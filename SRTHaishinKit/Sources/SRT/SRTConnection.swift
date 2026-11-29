@@ -44,6 +44,15 @@ public actor SRTConnection: NetworkConnection {
         socket = SRTSocket()
     }
 
+    /// Explicitly refreshes native interval metrics and configured legacy bitrate strategies.
+    public func updateStatistics(resetInterval: Bool = true) async -> NetworkMonitorEvent? {
+        guard connected, let socket, let monitor = networkMonitor,
+              let event = try? await monitor.collect(resetInterval: resetInterval),
+              self.socket === socket, connected else { return nil }
+        if resetInterval { for stream in streams { await stream.dispatch(event) } }
+        return event
+    }
+
     /// Uses cumulative native counters; resets only this API's rate baseline.
     public func getStatistics(resetInterval: Bool = true) async -> StreamSessionStatistics? {
         guard connected, let socket, let snapshot = await socket.statisticsSnapshot(),
@@ -139,19 +148,7 @@ public actor SRTConnection: NetworkConnection {
                     }
                 }
             }
-            Task {
-                guard let socket else {
-                    return
-                }
-                let networkMonitor = await socket.makeNetworkMonitor()
-                self.networkMonitor = networkMonitor
-                await networkMonitor.startRunning()
-                for await event in await networkMonitor.event {
-                    for stream in streams {
-                        await stream.dispatch(event)
-                    }
-                }
-            }
+            if let socket { networkMonitor = await socket.makeNetworkMonitor() }
         } catch let error as SRTSocket.Error {
             switch error {
             case .rejected(let reason):
@@ -164,12 +161,11 @@ public actor SRTConnection: NetworkConnection {
         }
     }
 
-    /// Closes the connection and its streams, stops network monitoring, and resets the socket.
+    /// Closes the connection and its streams and resets the socket.
     public func close() async {
         guard uri != nil else {
             return
         }
-        await networkMonitor?.stopRunning()
         networkMonitor = nil
         for stream in streams {
             await stream.close()

@@ -306,6 +306,7 @@ final class TVStudioModel: ObservableObject {
                             await stop()
                             return
                         }
+                        _ = await connection.updateStatistics()
                         if let stats = await connection.performanceData {
                             let rate = direction == .send ? stats.mbpsSendRate : stats.mbpsRecvRate
                             let loss = direction == .send ? stats.pktSndLoss : stats.pktRcvLoss
@@ -457,6 +458,7 @@ final class TVStudioModel: ObservableObject {
                             return
                         }
                         if let rtmp = media as? RTMPStream, direction == .receive {
+                            _ = await session.updateStatistics()
                             let info = await rtmp.info
                             networkSummary = String(format: "RTMP RX %.2f Mbps", Double(info.currentBytesPerSecond) * 8 / 1_000_000)
                         } else {

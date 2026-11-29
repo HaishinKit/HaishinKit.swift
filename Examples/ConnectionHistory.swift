@@ -23,6 +23,7 @@ final class ConnectionHistoryModel: ObservableObject {
     @Published var issue: String?
     private let recorder = try! StreamSessionRecorder(store: ConnectionHistoryModel.store)
     private var updatesTask: Task<Void, Never>?
+    private var monitorTask: Task<Void, Never>?
     private var manualAttempt: String?
     private var manualMetadata: StreamSessionRecordingMetadata?
 
@@ -36,7 +37,7 @@ final class ConnectionHistoryModel: ObservableObject {
         }
     }
 
-    deinit { updatesTask?.cancel() }
+    deinit { updatesTask?.cancel(); monitorTask?.cancel() }
 
     private func apply(_ state: StreamSessionRecorderState) async {
         self.state = state
@@ -45,6 +46,13 @@ final class ConnectionHistoryModel: ObservableObject {
 
     func watch(_ session: any StreamSession, protocolName: String, mixer: MediaMixer) async {
         await stop()
+        // The application owns cadence; the library never starts this legacy driver.
+        monitorTask = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                _ = await session.updateStatistics()
+            }
+        }
         let metadata = await metadata(for: session.stream, protocolName: protocolName)
         do {
             try await recorder.start(session: session, metadata: metadata) {
@@ -77,6 +85,8 @@ final class ConnectionHistoryModel: ObservableObject {
     }
 
     func stop() async {
+        monitorTask?.cancel()
+        monitorTask = nil
         await recorder.stop()
         manualAttempt = nil
         await refresh()
