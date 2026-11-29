@@ -36,7 +36,7 @@ import VPXHaishinKit
         let partialCases: [(UInt8, [String?])] = [
             (0, [nil, nil, nil]),
             (1, [nil, nil, "ITU_R_601_4"]),
-            (5, ["ITU_R_2020", nil, "ITU_R_2020"])
+            (5, ["ITU_R_2020", nil, nil])
         ]
         for (space, expected) in partialCases {
             var partial = bytes
@@ -52,6 +52,73 @@ import VPXHaishinKit
         let overridden = try replaceFormat(source, codes: [6, 1, 6], payload: bytes)
         let second = try #require(secondDecoder.decode(overridden).first)
         try expectColors(second, ["SMPTE_C", "ITU_R_709_2", "ITU_R_601_4"])
+    }
+
+    @Test(arguments: VPXVideoCodecSettings.Format.allCases)
+    func unrecognizedExplicitFieldsFallBackToRecognizedAtomBeforeBitstream(format: VPXVideoCodecSettings.Format) throws {
+        let source = try #require(encode(format, count: 1).first)
+        var bytes = try #require(source.dataBuffer).dataBytes()
+        if format == .vp9 { bytes[4] = (bytes[4] & 0x1F) | 0x40 }
+        for fields: [CFString: Any] in [
+            [kCMFormatDescriptionExtension_ColorPrimaries: "ColorPrimaries#4",
+             kCMFormatDescriptionExtension_TransferFunction: "unknown-transfer",
+             kCMFormatDescriptionExtension_YCbCrMatrix: "unknown-matrix"],
+            [kCMFormatDescriptionExtension_ColorPrimaries: 255,
+             kCMFormatDescriptionExtension_TransferFunction: 255,
+             kCMFormatDescriptionExtension_YCbCrMatrix: 255]
+        ] {
+            let decoder = try VPXVideoDecoder(format: format)
+            defer { decoder.invalidate() }
+            let packet = try replaceFormat(source, codes: [6, 7, 6], extensions: fields, payload: bytes)
+            let output = try #require(decoder.decode(packet).first)
+            try expectColors(output, ["SMPTE_C", "SMPTE_240M_1995", "ITU_R_601_4"])
+        }
+    }
+
+    @Test func preservesRepresentablePALAndSMPTE240CodePoints() throws {
+        let source = try #require(encode(.vp9, count: 1).first)
+        for (codes, colors, gamma) in [
+            ([UInt8(5), 5, 5], ["EBU_3213", "UseGamma", "ITU_R_601_4"], 2.8),
+            ([UInt8(7), 4, 6], ["SMPTE_C", "UseGamma", "ITU_R_601_4"], 2.2)
+        ] {
+            let decoder = try VPXVideoDecoder(format: .vp9)
+            defer { decoder.invalidate() }
+            let output = try #require(decoder.decode(replaceFormat(source, codes: codes)).first)
+            try expectColors(output, colors)
+            let image = try #require(output.imageBuffer)
+            let actual = try #require(CVBufferGetAttachment(image, kCVImageBufferGammaLevelKey, nil)?.takeUnretainedValue() as? NSNumber)
+            #expect(abs(actual.doubleValue - gamma) < 0.000001)
+            let description = try #require(output.formatDescription)
+            let described = try #require(CMFormatDescriptionGetExtension(description, extensionKey: kCMFormatDescriptionExtension_GammaLevel) as? NSNumber)
+            #expect(abs(described.doubleValue - gamma) < 0.000001)
+        }
+    }
+
+    @Test func invalidExplicitGammaAndHDRNeverFallBackToSDR() throws {
+        let source = try #require(encode(.vp9, count: 1).first)
+        var bytes = try #require(source.dataBuffer).dataBytes()
+        bytes[4] = (bytes[4] & 0x1F) | 0x40
+        for gamma: Any in [true, -1.0, Double.nan, Double.infinity, "2.2"] {
+            let decoder = try VPXVideoDecoder(format: .vp9)
+            defer { decoder.invalidate() }
+            let packet = try replaceFormat(source, codes: [6, 5, 6], extensions: [
+                kCMFormatDescriptionExtension_TransferFunction: kCVImageBufferTransferFunction_UseGamma,
+                kCMFormatDescriptionExtension_GammaLevel: gamma
+            ], payload: bytes)
+            let output = try #require(decoder.decode(packet).first)
+            try expectColors(output, ["SMPTE_C", nil, "ITU_R_601_4"])
+            let image = try #require(output.imageBuffer)
+            #expect(CVBufferGetAttachment(image, kCVImageBufferGammaLevelKey, nil) == nil)
+        }
+        for code: UInt8 in [16, 18] {
+            let decoder = try VPXVideoDecoder(format: .vp9)
+            defer { decoder.invalidate() }
+            let packet = try replaceFormat(source, codes: [1, code, 1], extensions: [
+                kCMFormatDescriptionExtension_TransferFunction: "unknown-transfer"
+            ], payload: bytes)
+            let output = try #require(decoder.decode(packet).first)
+            try expectColors(output, [nil, nil, nil])
+        }
     }
 
     @Test func explicitMetadataOverridesAtomPerFieldAndClearsGamma() throws {

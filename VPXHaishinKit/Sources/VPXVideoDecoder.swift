@@ -32,7 +32,8 @@ public final class VPXVideoDecoder {
     /// from explicit format-description extensions, falling back per field to recognized
     /// version-1 `vpcC` values and unambiguous VP9 bitstream signals. Unspecified fields
     /// remain unset when no recognized source supplies them. No color
-    /// conversion, HDR labeling or range override is performed. A valid positive finite\n    /// GammaLevel is retained with UseGamma; a missing/invalid exponent leaves the transfer unset.
+    /// conversion, HDR labeling or range override is performed. A valid positive finite
+    /// GammaLevel is retained with UseGamma; a missing/invalid exponent leaves the transfer unset.
     /// Serialize calls with all other operations on this instance.
     /// - Parameter sampleBuffer: A nonempty raw packet with a matching video format
     ///   description and a numeric presentation timestamp.
