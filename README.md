@@ -6,13 +6,14 @@
 [![GitHub license](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](https://raw.githubusercontent.com/HaishinKit/HaishinKit.swift/master/LICENSE.md)
 [![GitHub Sponsor](https://img.shields.io/static/v1?label=Sponsor&message=%E2%9D%A4&logo=GitHub&color=ff69b4)](https://github.com/sponsors/shogo4405)
 
-* Camera and Microphone streaming library via RTMP and SRT for iOS, macOS, tvOS and visionOS.
-* 10th Anniversary🎖️In development for 10 years, with 2,778 commits and 163 releases. Thank you. Since Aug 2, 2015.
+A Swift SDK for capturing, composing, publishing, and playing live audio and video
+on iOS, macOS, tvOS, and visionOS. In development since 2015.
 
 ## 💖 Sponsors
-Do you need additional support? Technical support on Issues and Discussions is provided only to contributors and academic researchers of HaishinKit. By becoming a sponsor, I can provide the support you need.
 
-Sponsor: [$50 per month](https://github.com/sponsors/shogo4405): Technical support via GitHub Issues/Discussions with priority response.
+See the [support guide](https://github.com/HaishinKit/.github/blob/main/SUPPORT.md) for bug reports, questions, and paid development.
+[GitHub Sponsors](https://github.com/sponsors/shogo4405) lists current sponsorship benefits and helps fund
+maintenance and streaming compatibility testing.
 
 ## 🎨 Features
 
@@ -109,6 +110,7 @@ Please make sure to contains `Info.plist` the following values when accessing th
 ## 📃 Documentation
 - [API Documentation](https://docs.haishinkit.com/swift/latest/documentation/)
 - [Migration Guide](HaishinKit/Sources/Docs.docc/migration-guide.md)
+- [Streaming compatibility report](https://docs.haishinkit.com/swift/latest/documentation/haishinkit/streaming-compatibility/)
 
 ## 🌏 Related projects
 Project name    |Notes       |License
