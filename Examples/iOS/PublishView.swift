@@ -408,10 +408,10 @@ struct PublishView: View {
                                 StatusBadge(text: "HDR", color: .purple)
                             }
                             if model.isAudioMuted {
-                                StatusBadge(text: "MUTED", color: .gray)
+                                StatusBadge(text: String(localized: "MUTED"), color: .gray)
                             }
                             if model.isTorchEnabled {
-                                StatusBadge(text: "TORCH", color: .yellow, textColor: .black)
+                                StatusBadge(text: String(localized: "TORCH"), color: .yellow, textColor: .black)
                             }
                             if model.visualEffectItem != .none {
                                 StatusBadge(text: model.visualEffectItem.displayName.uppercased(), color: .cyan)

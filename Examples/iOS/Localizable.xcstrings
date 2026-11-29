@@ -639,6 +639,17 @@
         }
       }
     },
+    "MUTED": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミュート中"
+          }
+        }
+      }
+    },
     "Memory Release Test": {
       "extractionState": "manual",
       "localizations": {
@@ -1020,6 +1031,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "システムPiP"
+          }
+        }
+      }
+    },
+    "TORCH": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライト"
           }
         }
       }

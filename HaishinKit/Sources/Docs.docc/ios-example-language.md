@@ -2,11 +2,17 @@
 
 Use Japanese or English independently of the device's system language.
 
-1. Open **Settings → Apps → HaishinKit → Language** on your iPhone or iPad.
-2. Choose **日本語** or **English**.
+1. Open **Preference → App language** in the example to open its page in Settings.
+2. Select **Language**, then choose **日本語** or **English**.
 3. Return to the example. iOS applies the change by relaunching the app when needed.
 
-The example's **Preference → App language** button opens its page in Settings.
+You can also open Settings directly: **Settings → Apps → HaishinKit** on iOS 18
+and later, or **Settings → HaishinKit** on iOS 16 and 17.
+
+If **Language** is absent, add Japanese or English under **Settings → General →
+Language & Region → Add Language**. Keep the current device language when prompted,
+then return to the app's Settings page to choose its language independently.
+
 Saved connection URLs, stream names, and capture preferences remain stored.
 
 The setting covers the tabs, preferences, publishing controls, playback messages,
