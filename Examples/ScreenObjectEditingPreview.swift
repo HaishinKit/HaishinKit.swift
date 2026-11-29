@@ -235,7 +235,7 @@ private final class PreviewSceneEditor {
         switch kind {
         case .text:
             let text = TextScreenObject(id: id)
-            text.string = "New text"
+            text.string = String(localized: "New text")
             object = text
         case .image:
             let image = ImageScreenObject(id: id)

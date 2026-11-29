@@ -557,7 +557,7 @@ struct PublishView: View {
                             }
                             Button("Cancel", role: .cancel) { }
                         } message: {
-                            Text("Recording saves a copy of your stream to Photos at \(Int(model.videoBitRates)) kbps.")
+                            Text("Recording saves the captured video and audio to Photos.")
                         }
                     }
                 }

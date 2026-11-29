@@ -53,11 +53,11 @@ private struct PreferenceGuideList: View {
             Section("Video Settings") {
                 GuideRow(title: "HDR Video", description: "Captures wider color/brightness range. Requires HDR-capable camera.")
                 GuideRow(title: "Low Latency", description: "Requests lower encoding latency on supported encoders. Image quality may change.")
-                GuideRow(title: "BitRate Mode", description: "Average: Consistent file size\nConstant: Stable quality\nVariable: Best quality")
+                GuideRow(title: "BitRate Mode", description: "Average: Targets an average bitrate\nConstant: Targets a constant bitrate\nVariable: Allows bitrate to vary")
             }
             Section("Capture Settings") {
                 GuideRow(title: "Preview Type", description: "Metal: Fast GPU-based preview.\nSystem PiP: Picture-in-picture preview on supported devices.")
-                GuideRow(title: "Audio Capture", description: "AudioEngine: Most stable\nAudioSource: Direct capture\nStereo: For external mics")
+                GuideRow(title: "Audio Capture", description: "AudioEngine: Audio engine capture\nAudioSource: Direct capture\nStereo: Requests stereo from a supported built-in microphone")
             }
             Section("Debug") {
                 GuideRow(title: "Memory Release Test", description: "Opens PublishView in a sheet to verify memory is properly released when dismissed to help detect memory leaks.")

@@ -113,13 +113,13 @@
         }
       }
     },
-    "AudioEngine: Most stable\nAudioSource: Direct capture\nStereo: For external mics": {
+    "AudioEngine: Audio engine capture\nAudioSource: Direct capture\nStereo: Requests stereo from a supported built-in microphone": {
       "extractionState": "manual",
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "AudioEngine：安定した入力\nAudioSource：直接入力\nステレオ：外部マイク向け"
+            "value": "AudioEngine：オーディオエンジン経由の入力\nAudioSource：直接入力\nステレオ：対応する内蔵マイクでステレオ入力を要求します"
           }
         }
       }
@@ -135,13 +135,13 @@
         }
       }
     },
-    "Average: Consistent file size\nConstant: Stable quality\nVariable: Best quality": {
+    "Average: Targets an average bitrate\nConstant: Targets a constant bitrate\nVariable: Allows bitrate to vary": {
       "extractionState": "manual",
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "平均：一定のファイルサイズ\n固定：安定した画質\n可変：高い画質"
+            "value": "平均：平均ビットレートを指定\n固定：固定ビットレートを指定\n可変：ビットレートの変動を許可"
           }
         }
       }
@@ -727,6 +727,17 @@
         }
       }
     },
+    "New text": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいテキスト"
+          }
+        }
+      }
+    },
     "Normal": {
       "extractionState": "manual",
       "localizations": {
@@ -859,13 +870,13 @@
         }
       }
     },
-    "Recording saves a copy of your stream to Photos at %lld kbps.": {
+    "Recording saves the captured video and audio to Photos.": {
       "extractionState": "manual",
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "配信映像を%lld kbpsで写真ライブラリに保存します。"
+            "value": "撮影した映像と音声を写真ライブラリに保存します。"
           }
         }
       }
