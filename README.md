@@ -15,6 +15,14 @@ See the [support guide](https://github.com/HaishinKit/.github/blob/main/SUPPORT.
 [GitHub Sponsors](https://github.com/sponsors/shogo4405) lists current sponsorship benefits and helps fund
 maintenance and streaming compatibility testing.
 
+## Start here: stream from an iPhone over RTMPS
+
+1. **Check your setup.** HaishinKit 2.3.x requires iOS 15 or later and Xcode 26 or later. See the [requirements](#-requirements) for other platforms and versions.
+2. **Try the iOS example.** Check out [release 2.3.2](https://github.com/HaishinKit/HaishinKit.swift/releases/tag/2.3.2), open `Examples/Examples.xcworkspace`, and run the `Example iOS` scheme on an iPhone. In the example, enter your provider's `rtmps://` ingest URL in **URL** and the stream key in **Name**. If the URL already includes the key, leave **Name** empty.
+3. **Add it to your app.** Use [Swift Package Manager](#-installation) and add the `HaishinKit` and `RTMPHaishinKit` products to your app target. See the [RTMP publish example for 2.3.2](https://github.com/HaishinKit/HaishinKit.swift/blob/2.3.2/RTMPHaishinKit/Sources/Docs.docc/index.md#publish) and the [camera and microphone prerequisites](#-prerequisites).
+
+**What has been tested?** The [streaming compatibility report](https://docs.haishinkit.com/swift/latest/documentation/haishinkit/streaming-compatibility/) records the SDK revision, test setup, and whether the receiver decoded video and audio. The Cloudflare Stream RTMPS-to-HLS result comes from a short macOS test, not an iPhone test or a reconnect test.
+
 ## 🎨 Features
 
 - **Optional AV1 codec (development)**: [AOMHaishinKit](AOMHaishinKit/Sources/Docs.docc/index.md) offers standalone software encoding/decoding and encoder statistics; transport integration is not included.
