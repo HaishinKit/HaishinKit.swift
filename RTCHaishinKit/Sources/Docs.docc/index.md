@@ -29,6 +29,7 @@ await RTCLogger.shared.setLevel(.debug)
 ### Session
 Currently designed to work with the Session API.
 ```swift
+import HaishinKit
 import RTCHaishinKit
 
 await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())

@@ -119,6 +119,45 @@ import VPXHaishinKit
     }
 
     @Test(arguments: RTPVPXPacketizer<Output>.Codec.allCases)
+    func paddingDoesNotInvalidateTheFollowingDelta(codec: RTPVPXPacketizer<Output>.Codec) throws {
+        let output = Output()
+        let receiver = RTPVPXPacketizer<Output>(codec: codec, ssrc: 9, payloadType: 96)
+        receiver.delegate = output
+        receiver.append(packet(Data([codec == .vp8 ? 0x10 : 0x0c]) + keyframe(codec), sequence: 0), now: 0)
+        let wire = Data([0xa0, 96, 0, 1, 0, 1, 95, 144, 0, 0, 0, 9, 0, 0, 0, 4])
+        receiver.append(try RTPPacket(wire, allowPaddingOnly: true), now: 0.01)
+        receiver.append(packet(codec == .vp8 ? Data([0x10, 1, 0, 0]) : Data([0x4c, 0x86]), sequence: 2), now: 0.02)
+        #expect(output.video.count == 2)
+        #expect(output.video.last?.isNotSync == true)
+    }
+
+    @Test(arguments: RTPVPXPacketizer<Output>.Codec.allCases)
+    func aSilentSourceCanBeReplacedWithoutMixingSsrcs(codec: RTPVPXPacketizer<Output>.Codec) {
+        let output = Output()
+        let receiver = RTPVPXPacketizer<Output>(codec: codec, ssrc: 9, payloadType: 96)
+        receiver.delegate = output
+        let key = Data([codec == .vp8 ? 0x10 : 0x0c]) + keyframe(codec)
+        receiver.append(packet(key, sequence: 0), now: 0)
+        func replacement(_ payload: Data, sequence: UInt16, timestamp: UInt32) -> RTPPacket {
+            .init(version: 2, padding: false, extension: false, cc: 0, marker: true, payloadType: 96,
+                  sequenceNumber: sequence, timestamp: timestamp, ssrc: 77, payload: payload)
+        }
+        receiver.append(replacement(key, sequence: 50000, timestamp: 300), now: 0.5)
+        #expect(output.video.count == 1) // The current source is still active.
+        let delta = codec == .vp8 ? Data([0x10, 1, 0, 0]) : Data([0x4c, 0x86])
+        receiver.append(replacement(delta, sequence: 50001, timestamp: 300), now: 1.1)
+        #expect(output.video.count == 1) // Switch, but wait for the new keyframe.
+        receiver.append(replacement(key, sequence: 50002, timestamp: 3300), now: 1.2)
+        #expect(output.video.count == 2)
+        if output.video.count == 2 {
+            let gap = output.video[1].presentationTimeStamp.seconds - output.video[0].presentationTimeStamp.seconds
+            #expect(abs(gap - (1.1 + 1.0 / 30)) < 0.0001)
+        }
+        receiver.append(packet(key, sequence: 1), now: 1.3)
+        #expect(output.video.count == 2) // Late packets from the old source stay isolated.
+    }
+
+    @Test(arguments: RTPVPXPacketizer<Output>.Codec.allCases)
     func timestampsRemainContinuousAcrossRtpWrap(codec: RTPVPXPacketizer<Output>.Codec) {
         let output = Output()
         let receiver = RTPVPXPacketizer<Output>(codec: codec, ssrc: 9, payloadType: 96)

@@ -46,12 +46,15 @@ settings.codec = .av1
 settings.codecFactoryIdentifier = "aom" // Optional when only one factory matches.
 ```
 
-**Transport support is separate from codec registration.** RTCHaishinKit supports VP8/VP9
-publishing and receiving after registration; VP9 uses 8-bit profile 0. See the RTC reference
-for WHIP/WHEP setup and limitations. RTMP and SRT continue to reject publishing formats they
-cannot carry; registration alone does not add their framing or negotiation.
-Codec capability menus should apply transport support as an additional filter. Existing
-H.264/HEVC behavior and standalone AOM/VPX use remain available.
+**Transport support is separate from codec registration.** RTMP supports registered AV1 encoding
+through Enhanced RTMP, in addition to H.264/HEVC. Register before constructing the connection so
+its default advertisement includes AV1 encoding. RTCHaishinKit supports registered VP8/VP9
+publishing and receiving; VP9 uses 8-bit profile 0. SRT and RTC continue to reject AV1,
+and VP8/VP9 registration does not enable publishing through RTMP or SRT.
+Capability menus should apply transport support as an additional filter. Existing H.264/HEVC
+behavior and standalone AOM/VPX use remain available. See
+[AV1 publishing](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/av1-publishing)
+and the RTC reference for WHIP/WHEP setup and limitations.
 
 ## The common interface
 

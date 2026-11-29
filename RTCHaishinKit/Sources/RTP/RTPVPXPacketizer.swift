@@ -24,14 +24,19 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     private var frameTimestamp: UInt32?
     private var expectedSequence: UInt16?
     private var receivingSSRC: UInt32?
+    private var lastSourcePacketAt: TimeInterval?
+    private var lastFramePacketAt: TimeInterval?
+    private var sourceTimestampAnchor: (rtp: UInt32, pts: Int64)?
     private var formatDescription: CMFormatDescription?
     private var needsKeyframe = true
     private static var maximumFrameBytes: Int { 16 * 1024 * 1024 }
-    private lazy var jitterBuffer: RTPJitterBuffer<RTPVPXPacketizer> = {
+    private lazy var jitterBuffer = makeJitterBuffer()
+
+    private func makeJitterBuffer() -> RTPJitterBuffer<RTPVPXPacketizer> {
         let buffer = RTPJitterBuffer<RTPVPXPacketizer>()
         buffer.delegate = self
         return buffer
-    }()
+    }
 
     init(codec: Codec, ssrc: UInt32, payloadType: UInt8) {
         self.codec = codec
@@ -40,10 +45,34 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     }
 
     func append(_ packet: RTPPacket) {
+        append(packet, now: Date.timeIntervalSinceReferenceDate)
+    }
+
+    func append(_ packet: RTPPacket, now: TimeInterval) {
         guard packet.payloadType == payloadType else { return }
-        if let receivingSSRC, receivingSSRC != packet.ssrc { return }
+        if receivingSSRC == nil, packet.payload.isEmpty { return }
+        if let receivingSSRC, receivingSSRC != packet.ssrc {
+            // A silent source may be replaced on the same MID. Do not mix two
+            // active SSRCs; a replacement must start a frame and obtain a valid keyframe.
+            if let previous = lastSourcePacketAt, now < previous { lastSourcePacketAt = now; return }
+            guard let previous = lastSourcePacketAt, now.isFinite, now - previous >= 1,
+                  let descriptor = descriptor(packet.payload), descriptor.start else { return }
+            sourceTimestampAnchor = nil
+            if let previousFrame = lastFramePacketAt {
+                let elapsed = CMTime(seconds: max(0, now - previousFrame), preferredTimescale: 90000)
+                guard elapsed.isNumeric, elapsed.value >= 0, extendedTimestamp <= Int64.max - elapsed.value else { return }
+                sourceTimestampAnchor = (packet.timestamp, extendedTimestamp + elapsed.value)
+            }
+            lastReceivedTimestamp = nil
+            formatDescription = nil
+            expectedSequence = nil
+            needsKeyframe = true
+            resetFrame()
+            jitterBuffer = makeJitterBuffer()
+        }
         receivingSSRC = packet.ssrc
-        jitterBuffer.append(packet)
+        if !packet.payload.isEmpty { lastSourcePacketAt = now }
+        jitterBuffer.append(packet, now: now)
     }
 
     func append(_ sample: CMSampleBuffer, lambda: (RTPPacket) -> Void) {
@@ -98,6 +127,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
             needsKeyframe = true
         }
         expectedSequence = packet.sequenceNumber &+ 1
+        if packet.padding && packet.payload.isEmpty { return }
         guard let descriptor = descriptor(packet.payload) else {
             resetFrame()
             needsKeyframe = true
@@ -148,6 +178,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
             sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1,
             sampleSizeArray: &size, sampleBufferOut: &sample) == noErr, let sample else { return }
         sample.isNotSync = !header.isKeyframe
+        lastFramePacketAt = lastSourcePacketAt
         delegate?.packetizer(self, didOutput: sample)
     }
 
@@ -236,6 +267,9 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     private func presentationTime(_ value: UInt32) -> CMTime {
         if let previous = lastReceivedTimestamp {
             extendedTimestamp += Int64(Int32(bitPattern: value &- previous))
+        } else if let anchor = sourceTimestampAnchor {
+            extendedTimestamp = anchor.pts + Int64(Int32(bitPattern: value &- anchor.rtp))
+            sourceTimestampAnchor = nil
         } else {
             extendedTimestamp = Int64(value)
         }

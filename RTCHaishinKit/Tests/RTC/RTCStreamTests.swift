@@ -47,8 +47,14 @@ import VPXHaishinKit
             let packet = RTPPacket(version: 2, padding: false, extension: false, cc: 0, marker: true,
                 payloadType: value.0, sequenceNumber: UInt16(index), timestamp: 90000, ssrc: 1, payload: value.1)
             track.didReceiveMessage(packet.data)
+            if value.0 == 96 {
+                track.didReceiveMessage(Data([0xa0, 96, 0, 1, 0, 1, 95, 144, 0, 0, 0, 1, 0, 0, 0, 4]))
+                let delta = RTPPacket(version: 2, padding: false, extension: false, cc: 0, marker: true,
+                    payloadType: 96, sequenceNumber: 2, timestamp: 93000, ssrc: 1, payload: Data([0x10, 1, 0, 0]))
+                track.didReceiveMessage(delta.data)
+            }
         }
-        #expect(output.codecs == [.vp8, .vp9])
+        #expect(output.codecs == [.vp8, .vp8, .vp9])
         await stream.close()
     }
     @Test func registeredVpxPublishingCreatesMatchingNativeOffers() async throws {

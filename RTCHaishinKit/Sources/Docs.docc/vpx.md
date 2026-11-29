@@ -46,6 +46,13 @@ after a fragmented frame is lost. Loss recovery still depends on the sender
 providing periodic keyframes. Codec registration does not add VP8/VP9 support to
 other transports.
 
+Padding-only bandwidth probes advance the RTP sequence without invalidating a
+frame. Sequential SSRC replacement on the same track is accepted at a new frame
+boundary after the active source has sent no media for at least one second. The
+receiver clears the old reassembly state, waits for a valid keyframe, and maps the
+new timestamp origin onto its existing timeline using the elapsed inactivity.
+This does not combine concurrently active sources or enable simulcast.
+
 ## Development verification
 
 This is a development check, not release verification. Tested on 2026-11-29 with

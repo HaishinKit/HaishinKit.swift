@@ -126,15 +126,19 @@ class RTCTrack: RTCChannel {
         // RTCP shares this callback when RTP/RTCP multiplexing is negotiated.
         guard message.count >= 2, !(192...223).contains(message[1]) else { return }
         do {
-            let packet = try RTPPacket(message)
+            let packet = try RTPPacket(message, allowPaddingOnly: true)
             // The local receive description retains all offered codecs. Route by
             // the actual negotiated RTP payload type rather than the offer's first entry.
-            if let receiver = receivingPacketizers[packet.payloadType] {
-                receiver.append(packet)
-            } else if let receiver = try makePacketizer(payloadType: packet.payloadType) {
+            let receiver: (any RTPPacketizer)?
+            if let existing = receivingPacketizers[packet.payloadType] {
+                receiver = existing
+            } else {
+                receiver = try makePacketizer(payloadType: packet.payloadType)
                 receivingPacketizers[packet.payloadType] = receiver
-                receiver.append(packet)
             }
+            // Preserve the existing empty-payload behavior of H.264 and Opus.
+            guard let receiver, !packet.payload.isEmpty || receiver is RTPVPXPacketizer<RTCTrack> else { return }
+            receiver.append(packet)
         } catch {
             logger.warn(error)
         }
