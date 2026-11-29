@@ -14,6 +14,7 @@ It also offers common processing across each module.
 | Module | Description |
 |:-|:-|
 | HaishinKit | This module. |
+| LottieHaishinKit | Optional Lottie animation screen objects. |
 | RTMPHaishinKit | Provides the RTMP protocol stack. |
 | SRTHaishinKit | Provides the SRT protocol stack. |
 | RTCHaishinKit | Provides the WebRTC WHEP/WHIP protocol stack. Currently in alpha. |
@@ -95,14 +96,20 @@ try session.connect {
 
 ## Topics
 
+### Compatibility reports
+
+- <doc:streaming-compatibility>
+
 ### Codec capabilities
 
 - <doc:av1-playback>
+- <doc:video-codec-registration>
 
 ### Example applications
 
 - <doc:macOS-debug-app>
 - <doc:codec-support>
+- <doc:visionos-studio>
 
 ### Migration
 
@@ -112,3 +119,5 @@ try session.connect {
 ### Scenes
 
 - <doc:scene-files>
+- <doc:test-signal>
+- <doc:web-view-screen-object>

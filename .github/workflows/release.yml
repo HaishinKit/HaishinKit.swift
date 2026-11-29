@@ -9,11 +9,15 @@ on:
         description: 'Release tag to build the macOS example and publish documentation for'
         required: true
         type: string
+      macos_only:
+        description: 'Rebuild only the macOS release assets'
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
   macos-example:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     permissions:
       contents: write
@@ -36,9 +40,9 @@ jobs:
           fi
           git show-ref --verify "refs/tags/$RELEASE_VERSION"
       - name: Select Xcode version
-        run: sudo xcode-select -s '/Applications/Xcode_26.6.app'
+        run: /usr/bin/ruby scripts/with_xcode.rb --github-env
       - name: Setup Ruby
-        uses: ruby/setup-ruby@20eb24b0d509e2b9ed9b6d42ddfeb992915e0564 # v1.341.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: .ruby-version
           bundler-cache: true
@@ -47,7 +51,12 @@ jobs:
       - name: Build, verify and sign Apple Silicon macOS updates
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
-        run: bundle exec fastlane macos_example "version:$RELEASE_VERSION" updates:true
+        # The license build phase uses /usr/bin/ruby, which must not inherit
+        # Bundler's Ruby-version-specific RUBYOPT, RUBYLIB, or gem paths.
+        run: >-
+          bundle exec ruby -rbundler -e
+          'Bundler.with_unbundled_env { load Gem.bin_path("fastlane", "fastlane") }'
+          -- macos_example "version:$RELEASE_VERSION" updates:true
       - name: Upload macOS example to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +83,8 @@ jobs:
           fi
           gh release upload "$RELEASE_VERSION" "${assets[@]}" --clobber
   build:
-    runs-on: macos-26
+    if: ${{ !inputs.macos_only }}
+    runs-on: xcode-27
     env:
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
     steps:
@@ -90,9 +100,9 @@ jobs:
             exit 1
           fi
       - name: Select Xcode version
-        run: sudo xcode-select -s '/Applications/Xcode_26.6.app'
+        run: /usr/bin/ruby scripts/with_xcode.rb --github-env
       - name: Setup Ruby
-        uses: ruby/setup-ruby@20eb24b0d509e2b9ed9b6d42ddfeb992915e0564 # v1.341.0
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: .ruby-version
           bundler-cache: true

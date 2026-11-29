@@ -6,12 +6,13 @@ Standalone software AV1 encoding and decoding.
     @PageImage(purpose: card, source: "aomhaishinkit-card.png", alt: "AV1 video frame divided into coding blocks")
 }
 
-This optional product exposes ``AOMVideoEncoder``, ``AOMVideoDecoder``, and
-``AOMVideoCodecSettings`` without depending on the `HaishinKit` target. Applications
-such as VQMetrix can call it directly. The existing `VideoCodec`, codec registration,
-MediaMixer and codec selection are unchanged by importing this product. RTMPHaishinKit
-can publish its encoded samples through Enhanced RTMP; see
-[AV1 publishing](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/av1-publishing).
+This optional product retains its standalone encoder/decoder API and adds
+``AOMVideoCodecFactory`` for application-wide registration with the common `VideoCodecConvertible` interface.
+The optional product depends on HaishinKit; the core target does not depend on the native codec.
+Registering the factory enables AV1 selection for RTMP publishing. SRT and RTC do not support AV1.
+See [AV1 publishing](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/av1-publishing).
+See [video codec registration](https://docs.haishinkit.com/swift/latest/documentation/haishinkit/video-codec-registration)
+for lifecycle, internal selection and input conversion.
 
 ## Installation
 
@@ -58,10 +59,6 @@ or serial executor. Software compression runs on that caller; use a worker execu
 for UI applications. The APIs throw errors directly rather than dropping outputs
 through an asynchronous continuation.
 
-Encoded samples include an `av1C` configuration atom in their format description,
-derived from the emitted sequence header. The packet payload remains raw low-overhead
-AV1 OBUs, so a muxer can send configuration before the first coded frame.
-
 ## Settings and lifecycle
 
 AV1 uses 8-bit SDR 4:2:0. The encoder accepts only video-range planar
@@ -95,7 +92,7 @@ read/write MP4, IVF, or WebM files, nor add RTP/Enhanced RTMP/TS framing.
 Only decoded pixel range is signaled here; interpreting and attaching container colorimetry remains the caller’s responsibility.
 
 Encoding and decoding follow the package's existing platform minimums; this module
-does not depend on VideoToolbox pixel transfer. The libaom 3.15.3 artifact supports arm64, including Apple silicon
+does not require VideoToolbox pixel transfer for standalone encoders or matching I420 input. Registered adapters use pixel transfer for conversion and scaling on iOS/tvOS 16 and later and macOS 12 and later; iOS/tvOS 15 require matching I420 input. The libaom 3.15.3 artifact supports arm64, including Apple silicon
 simulators; it does not include Intel slices. Preserve the libaom LICENSE and PATENTS
 notices from libaom-xcframework when distributing an app.
 

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <title>Lottie animation composition</title>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#0F766E"/>
+      <stop offset="1" stop-color="#134E4A"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#background)"/>
+  <g transform="translate(214 74) scale(1.65)" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 42V24h64" opacity=".4"/>
+    <path d="M32 54V34h64" opacity=".65"/>
+    <rect x="42" y="44" width="64" height="60" rx="8"/>
+    <path d="M66 60 86 74 66 88Z" fill="white" stroke="none"/>
+    <path d="M22 78h10M16 92h16"/>
+  </g>
+</svg>

@@ -40,8 +40,14 @@ public struct ScreenObjectFactory {
                 try? container.addChild(make(child))
             }
             screenObject = container
+        case TestSignalScreenObject.type:
+            screenObject = TestSignalScreenObject(id: snapshot.id)
         case ImageScreenObject.type:
             screenObject = ImageScreenObject(id: snapshot.id)
+        #if canImport(WebKit) && !os(tvOS)
+        case WebViewScreenObject.type:
+            screenObject = WebViewScreenObject(id: snapshot.id)
+        #endif
         case TextScreenObject.type:
             screenObject = TextScreenObject(id: snapshot.id)
         case VideoScreenObject.type:

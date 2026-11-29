@@ -55,13 +55,35 @@ import Testing
         #expect(RTMPVideoMessage(streamId: 1, timestamp: 0, formatDescription: description) == nil)
     }
 
-    @Test func streamAcceptsAOMOutputStartingAtZero() async throws {
+    @Test(arguments: [false, true]) func streamAcceptsAV1StartingAtZero(registered: Bool) async throws {
         let encoder = try AOMVideoEncoder(settings: .init(videoSize: CGSize(width: 64, height: 48)))
         defer { encoder.invalidate() }
         let first = try #require(encoder.encode(frame(0)).first)
+        try await RTMPAV1FactoryRegistration.ready.value
+        #expect(RTMPConnection.supportedFourCcList.contains("av01"))
+        let advertised = RTMPConnection.supportedVideoFourCcInfoMap["av01"] as? Int ?? 0
+        #expect(advertised & 2 != 0)
         let connection = RTMPConnection()
         let stream = RTMPStream(connection: connection)
-        let publishing = Task { try await stream.publish("av1", metadata: { _ in nil }) }
+        if registered {
+            try await stream.setVideoSettings(.init(videoSize: .init(width: 64, height: 48), bitRate: 1_000_000, expectedFrameRate: 30, codec: .av1))
+            await stream.append(try frame(0)) // Establish input metadata before publish; no encoder is running yet.
+        }
+        await #expect {
+            try await stream.setVideoSettings(.init(codec: .vp9))
+        } throws: { error in
+            if case RTMPStream.Error.unsupportedCodec = error { return true }
+            return false
+        }
+        await #expect(throws: VideoCodecError.notRegistered) {
+            try await stream.setVideoSettings(.init(codec: .av1, codecFactoryIdentifier: "missing"))
+        }
+        let publishing = Task {
+            try await stream.publish("av1", metadata: { generated in
+                if registered { #expect(generated["videocodecid"] as? String == "av01") }
+                return nil
+            })
+        }
         let deadline = ContinuousClock.now.advanced(by: .seconds(30))
         while await stream.readyState != .publish && ContinuousClock.now < deadline { await Task.yield() }
         try #require(await stream.readyState == .publish)
@@ -74,7 +96,7 @@ import Testing
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(await stream.info.byteCount == before)
-        await stream.append(first)
+        await stream.append(registered ? try frame(0) : first)
         let configuration = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: first.formatDescription))
         let coded = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, sampleBuffer: first))
         let expected = before + configuration.payload.count + coded.payload.count

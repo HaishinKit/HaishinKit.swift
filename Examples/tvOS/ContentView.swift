@@ -58,6 +58,7 @@ struct ContentView: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 30) {
                                 connectionControls
+                                SampleLicenseButton()
                                 if studio.direction == .send { sourceControls }
                                 if let error = studio.errorMessage {
                                     VStack(alignment: .leading, spacing: 14) {

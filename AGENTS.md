@@ -9,6 +9,14 @@
 - Failure-reporting helpers must work even when dependency installation or `ruby/setup-ruby` fails: use runner-provided Ruby without Bundler or additional gems.
 - If Ruby cannot reasonably satisfy a requirement, explain the constraint before introducing another scripting language.
 
+# Streaming interoperability before minor releases
+
+- Before releasing a new minor version, use the shared `haishinkit-stream-interop` skill to verify the releasing Swift implementation against localhost MediaMTX and the configured Cloudflare Stream RTMPS, SRT, and WHIP endpoints. Do not expand the local server matrix without a request.
+- Use the Swift-generated test signal as the common source across Swift/Kotlin checks. Verify publishing and receiving, decoded video and non-silent audio, startup time, receiver latency, freezes, and A/V synchronization where measurable. Record the measurement boundary and clock uncertainty; report unavailable metrics explicitly.
+- Update the English DocC article at `HaishinKit/Sources/Docs.docc/streaming-compatibility.md` and its Japanese companion at `HaishinKit/Sources/Docs.docc/streaming-compatibility-ja.md` with the release version, measured code revision, environment, protocol/codec settings, results, evidence, and limitations before tagging. Keep MediaMTX and Cloudflare Stream in separate sections. Curate the English article in the DocC Topics list. Missing credentials, unsupported test conditions, skipped tests, and failures are not successful verification; resolve them or obtain an explicit release exception.
+- Keep these source paths and the generated latest-report URL stable and update them for each minor release; lead each edition with the exact release version, tag, and test date, and keep the measured commit hash as supplemental reproducibility information. Do not label development-run evidence as release verification. Git history preserves earlier editions. Write concise reports: keep results, conditions, retries, and untested items; put detailed reproducibility data in a supplement and maintenance instructions here. English is primary, Japanese is the maintainer's companion translation, and each repository reports its own SDK results for sponsors and adopters. Retain the actual measurement date and revision when carrying evidence forward; do not present old observations as a new test. Patch releases still require affected-case checks rather than an automatic full matrix.
+- Rerun affected cases after executable code changes. Documentation-only result commits must identify the original measured revision and do not require repeating identical measurements. Keep credentials out of source, logs, and published results.
+
 # Example applications
 
 - Do not add or reintroduce VoiceOver-specific actions for adding, selecting, or editing ScreenObjects in the example apps. Keep accessibility labels on standard controls.
@@ -24,3 +32,15 @@
 - Check existing README statements against the current implementation and build configuration. Update or remove obsolete version assumptions, unsupported claims, and stale instructions when editing the document.
 - Prefer representative screenshots of actual example applications, labeled accurately. Keep sample UI details out of the library feature list.
 - Apply this same policy across KaiwaKit and the HaishinKit Swift, Kotlin, and Dart repositories.
+
+# Local and CI toolchain
+
+- `.xcode-version` is the shared Xcode version for local validation, review CI, and release jobs. Run local checks through `ruby scripts/with_xcode.rb COMMAND`, for example `ruby scripts/with_xcode.rb bundle exec fastlane review`. The helper selects the pinned Xcode without changing the system-wide selection and stops when it is unavailable.
+- Keep the review lane as the shared test entry point. Match CI environment flags (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` and `SWIFT_BACKTRACE=interactive=no`) when reproducing CI. Record any deliberate exclusions, such as camera/microphone tests; a partial local run is not an equivalent full CI result.
+- When changing `.xcode-version`, confirm that the selected GitHub runner image includes that version. The `xcode-27` runner is currently GitHub’s preview image; OS and runner image revisions can still differ from a local Mac.
+
+# Public API documentation
+
+- Every public API must have DocC documentation, including types, initializers, properties, methods, enum cases, and public protocol requirements.
+- Document parameters, return values, errors, units, valid ranges, availability, ownership, concurrency, and lifecycle constraints where applicable. Keep codec-layer capabilities distinct from transport support and runtime guarantees.
+- When adding or changing public APIs, check documentation coverage and generate the affected DocC references. Update existing descriptions when the implementation or supported behavior changes.

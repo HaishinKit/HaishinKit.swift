@@ -1,193 +1,127 @@
 import AVFoundation
-import CoreFoundation
-import VideoToolbox
-#if canImport(UIKit)
-import UIKit
-#endif
 
+/// Selects a strategy and owns its output measurements on the stream's serial executor.
 final class VideoCodec {
-    static let frameInterval: Double = 0.0
+    private let legacy = VideoToolboxCodec()
+    private var strategy: (any VideoCodecConvertible)?
+    private var decodingCodec: VideoCodecType?
+    private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
+    private var running = false
+    private var lastPresentationTime: CMTime?
+    private var outputContext: VideoCodecOutputContext?
+    private var currentOutput: VideoCodecOutputHandler?
+    private var nextGeneration: Int64 = 0
+    private(set) var settings: VideoCodecSettings = .default
 
-    var settings: VideoCodecSettings = .default {
-        didSet {
-            let invalidateSession = settings.invalidateSession(oldValue)
-            if invalidateSession {
-                self.invalidateSession = invalidateSession
-            } else {
-                settings.apply(self, rhs: oldValue)
-            }
-        }
-    }
-    var passthrough = true
+    /// Atomic counters for the active encoding context; nil before input, during decoding, or after stop.
+    var encodingStatistics: VideoCodecOutputStatistics? { outputContext?.snapshot }
+    /// Compressed sample bytes emitted by the active context, before muxing/network submission.
+    var totalBytes: Int64? { encodingStatistics?.totalBytes }
+    /// Number of nonempty compressed video sample buffers emitted by the active context.
+    var totalOutputBuffers: Int64? { encodingStatistics?.totalOutputBuffers }
+
+    deinit { outputContext?.invalidate(); continuation?.finish(); strategy?.invalidate() }
+
     var outputStream: AsyncStream<CMSampleBuffer> {
         AsyncStream { continuation in
+            self.continuation?.finish()
             self.continuation = continuation
+            resetOutputContext()
         }
     }
-    var frameInterval = VideoCodec.frameInterval
-    private var startedAt: CMTime = .zero
-    private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
-    private var invalidateSession = true
-    private var presentationTimeStamp: CMTime = .zero
-    private(set) var isRunning = false
-    private(set) var inputFormat: CMFormatDescription? {
-        didSet {
-            guard inputFormat != oldValue else {
-                return
-            }
-            invalidateSession = true
-            outputFormat = nil
-        }
-    }
-    private(set) var session: (any VTSessionConvertible)? {
-        didSet {
-            oldValue?.invalidate()
-            invalidateSession = false
-        }
-    }
-    private(set) var outputFormat: CMFormatDescription?
 
-    func append(_ sampleBuffer: CMSampleBuffer) {
-        guard isRunning else {
-            return
-        }
-        do {
-            inputFormat = sampleBuffer.formatDescription
-            if invalidateSession {
-                if sampleBuffer.formatDescription?.isCompressed == true {
-                    session = try VTSessionMode.decompression.makeSession(self)
-                } else {
-                    session = try VTSessionMode.compression.makeSession(self)
-                }
-            }
-            guard let session, let continuation else {
-                return
-            }
-            if sampleBuffer.formatDescription?.isCompressed == true {
-                try session.convert(sampleBuffer, continuation: continuation)
+    func configure(_ settings: VideoCodecSettings) throws {
+        if let codec = settings.codec {
+            let factory = try VideoCodecRegistry.shared.resolve(codec, operation: .encode, identifier: settings.codecFactoryIdentifier)
+            let configuration = try settings.codecConfiguration
+            if self.settings.codec == codec, self.settings.codecFactoryIdentifier == settings.codecFactoryIdentifier,
+               self.settings.videoSize == settings.videoSize,
+               self.settings.maxKeyFrameIntervalDuration == settings.maxKeyFrameIntervalDuration,
+               self.settings.scalingMode == settings.scalingMode,
+               self.settings.bitRateMode == settings.bitRateMode, decodingCodec == nil, let strategy {
+                try strategy.update(configuration)
             } else {
-                if useFrame(sampleBuffer.presentationTimeStamp) {
-                    try session.convert(sampleBuffer, continuation: continuation)
-                    presentationTimeStamp = sampleBuffer.presentationTimeStamp
+                let replacement = try factory.make(codec, operation: .encode, configuration: configuration)
+                resetOutputContext()
+                strategy?.invalidate()
+                legacy.stopRunning()
+                strategy = replacement
+                lastPresentationTime = nil
+            }
+        } else {
+            guard settings.codecFactoryIdentifier == nil else { throw VideoCodecError.invalidConfiguration }
+            if self.settings.codec != nil || decodingCodec != nil || settings.invalidateSession(self.settings) {
+                resetOutputContext()
+                legacy.stopRunning()
+            }
+            strategy?.invalidate()
+            strategy = nil
+            legacy.settings = settings
+        }
+        decodingCodec = nil
+        self.settings = settings
+    }
+
+    func append(_ sample: CMSampleBuffer) {
+        guard running, let continuation else { return }
+        do {
+            if sample.formatDescription?.isCompressed == true {
+                guard let format = sample.formatDescription else { throw VideoCodecError.invalidInput }
+                let type = VideoCodecType(rawValue: format.mediaSubType.rawValue)
+                if decodingCodec != type {
+                    let factory = try VideoCodecRegistry.shared.resolve(type, operation: .decode, preferBuiltin: true)
+                    let replacement = try factory.make(type, operation: .decode, configuration: .init())
+                    resetOutputContext()
+                    strategy?.invalidate()
+                    legacy.stopRunning()
+                    strategy = replacement
+                    decodingCodec = type
                 }
+                try strategy?.convert(sample, output: outputHandler(for: .decode, continuation))
+            } else if settings.codec != nil {
+                if strategy == nil || decodingCodec != nil { try configure(settings) }
+                guard let strategy else { throw VideoCodecError.notRegistered }
+                if settings.frameInterval > 0, let lastPresentationTime,
+                   sample.presentationTimeStamp.seconds - lastPresentationTime.seconds < settings.frameInterval { return }
+                try strategy.convert(sample, output: outputHandler(for: .encode, continuation))
+                lastPresentationTime = sample.presentationTimeStamp
+            } else {
+                if decodingCodec != nil {
+                    resetOutputContext()
+                    strategy?.invalidate(); strategy = nil; decodingCodec = nil
+                }
+                legacy.startRunning()
+                legacy.setOutput(outputHandler(for: .encode, continuation))
+                legacy.append(sample)
             }
-        } catch {
-            logger.warn(error)
-        }
+        } catch { logger.warn("Video codec conversion failed:", error) }
     }
 
-    func makeImageBufferAttributes(_ mode: VTSessionMode) -> [NSString: AnyObject]? {
-        switch mode {
-        case .compression:
-            var attributes: [NSString: AnyObject] = [:]
-            if let inputFormat {
-                // Specify the pixel format of the uncompressed video.
-                attributes[kCVPixelBufferPixelFormatTypeKey] = inputFormat.mediaSubType.rawValue as CFNumber
-            }
-            return attributes.isEmpty ? nil : attributes
-        case .decompression:
-            var attributes: [NSString: AnyObject] = [
-                kCVPixelBufferIOSurfacePropertiesKey: NSDictionary(),
-                kCVPixelBufferMetalCompatibilityKey: kCFBooleanTrue
-            ]
-            if inputFormat?.isHDR == true {
-                attributes[kCVPixelBufferPixelFormatTypeKey] = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange as CFNumber
-            }
-            return attributes
-        }
-    }
-
-    func makeCompressionOptions() -> Set<VTSessionOption> {
-        var options = settings.makeOptions()
-        // Preserve the source colorimetry in the encoded bitstream and format description.
-        for (extensionKey, optionKey) in [
-            (kCMFormatDescriptionExtension_ColorPrimaries, VTSessionOptionKey.colorPrimaries),
-            (kCMFormatDescriptionExtension_TransferFunction, VTSessionOptionKey.transferFunction),
-            (kCMFormatDescriptionExtension_YCbCrMatrix, VTSessionOptionKey.YCbCrMatrix)
-        ] {
-            if let inputFormat, let value = CMFormatDescriptionGetExtension(inputFormat, extensionKey: extensionKey) {
-                options.insert(.init(key: optionKey, value: value))
-            }
-        }
-        return options
-    }
-
-    private func useFrame(_ presentationTimeStamp: CMTime) -> Bool {
-        guard startedAt <= presentationTimeStamp else {
-            return false
-        }
-        guard self.presentationTimeStamp < presentationTimeStamp else {
-            return false
-        }
-        guard Self.frameInterval < frameInterval else {
-            return true
-        }
-        return frameInterval <= presentationTimeStamp.seconds - self.presentationTimeStamp.seconds
-    }
-
-    #if os(iOS) || os(tvOS) || os(visionOS)
-    @objc
-    private func applicationWillEnterForeground(_ notification: Notification) {
-        invalidateSession = true
-    }
-
-    @objc
-    private func didAudioSessionInterruption(_ notification: Notification) {
-        guard
-            let userInfo: [AnyHashable: Any] = notification.userInfo,
-            let value: NSNumber = userInfo[AVAudioSessionInterruptionTypeKey] as? NSNumber,
-            let type = AVAudioSession.InterruptionType(rawValue: value.uintValue) else {
-            return
-        }
-        switch type {
-        case .ended:
-            invalidateSession = true
-        default:
-            break
-        }
-    }
-    #endif
-}
-
-extension VideoCodec: Runner {
-    // MARK: Running
-    func startRunning() {
-        guard !isRunning else {
-            return
-        }
-        #if os(iOS) || os(tvOS) || os(visionOS)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(self.didAudioSessionInterruption),
-            name: AVAudioSession.interruptionNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(self.applicationWillEnterForeground),
-            name: UIApplication.willEnterForegroundNotification,
-            object: nil
-        )
-        #endif
-        startedAt = passthrough ? .zero : CMClockGetTime(CMClockGetHostTimeClock())
-        isRunning = true
-    }
-
+    func startRunning() { guard !running else { return }; running = true }
     func stopRunning() {
-        guard isRunning else {
-            return
+        guard running else { return }
+        running = false
+        resetOutputContext()
+        strategy?.invalidate(); strategy = nil; decodingCodec = nil; lastPresentationTime = nil
+        legacy.stopRunning()
+        continuation?.finish(); continuation = nil
+    }
+
+    private func outputHandler(for operation: VideoCodecOperation, _ output: AsyncStream<CMSampleBuffer>.Continuation) -> VideoCodecOutputHandler {
+        if let currentOutput { return currentOutput }
+        nextGeneration += 1
+        let counter = VideoCodecOutputContext(generation: nextGeneration, operation: operation)
+        outputContext = counter
+        let handler: VideoCodecOutputHandler = { sample in
+            counter.emit(sample, to: output)
         }
-        isRunning = false
-        session = nil
-        invalidateSession = true
-        inputFormat = nil
-        outputFormat = nil
-        presentationTimeStamp = .zero
-        continuation?.finish()
-        startedAt = .zero
-        #if os(iOS) || os(tvOS) || os(visionOS)
-        NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
-        NotificationCenter.default.removeObserver(self, name: UIApplication.willEnterForegroundNotification, object: nil)
-        #endif
+        currentOutput = handler
+        return handler
+    }
+
+    private func resetOutputContext() {
+        outputContext?.invalidate()
+        outputContext = nil
+        currentOutput = nil
     }
 }

@@ -26,7 +26,7 @@ enum AOMAV1Configuration {
             guard terminated, size <= UInt64(bytes.count - position) else { throw AOMVideoCodecError.unsupportedFormat }
             let end = position + Int(size)
             if (header >> 3) & 15 == 1 {
-                var bits = Bits(bytes: Array(bytes[position..<end]))
+                var bits = AOMAV1BitReader(bytes: Array(bytes[position..<end]))
                 guard try bits.read(3) == 0 else { throw AOMVideoCodecError.unsupportedFormat }
                 _ = try bits.read(1) // still_picture
                 let reduced = try bits.read(1) != 0
@@ -60,22 +60,4 @@ enum AOMAV1Configuration {
         return nil
     }
 
-    private struct Bits {
-        let bytes: [UInt8]
-        var position = 0
-        mutating func read(_ count: Int) throws -> Int {
-            guard count <= bytes.count * 8 - position else { throw AOMVideoCodecError.unsupportedFormat }
-            var value = 0
-            for _ in 0..<count {
-                value = (value << 1) | Int((bytes[position / 8] >> (7 - position % 8)) & 1)
-                position += 1
-            }
-            return value
-        }
-        mutating func skipUVLC() throws {
-            for count in 0..<32 {
-                if try read(1) != 0 { _ = try read(count); return }
-            }
-        }
-    }
 }

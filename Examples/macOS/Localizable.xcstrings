@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "8-bit Cat": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8ビットの猫"
+          }
+        }
+      }
+    },
     "%@ You can retry the same package.": {
       "localizations": {
         "ja": {
@@ -2233,7 +2243,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "接続先"
+            "value": "ソース"
           }
         }
       }
@@ -2911,12 +2921,12 @@
         }
       }
     },
-    "This app includes the following open-source software. Original license and source-availability notices are included below.": {
+    "This app includes open-source software and sample media assets. License and source notices are included below.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このアプリは以下のオープンソースソフトウェアを使用しています。ライセンス原文とソースコードの入手方法を確認できます。"
+            "value": "このアプリに含まれるオープンソースソフトウェアとサンプル素材のライセンス・出典情報です。"
           }
         }
       }
@@ -2987,6 +2997,168 @@
           "stringUnit": {
             "state": "translated",
             "value": "VP9（ソフトウェア）"
+          }
+        }
+      }
+    },
+    "Web page layers exceed the scene viewport limits.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webページのレイヤーがシーンの表示サイズの上限を超えています。"
+          }
+        }
+      }
+    },
+    "Edit web page…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webページを編集…"
+          }
+        }
+      }
+    },
+    "Edit web page": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webページを編集"
+          }
+        }
+      }
+    },
+    "Web page audio is not included.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webページの音声は取り込まれません。"
+          }
+        }
+      }
+    },
+    "Base URL (optional)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ベースURL（任意）"
+          }
+        }
+      }
+    },
+    "Page URL": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ページURL"
+          }
+        }
+      }
+    },
+    "Snapshot rate: %lld fps": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像の更新頻度：%lld fps"
+          }
+        }
+      }
+    },
+    "Enter HTML to display.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表示するHTMLを入力してください。"
+          }
+        }
+      }
+    },
+    "Apply web page": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webページを適用"
+          }
+        }
+      }
+    },
+    "Use a frame rate between 1 and 30.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新頻度は1〜30 fpsで指定してください。"
+          }
+        }
+      }
+    },
+    "Enter a valid HTTP or HTTPS URL.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有効なHTTPまたはHTTPSのURLを入力してください。"
+          }
+        }
+      }
+    },
+    "Enter a page URL or HTML.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ページURLまたはHTMLを入力してください。"
+          }
+        }
+      }
+    },
+    "Web page audio is not included. Transparent page backgrounds are opaque on macOS.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webページの音声は取り込まれません。macOSではページの透過背景は不透明になります。"
+          }
+        }
+      }
+    },
+    "The scene changed. Reopen the page editor.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The scene changed. Reopen the page editor."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンが変更されました。ページ編集を開き直してください。"
+          }
+        }
+      }
+    },
+    "Scene JSON must be 4 MiB or smaller. Reduce the inline HTML.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scene JSON must be 4 MiB or smaller. Reduce the inline HTML."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンのJSONは4 MiB以下にしてください。HTMLを短くしてください。"
           }
         }
       }

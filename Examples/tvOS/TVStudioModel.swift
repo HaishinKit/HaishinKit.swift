@@ -52,7 +52,7 @@ final class TVStudioModel: ObservableObject {
     var canStart: Bool { canConfigure && (direction == .receive || source == .test || cameraName != nil) }
     var requiredRole: TVBonjourDiscovery.Role { direction == .send ? .receiver : .source }
     var isActive: Bool { phase != .idle }
-    private let signal = TVTestSignal()
+    private let signal = ExampleTestSignal()
     private let microphone = TVMicrophoneCapture()
     private let playbackEngine = AVAudioEngine()
     private lazy var audioPlayer = AudioPlayer(audioEngine: playbackEngine)
@@ -124,7 +124,8 @@ final class TVStudioModel: ObservableObject {
             guard direction == .send, !previewRunning else { return }
             probe = TVMediaProbe()
             await mixer.setAudioMixerSettings(.init(sampleRate: 48_000, channels: 2, isMuted: muted))
-            await mixer.setVideoMixerSettings(.init(mode: .passthrough))
+            await mixer.setVideoMixerSettings(.init(mode: .offscreen))
+            try await SampleLottie.installCat(on: mixer)
             try await mixer.setFrameRate(30)
             await mixer.addOutput(probe)
             if let preview { await mixer.addOutput(preview) }

@@ -5,7 +5,8 @@ import HaishinKit
 
 /// Captures one common reference, then replays it through each encoder setting.
 actor TVQualityCapture: MediaMixerOutput {
-    nonisolated let videoTrackId: UInt8? = UInt8.max
+    // Preserve the selected source and its capture PTS before display-link composition.
+    nonisolated let videoTrackId: UInt8? = 0
     nonisolated let audioTrackId: UInt8? = nil
     private nonisolated let pendingFrame = DispatchSemaphore(value: 1)
     private let width = 640

@@ -73,7 +73,8 @@ struct SceneFileDocument: FileDocument, Sendable {
         }
         var ids = Set<String>()
         var count = 0
-        func visit(_ node: ScreenObjectSnapshot, depth: Int) throws {
+        var webPixels = 0
+        func visit(_ node: ScreenObjectSnapshot, depth: Int, parentWidth: Int, parentHeight: Int) throws {
             count += 1
             guard depth <= 16, count <= 256, !node.id.isEmpty, ids.insert(node.id).inserted,
                 !node.type.isEmpty,
@@ -85,6 +86,16 @@ struct SceneFileDocument: FileDocument, Sendable {
                 })
             else {
                 throw SceneFileError(message: String(localized: "The snapshot contains unsupported nodes, duplicate identifiers, or invalid layout values."))
+            }
+            let width = node.size.width == 0 ? max(0, parentWidth - node.layoutMargin.left - node.layoutMargin.right) : node.size.width
+            let height = node.size.height == 0 ? max(0, parentHeight - node.layoutMargin.top - node.layoutMargin.bottom) : node.size.height
+            if node.type == "webView" {
+                let w = node.size.width == 0 && node.size.height == 0 ? 1280 : width
+                let h = node.size.width == 0 && node.size.height == 0 ? 720 : height
+                webPixels += w * h
+                guard w <= 4096, h <= 4096, webPixels <= 8_388_608 else {
+                    throw SceneFileError(message: String(localized: "Web page layers exceed the scene viewport limits."))
+                }
             }
             if node.type == "text" {
                 guard let size = Double(node.elements["fontSize"] ?? "32"), size.isFinite, (1...1024).contains(size) else {
@@ -103,12 +114,13 @@ struct SceneFileDocument: FileDocument, Sendable {
                     }
                 }
             }
-            if ["video", "text", "image", "asset", "testSignal"].contains(node.type), !node.children.isEmpty {
+            let isCat = node.type == "lottie" && node.elements["sample"] == "cat"
+            if (["video", "text", "image", "asset", "testSignal", "webView"].contains(node.type) || isCat), !node.children.isEmpty {
                 throw SceneFileError(message: String(localized: "Only containers can contain child objects."))
             }
-            for child in node.children { try visit(child, depth: depth + 1) }
+            for child in node.children { try visit(child, depth: depth + 1, parentWidth: width, parentHeight: height) }
         }
-        try visit(root, depth: 0)
+        try visit(root, depth: 0, parentWidth: root.size.width, parentHeight: root.size.height)
     }
 }
 
@@ -129,6 +141,8 @@ enum SceneSnapshotCodec {
         case .image: type = "image"
         case .video: type = "asset"
         case .testSignal: type = TestSignalScreenObject.typeIdentifier
+        case .webView: type = "webView"
+        case .cat: type = "lottie"
         case .group: type = "container"
         case .unsupported: type = basis?.type ?? "unsupported"
         }
@@ -151,6 +165,10 @@ enum SceneSnapshotCodec {
                 elements["looping"] = "true"
                 elements["videoGravity"] = "resizeAspectFill"
             }
+        case .cat: elements["sample"] = "cat"
+        case .webView:
+            let settings = layer.webPageSettings
+            elements.merge(["url": settings.url, "html": settings.html, "frameRate": String(settings.frameRate)]) { _, value in value }
         case .testSignal, .group, .unsupported: break
         }
         func pixelDimension(_ value: Double) -> Int {
@@ -187,6 +205,8 @@ enum SceneSnapshotCodec {
             case "image": kind = .image
             case "asset": kind = .video
             case TestSignalScreenObject.typeIdentifier: kind = .testSignal
+            case "webView": kind = .webView
+            case "lottie" where node.elements["sample"] == "cat": kind = .cat
             case "screen", "container": kind = .group
             default: kind = .unsupported
             }
@@ -226,7 +246,9 @@ enum SceneSnapshotCodec {
     }
 
     static func containsUnsupported(_ node: ScreenObjectSnapshot) -> Bool {
-        !["screen", "container", "video", "text", "image", "asset", "testSignal"].contains(node.type)
+        let supported = ["screen", "container", "video", "text", "image", "asset", "testSignal", "webView"].contains(node.type)
+            || (node.type == "lottie" && node.elements["sample"] == "cat")
+        return !supported
             || node.children.contains(where: containsUnsupported)
     }
 

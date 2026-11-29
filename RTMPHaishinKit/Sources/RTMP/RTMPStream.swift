@@ -688,10 +688,10 @@ public actor RTMPStream {
         guard RTMPTagType.video.headerSize <= message.payload.count && message.isSupported else {
             return
         }
-        if message.videoFourCC == .av1, !RTMPConnection.supportedFourCcList.contains(RTMPVideoFourCC.av1.description) {
+        if message.videoFourCC == .av1, !VideoCodecRegistry.shared.availableCapabilities.decoding.contains(.av1) {
             // Keep the audio path running when this device cannot decode AV1.
             if message.packetType == RTMPVideoPacketType.sequenceStart.rawValue {
-                logger.info("AV1 video is ignored because a hardware decoder is not available.")
+                logger.info("AV1 video is ignored because neither hardware support nor a registered decoder is available.")
             }
             av1Configuration = nil
             videoFormat = nil
@@ -736,7 +736,7 @@ public actor RTMPStream {
         if outgoing.videoInputFormat != nil {
             metadata["width"] = outgoing.videoSettings.videoSize.width
             metadata["height"] = outgoing.videoSettings.videoSize.height
-            metadata["videocodecid"] = outgoing.videoSettings.format.codecid
+            metadata["videocodecid"] = outgoing.videoSettings.codec == .av1 ? RTMPVideoFourCC.av1.description : outgoing.videoSettings.format.codecid
             metadata["videodatarate"] = outgoing.videoSettings.bitRate / 1000
             if let expectedFrameRate = outgoing.videoSettings.expectedFrameRate {
                 metadata["framerate"] = expectedFrameRate
@@ -762,11 +762,18 @@ extension RTMPStream: _Stream {
         outgoing.audioSettings = audioSettings
     }
 
+    /// Applies video settings after validating RTMP's publishing formats and codec strategy setup.
+    /// - Parameter videoSettings: Replacement settings; RTMP publishing supports H.264, HEVC, and registered AV1 encoders.
+    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
+    /// Register AV1 factories before creating the connection so its default capabilities include AV1 encoding. VP8/VP9 remain unsupported.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .hevc, .av1]).contains(codec) {
+            throw Error.unsupportedCodec
+        }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
             throw Error.unsupportedCodec
         }
-        outgoing.videoSettings = videoSettings
+        try outgoing.setVideoSettings(videoSettings)
     }
 
     /// Appends captured video or externally compressed video for publishing.

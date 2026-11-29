@@ -16,6 +16,9 @@ private enum OverlayKind: String, CaseIterable, Identifiable, Sendable {
     case text = "Text"
     case image = "Sample image"
     case video = "Sample video"
+    #if os(iOS)
+    case cat = "8-bit Cat"
+    #endif
 
     var id: String { rawValue }
 }
@@ -252,6 +255,10 @@ private final class PreviewSceneEditor {
             video.isLooping = true
             try video.startReading(AVURLAsset(url: url))
             object = video
+        #if os(iOS)
+        case .cat:
+            object = try await SampleLottie.makeCat(id: id)
+        #endif
         }
         try screen.addChild(object)
         ScreenObjectEditor(screen: screen).move(
@@ -272,6 +279,13 @@ private final class PreviewSceneEditor {
         let screen = await mixer.screen
         guard let object = screen.findById(id) else { return }
         (object as? AssetScreenObject)?.cancelReading()
+        #if canImport(WebKit) && !os(tvOS)
+        func stopWebPages(_ node: ScreenObjectSnapshot) {
+            (object.findById(node.id) as? WebViewScreenObject)?.stop()
+            for child in node.children { stopWebPages(child) }
+        }
+        stopWebPages(ScreenObjectSnapshotFactory().make(object))
+        #endif
         screen.removeChild(object)
     }
 

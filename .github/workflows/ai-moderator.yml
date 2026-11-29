@@ -25,4 +25,4 @@ jobs:
           # Built-in prompt configuration (all enabled by default)
           enable-spam-detection: true
           enable-link-spam-detection: true
-          # enable-ai-detection: true
+          enable-ai-detection: false
