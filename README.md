@@ -17,7 +17,7 @@ maintenance and streaming compatibility testing.
 
 ## 🎨 Features
 
-- **Optional AV1 codec (development)**: [AOMHaishinKit](AOMHaishinKit/Sources/Docs.docc/index.md) offers standalone software encoding/decoding and encoder statistics; transport integration is not included.
+- **Optional AV1 codec (development)**: [AOMHaishinKit](AOMHaishinKit/Sources/Docs.docc/index.md) offers standalone software encoding/decoding and encoder statistics. Register its factory for [Enhanced RTMP publishing and software playback fallback](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/av1-publishing) (8-bit SDR).
 - **Protocols** ✨Publish and playback feature are available [RTMP](RTMPHaishinKit/Sources/Docs.docc/index.md), [SRT](SRTHaishinKit/Sources/Docs.docc/index.md) and [WHEP/WHIP(alpha)](RTCHaishinKit/Sources/Docs.docc/index.md).
 - **Multi Camera access** ✨[Support multitasking camera access.](https://developer.apple.com/documentation/avkit/accessing-the-camera-while-multitasking-on-ipad)
 - **Multi Streaming** ✨Allowing live streaming to separate services. Views also support this, enabling the verification of raw video data.

@@ -786,8 +786,7 @@ extension RTMPStream: _Stream {
                 do {
                     let isAV1 = sampleBuffer.formatDescription?.mediaSubType.rawValue == kCMVideoCodecType_AV1
                     if isAV1 {
-                        guard let configuration = sampleBuffer.formatDescription?.configurationBox,
-                              AV1DecoderConfigurationRecord(data: configuration) != nil else {
+                        guard sampleBuffer.formatDescription?.configurationBox != nil else {
                             logger.warn("AV1 video sample is ignored because its av1C configuration is missing or invalid.")
                             return
                         }

@@ -55,7 +55,7 @@ import Testing
         #expect(RTMPVideoMessage(streamId: 1, timestamp: 0, formatDescription: description) == nil)
     }
 
-    @Test(arguments: [false, true], [0, 1, 2]) func streamAcceptsAV1StartingAtZero(registered: Bool, invalidConfiguration: Int) async throws {
+    @Test(arguments: [false, true], [0, 1, 2, 3]) func streamAcceptsAV1StartingAtZero(registered: Bool, invalidConfiguration: Int) async throws {
         let encoder = try AOMVideoEncoder(settings: .init(videoSize: CGSize(width: 64, height: 48)))
         defer { encoder.invalidate() }
         let first = try #require(encoder.encode(frame(0)).first)
@@ -98,8 +98,9 @@ import Testing
         try #require(await stream.info.byteCount == before)
         if invalidConfiguration != 0 {
             var invalidFormat: CMVideoFormatDescription?
-            let extensions: CFDictionary? = invalidConfiguration == 2 ?
-                [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["av1C": Data([0])]] as CFDictionary : nil
+            let invalidRecord = invalidConfiguration == 3 ? Data([0x81, 0, 0x0C, 0, 0x0A, 0xFF]) : Data([0])
+            let extensions: CFDictionary? = invalidConfiguration >= 2 ?
+                [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["av1C": invalidRecord]] as CFDictionary : nil
             let formatStatus = CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_AV1,
                 width: 64, height: 48, extensions: extensions, formatDescriptionOut: &invalidFormat)
             #expect(formatStatus == noErr)

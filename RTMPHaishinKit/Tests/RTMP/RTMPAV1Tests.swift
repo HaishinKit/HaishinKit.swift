@@ -63,6 +63,17 @@ import VideoToolbox
         #expect(status == noErr)
         let header = try #require(RTMPVideoMessage(streamId: 1, timestamp: 0, formatDescription: publishingFormat))
         #expect(Data(header.payload.dropFirst(5)) == config.data)
+        let metadataOnly = config.data + Data([0x2A, 6, 1, 0x03, 0xE8, 0x01, 0x90, 0x80])
+        let metadataRecord = try #require(AV1DecoderConfigurationRecord(data: metadataOnly))
+        #expect(metadataRecord.hasValidOBUFraming)
+        var metadataFormat: CMVideoFormatDescription?
+        let metadataStatus = CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_AV1,
+            width: 64, height: 64,
+            extensions: [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["av1C": metadataOnly]] as CFDictionary,
+            formatDescriptionOut: &metadataFormat)
+        #expect(metadataStatus == noErr)
+        let metadataHeader = try #require(RTMPVideoMessage(streamId: 1, timestamp: 0, formatDescription: metadataFormat))
+        #expect(Data(metadataHeader.payload.dropFirst(5)) == metadataOnly)
         let sample = try #require(message(keyframe).makeSampleBuffer(.zero, formatDesciption: publishingFormat))
         let coded = try #require(RTMPVideoMessage(streamId: 1, timestamp: 0, sampleBuffer: sample))
         let receivedConfig = try #require(AV1DecoderConfigurationRecord(data: Data(header.payload.dropFirst(5))))

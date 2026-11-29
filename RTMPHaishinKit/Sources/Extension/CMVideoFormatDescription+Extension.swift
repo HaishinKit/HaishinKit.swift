@@ -12,7 +12,9 @@ extension CMVideoFormatDescription {
         case .hevc:
             return atoms["hvcC"] as? Data
         case let type where type.rawValue == kCMVideoCodecType_AV1:
-            return atoms["av1C"] as? Data
+            guard let data = atoms["av1C"] as? Data,
+                  let record = AV1DecoderConfigurationRecord(data: data), record.hasValidOBUFraming else { return nil }
+            return record.data
         default:
             return nil
         }
