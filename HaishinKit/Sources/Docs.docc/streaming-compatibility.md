@@ -6,6 +6,15 @@
 
 All six short tests delivered decoded video and non-silent stereo audio. Retries and untested areas are listed below.
 
+## Why this report matters
+
+Support for the same protocol does not guarantee the same behavior across services. A connection can succeed while publishing or audio playback fails. Past reports include:
+
+- [HaishinKit.kt #448](https://github.com/HaishinKit/HaishinKit.kt/issues/448): an extra RTMP command argument prevented publishing to Cloudflare Stream.
+- [HaishinKit.swift #1540](https://github.com/HaishinKit/HaishinKit.swift/issues/1540): SRT audio was reported missing on Mux and later confirmed working after a fix.
+
+These cases make tests against real streaming services necessary, including received video and audio. To sustain this testing and publish the results, we ask corporate sponsors to help cover paid service subscriptions and streaming traffic.
+
 ## Test conditions
 
 - **Publisher:** arm64 Mac, macOS 27.2.1 (26B131). iOS devices were not tested.
