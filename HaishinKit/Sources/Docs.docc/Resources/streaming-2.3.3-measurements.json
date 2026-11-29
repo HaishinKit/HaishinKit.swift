@@ -1,0 +1,1480 @@
+{
+  "date": "2026-11-30",
+  "clock": "Same Mac wall clock; 1 ms timestamp marker; clock adjustment uncertainty not measured",
+  "displayLatency": null,
+  "avSync": null,
+  "cases": [
+    {
+      "id": "local-h264-rtmps",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "rtmp",
+      "codec": "h264",
+      "profile": "baseline",
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        },
+        {
+          "index": 2,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 544,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 544,
+      "medianMs": 110.23095703125,
+      "p95Ms": 114.12890625,
+      "maxMs": 116.845947265625,
+      "firstVideoMs": 1953.016083338298,
+      "firstAudioMs": 18.00687500508502,
+      "observedVideoSeconds": 18.101142874977086,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 963584,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05654975162179689,
+          "expectedHz": 440.0,
+          "toneFraction": 0.8527887371087819,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.056545204999646596,
+          "expectedHz": 880.0,
+          "toneFraction": 0.9229845709776495,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "local-h264-srt",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "srt",
+      "codec": "h264",
+      "profile": "baseline",
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        },
+        {
+          "index": 2,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 544,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 544,
+      "medianMs": 373.3779296875,
+      "p95Ms": 378.31396484375,
+      "maxMs": 391.3759765625,
+      "firstVideoMs": 1949.5826250058599,
+      "firstAudioMs": 177.73324996232986,
+      "observedVideoSeconds": 18.100761416659225,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 956416,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05655203019109098,
+          "expectedHz": 440.0,
+          "toneFraction": 0.9999996617783843,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05654515608097074,
+          "expectedHz": 880.0,
+          "toneFraction": 0.9999993382135177,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "local-h264-whip",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "whip",
+      "codec": "h264",
+      "profile": "baseline",
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        },
+        {
+          "index": 2,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 565,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 565,
+      "medianMs": 105.44482421875,
+      "p95Ms": 108.947998046875,
+      "maxMs": 166.18310546875,
+      "firstVideoMs": 1911.1474166857079,
+      "firstAudioMs": 117.7797083510086,
+      "observedVideoSeconds": 18.802211041620467,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 1055744,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05627892310605973,
+          "expectedHz": 440.0,
+          "toneFraction": 0.494076074354279,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05562611934356121,
+          "expectedHz": 880.0,
+          "toneFraction": 0.5345133657322092,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "hosted-h264-rtmps",
+      "sourceRevision": "800868989f8ea11aa297611b36406b099b4e1b86",
+      "service": "Cloudflare",
+      "protocol": "rtmps",
+      "codec": "h264",
+      "profile": "baseline",
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": false
+        },
+        {
+          "index": 2,
+          "passed": true
+        }
+      ],
+      "boundary": "HLS decoded RGB output",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": null,
+      "frames": 270,
+      "dimensions": null,
+      "validMarkers": 270,
+      "medianMs": 25011.365966796875,
+      "p95Ms": 31573.968994140625,
+      "maxMs": 32001.189208984375,
+      "firstVideoMs": 20779.501000011805,
+      "firstAudioMs": 20789.99499999918,
+      "observedVideoSeconds": null,
+      "gapsOver500Ms": 1,
+      "audioPassed": true,
+      "audioFrames": null,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.056590948112379004,
+          "expectedHz": 440.0,
+          "toneFraction": 0.3159506995226629,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05671852538305696,
+          "expectedHz": 880.0,
+          "toneFraction": 0.33025402411838134,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "hosted-h264-srt",
+      "sourceRevision": "800868989f8ea11aa297611b36406b099b4e1b86",
+      "service": "Cloudflare",
+      "protocol": "srt",
+      "codec": "h264",
+      "profile": "baseline",
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        }
+      ],
+      "boundary": "HLS decoded RGB output",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": null,
+      "frames": 449,
+      "dimensions": null,
+      "validMarkers": 329,
+      "medianMs": 9575.537109375,
+      "p95Ms": 12913.222900390625,
+      "maxMs": 13436.955078125,
+      "firstVideoMs": 5144.968000007793,
+      "firstAudioMs": 5153.67700002389,
+      "observedVideoSeconds": null,
+      "gapsOver500Ms": 2,
+      "audioPassed": true,
+      "audioFrames": null,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05655579816147251,
+          "expectedHz": 440.0,
+          "toneFraction": 0.9999531716619237,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05656292672116658,
+          "expectedHz": 880.0,
+          "toneFraction": 0.9999329823783784,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "hosted-h264-whip",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "Cloudflare",
+      "protocol": "whip",
+      "codec": "h264",
+      "profile": "baseline",
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 544,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 544,
+      "medianMs": 113.01025390625,
+      "p95Ms": 117.304931640625,
+      "maxMs": 122.7099609375,
+      "firstVideoMs": 3305.7885416783392,
+      "firstAudioMs": 1249.2339166929014,
+      "observedVideoSeconds": 18.099854375002906,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 1034240,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05663242558672043,
+          "expectedHz": 440.0,
+          "toneFraction": 0.5440708415519361,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05572905615576237,
+          "expectedHz": 880.0,
+          "toneFraction": 0.4759120078295398,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "local-av1-rtmps",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "rtmp",
+      "codec": "av1",
+      "profile": null,
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 546,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 546,
+      "medianMs": 40.015869140625,
+      "p95Ms": 43.712158203125,
+      "maxMs": 45.212890625,
+      "firstVideoMs": 1841.3400833378546,
+      "firstAudioMs": 14.99024999793619,
+      "observedVideoSeconds": 18.169398916652426,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 961536,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05654945036594796,
+          "expectedHz": 440.0,
+          "toneFraction": 0.9104150625570352,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05654509831934335,
+          "expectedHz": 880.0,
+          "toneFraction": 0.8990363165619959,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "local-vp9-rtmps",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "rtmp",
+      "codec": "vp9",
+      "profile": null,
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 547,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 547,
+      "medianMs": 18.28271484375,
+      "p95Ms": 21.734130859375,
+      "maxMs": 23.73681640625,
+      "firstVideoMs": 1832.9057499649934,
+      "firstAudioMs": 26.080874959006906,
+      "observedVideoSeconds": 18.2046483749873,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 961536,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05654938776625079,
+          "expectedHz": 440.0,
+          "toneFraction": 0.9999996551624903,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05654505656916782,
+          "expectedHz": 880.0,
+          "toneFraction": 0.9999992675994416,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "local-vp8-whip",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "whip",
+      "codec": "vp8",
+      "profile": null,
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 574,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 574,
+      "medianMs": 19.5869140625,
+      "p95Ms": 22.850830078125,
+      "maxMs": 168.044921875,
+      "firstVideoMs": 1872.6696249796078,
+      "firstAudioMs": 69.64537501335144,
+      "observedVideoSeconds": 19.10059587500291,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 1071104,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.055833141425032894,
+          "expectedHz": 440.0,
+          "toneFraction": 0.5608871061809393,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05502420684542595,
+          "expectedHz": 880.0,
+          "toneFraction": 0.3909771105924173,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "local-vp9-whip",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "whip",
+      "codec": "vp9",
+      "profile": null,
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 572,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 572,
+      "medianMs": 15.909912109375,
+      "p95Ms": 19.405029296875,
+      "maxMs": 135.362060546875,
+      "firstVideoMs": 1848.1337083503604,
+      "firstAudioMs": 46.10145837068558,
+      "observedVideoSeconds": 19.038221708324272,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 1068032,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05628424343825195,
+          "expectedHz": 440.0,
+          "toneFraction": 0.5690452582260127,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05564676367448876,
+          "expectedHz": 880.0,
+          "toneFraction": 0.448351895211044,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "mediamtx-h264-main-no-reorder",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "rtmp",
+      "codec": "h264",
+      "profile": "main",
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 867,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 867,
+      "medianMs": 99.39697265625,
+      "p95Ms": 103.68701171875,
+      "maxMs": 109.5341796875,
+      "firstVideoMs": 1876.5568333328702,
+      "firstAudioMs": 18.470791692379862,
+      "observedVideoSeconds": 28.874135875026695,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 1474560,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05654753363743407,
+          "expectedHz": 440.0,
+          "toneFraction": 0.999999649959444,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05654743757920006,
+          "expectedHz": 880.0,
+          "toneFraction": 0.9999992266832497,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-h264-main-no-reorder",
+      "sourceRevision": "c1fb6dc05f57082d11f86d26a61a1dc14ecb5d97",
+      "service": "Cloudflare",
+      "protocol": "rtmps",
+      "codec": "h264",
+      "profile": "main",
+      "reordering": false,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": false
+        },
+        {
+          "index": 2,
+          "passed": true
+        }
+      ],
+      "boundary": "HLS decoded RGB output",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": null,
+      "frames": 270,
+      "dimensions": null,
+      "validMarkers": 270,
+      "medianMs": 26391.956787109375,
+      "p95Ms": 30910.355224609375,
+      "maxMs": 31341.48583984375,
+      "firstVideoMs": 20112.495000008494,
+      "firstAudioMs": 20122.816000017338,
+      "observedVideoSeconds": null,
+      "gapsOver500Ms": 2,
+      "audioPassed": true,
+      "audioFrames": null,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05639747348811831,
+          "expectedHz": 440.0,
+          "toneFraction": 0.31528111089725214,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.05689043334990062,
+          "expectedHz": 880.0,
+          "toneFraction": 0.3420006426712535,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "mediamtx-h264-main-reorder",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "service": "MediaMTX",
+      "protocol": "rtmp",
+      "codec": "h264",
+      "profile": "main",
+      "reordering": true,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": true
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": 0,
+      "frames": 867,
+      "dimensions": [
+        "1280x720"
+      ],
+      "validMarkers": 867,
+      "medianMs": 107.27001953125,
+      "p95Ms": 135.216064453125,
+      "maxMs": 192.201904296875,
+      "firstVideoMs": 1702.5413750088774,
+      "firstAudioMs": 38.50199998123571,
+      "observedVideoSeconds": 28.902668249967974,
+      "gapsOver500Ms": 0,
+      "audioPassed": true,
+      "audioFrames": 1469440,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.05654748292111006,
+          "expectedHz": 440.0,
+          "toneFraction": 0.9999996505254772,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.056546625124866516,
+          "expectedHz": 880.0,
+          "toneFraction": 0.9999992349020366,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-h264-main-reorder",
+      "sourceRevision": "c1fb6dc05f57082d11f86d26a61a1dc14ecb5d97",
+      "service": "Cloudflare",
+      "protocol": "rtmps",
+      "codec": "h264",
+      "profile": "main",
+      "reordering": true,
+      "passed": true,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": false
+        },
+        {
+          "index": 2,
+          "passed": true
+        }
+      ],
+      "boundary": "HLS decoded RGB output",
+      "markerCounterBacksteps": 0,
+      "presentationTimeBacksteps": null,
+      "frames": 222,
+      "dimensions": null,
+      "validMarkers": 222,
+      "medianMs": 29318.736083984375,
+      "p95Ms": 32242.215087890625,
+      "maxMs": 32612.954833984375,
+      "firstVideoMs": 21735.57699995581,
+      "firstAudioMs": 21741.71499995282,
+      "observedVideoSeconds": null,
+      "gapsOver500Ms": 3,
+      "audioPassed": true,
+      "audioFrames": null,
+      "audio": [
+        {
+          "channel": 0,
+          "rms": 0.0566019721484413,
+          "expectedHz": 440.0,
+          "toneFraction": 0.9999567359930466,
+          "passed": true
+        },
+        {
+          "channel": 1,
+          "rms": 0.0565591962011961,
+          "expectedHz": 880.0,
+          "toneFraction": 0.9999409093457517,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "id": "local-vp8-rtmps",
+      "sourceRevision": "c1fb6dc05f57082d11f86d26a61a1dc14ecb5d97",
+      "service": "MediaMTX",
+      "protocol": "rtmp",
+      "codec": "vp8",
+      "profile": null,
+      "reordering": false,
+      "passed": false,
+      "attempts": [
+        {
+          "index": 1,
+          "passed": false
+        }
+      ],
+      "boundary": "SDK decoded-video callback",
+      "markerCounterBacksteps": null,
+      "presentationTimeBacksteps": null,
+      "frames": null,
+      "dimensions": null,
+      "validMarkers": null,
+      "medianMs": null,
+      "p95Ms": null,
+      "maxMs": null,
+      "firstVideoMs": null,
+      "firstAudioMs": null,
+      "observedVideoSeconds": null,
+      "gapsOver500Ms": null,
+      "audioPassed": null,
+      "audioFrames": null,
+      "audio": null
+    }
+  ],
+  "frameOrderComparison": [
+    {
+      "label": "Before playback fix",
+      "sourceRevision": "800868989f8ea11aa297611b36406b099b4e1b86",
+      "validMarkers": 860,
+      "markerCounterBacksteps": 399,
+      "first90MarkerFrameOrder": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          3
+        ],
+        [
+          5,
+          6
+        ],
+        [
+          6,
+          8
+        ],
+        [
+          7,
+          5
+        ],
+        [
+          8,
+          7
+        ],
+        [
+          9,
+          12
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          11,
+          9
+        ],
+        [
+          12,
+          11
+        ],
+        [
+          13,
+          16
+        ],
+        [
+          14,
+          14
+        ],
+        [
+          15,
+          13
+        ],
+        [
+          16,
+          15
+        ],
+        [
+          17,
+          20
+        ],
+        [
+          18,
+          18
+        ],
+        [
+          19,
+          17
+        ],
+        [
+          20,
+          19
+        ],
+        [
+          21,
+          24
+        ],
+        [
+          22,
+          22
+        ],
+        [
+          23,
+          21
+        ],
+        [
+          24,
+          23
+        ],
+        [
+          25,
+          28
+        ],
+        [
+          26,
+          25
+        ],
+        [
+          27,
+          26
+        ],
+        [
+          28,
+          27
+        ],
+        [
+          29,
+          32
+        ],
+        [
+          30,
+          30
+        ],
+        [
+          31,
+          29
+        ],
+        [
+          32,
+          31
+        ],
+        [
+          33,
+          36
+        ],
+        [
+          34,
+          34
+        ],
+        [
+          35,
+          33
+        ],
+        [
+          36,
+          35
+        ],
+        [
+          37,
+          40
+        ],
+        [
+          38,
+          37
+        ],
+        [
+          39,
+          38
+        ],
+        [
+          40,
+          39
+        ],
+        [
+          41,
+          44
+        ],
+        [
+          42,
+          42
+        ],
+        [
+          43,
+          41
+        ],
+        [
+          44,
+          43
+        ],
+        [
+          45,
+          48
+        ],
+        [
+          46,
+          46
+        ],
+        [
+          47,
+          45
+        ],
+        [
+          48,
+          47
+        ],
+        [
+          49,
+          52
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          51,
+          49
+        ],
+        [
+          52,
+          51
+        ],
+        [
+          53,
+          54
+        ],
+        [
+          54,
+          56
+        ],
+        [
+          55,
+          53
+        ],
+        [
+          56,
+          55
+        ],
+        [
+          57,
+          57
+        ],
+        [
+          58,
+          61
+        ],
+        [
+          59,
+          59
+        ],
+        [
+          60,
+          58
+        ],
+        [
+          61,
+          60
+        ],
+        [
+          62,
+          65
+        ],
+        [
+          63,
+          63
+        ],
+        [
+          64,
+          62
+        ],
+        [
+          65,
+          64
+        ],
+        [
+          66,
+          69
+        ],
+        [
+          67,
+          67
+        ],
+        [
+          68,
+          66
+        ],
+        [
+          69,
+          68
+        ],
+        [
+          70,
+          71
+        ],
+        [
+          71,
+          73
+        ],
+        [
+          72,
+          70
+        ],
+        [
+          73,
+          72
+        ],
+        [
+          74,
+          77
+        ],
+        [
+          75,
+          75
+        ],
+        [
+          76,
+          74
+        ],
+        [
+          77,
+          76
+        ],
+        [
+          78,
+          81
+        ],
+        [
+          79,
+          79
+        ],
+        [
+          80,
+          78
+        ],
+        [
+          81,
+          80
+        ],
+        [
+          82,
+          85
+        ],
+        [
+          83,
+          83
+        ],
+        [
+          84,
+          82
+        ],
+        [
+          85,
+          84
+        ],
+        [
+          86,
+          89
+        ],
+        [
+          87,
+          87
+        ],
+        [
+          88,
+          86
+        ],
+        [
+          89,
+          88
+        ]
+      ]
+    },
+    {
+      "label": "After playback fix",
+      "sourceRevision": "73a09ab412a9f58344ae9f99dcfafe75c0adde7c",
+      "validMarkers": 867,
+      "markerCounterBacksteps": 0,
+      "first90MarkerFrameOrder": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          7,
+          7
+        ],
+        [
+          8,
+          8
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          11,
+          11
+        ],
+        [
+          12,
+          12
+        ],
+        [
+          13,
+          13
+        ],
+        [
+          14,
+          14
+        ],
+        [
+          15,
+          15
+        ],
+        [
+          16,
+          16
+        ],
+        [
+          17,
+          17
+        ],
+        [
+          18,
+          18
+        ],
+        [
+          19,
+          19
+        ],
+        [
+          20,
+          20
+        ],
+        [
+          21,
+          21
+        ],
+        [
+          22,
+          22
+        ],
+        [
+          23,
+          23
+        ],
+        [
+          24,
+          24
+        ],
+        [
+          25,
+          25
+        ],
+        [
+          26,
+          26
+        ],
+        [
+          27,
+          27
+        ],
+        [
+          28,
+          28
+        ],
+        [
+          29,
+          29
+        ],
+        [
+          30,
+          30
+        ],
+        [
+          31,
+          31
+        ],
+        [
+          32,
+          32
+        ],
+        [
+          33,
+          33
+        ],
+        [
+          34,
+          34
+        ],
+        [
+          35,
+          35
+        ],
+        [
+          36,
+          36
+        ],
+        [
+          37,
+          37
+        ],
+        [
+          38,
+          38
+        ],
+        [
+          39,
+          39
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          41,
+          41
+        ],
+        [
+          42,
+          42
+        ],
+        [
+          43,
+          43
+        ],
+        [
+          44,
+          44
+        ],
+        [
+          45,
+          45
+        ],
+        [
+          46,
+          46
+        ],
+        [
+          47,
+          47
+        ],
+        [
+          48,
+          48
+        ],
+        [
+          49,
+          49
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          51,
+          51
+        ],
+        [
+          52,
+          52
+        ],
+        [
+          53,
+          53
+        ],
+        [
+          54,
+          54
+        ],
+        [
+          55,
+          55
+        ],
+        [
+          56,
+          56
+        ],
+        [
+          57,
+          57
+        ],
+        [
+          58,
+          58
+        ],
+        [
+          59,
+          59
+        ],
+        [
+          60,
+          60
+        ],
+        [
+          61,
+          61
+        ],
+        [
+          62,
+          62
+        ],
+        [
+          63,
+          63
+        ],
+        [
+          64,
+          64
+        ],
+        [
+          65,
+          65
+        ],
+        [
+          66,
+          66
+        ],
+        [
+          67,
+          67
+        ],
+        [
+          68,
+          68
+        ],
+        [
+          69,
+          69
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          71,
+          71
+        ],
+        [
+          72,
+          72
+        ],
+        [
+          73,
+          73
+        ],
+        [
+          74,
+          75
+        ],
+        [
+          75,
+          76
+        ],
+        [
+          76,
+          77
+        ],
+        [
+          77,
+          78
+        ],
+        [
+          78,
+          79
+        ],
+        [
+          79,
+          80
+        ],
+        [
+          80,
+          81
+        ],
+        [
+          81,
+          82
+        ],
+        [
+          82,
+          83
+        ],
+        [
+          83,
+          84
+        ],
+        [
+          84,
+          85
+        ],
+        [
+          85,
+          86
+        ],
+        [
+          86,
+          87
+        ],
+        [
+          87,
+          88
+        ],
+        [
+          88,
+          89
+        ],
+        [
+          89,
+          90
+        ]
+      ]
+    }
+  ]
+}
