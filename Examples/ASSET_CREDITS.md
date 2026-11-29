@@ -1,11 +1,9 @@
 # Sample asset credits
 
-## Pumpkin animation
+## 8-bit Cat
 
-- Files: `pumpkin.json` and its test-fixture copy.
-- JSON composition name: `pumpkin pair`.
-- Source collection: [LottieFiles — Pumpkin animations](https://lottiefiles.com/free-animations/pumpkin), confirmed by the maintainer.
-- Imported unchanged from the [HaishinKit Kotlin sample](https://github.com/HaishinKit/HaishinKit.kt/blob/76deb9042a1e05ef03ccdeb643d0b0e6d958bdb3/app/src/main/res/raw/a1707149669115.json).
-
-The original import did not record the creator, individual animation URL, or asset
-license. These details have not yet been confirmed.
+- Creator: **Yaamin Mohamed**.
+- Animation: [8-bit Cat on LottieFiles](https://lottiefiles.com/free-animation/8-bit-cat-BSlQH8qg6q).
+- License: [Lottie Simple License (FL 9.13.21)](https://lottiefiles.com/page/license).
+- Files: `8-bit-cat.json` and its test-fixture copy, included unchanged.
+- Full terms and credit: [LottieSampleLicense.txt](LottieSampleLicense.txt), also shown on the sample license screen.

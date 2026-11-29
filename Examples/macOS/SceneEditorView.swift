@@ -115,7 +115,7 @@ struct SceneEditorView: View {
                     Menu {
                         Button(String(localized: "Capture input"), systemImage: "video") { model.addLayer(.input) }
                         Button(String(localized: "Test signal"), systemImage: "tv") { model.addLayer(.testSignal) }
-                        Button(String(localized: "Pumpkin animation"), systemImage: "play.rectangle.on.rectangle") { model.addLayer(.pumpkin) }
+                        Button(String(localized: "8-bit Cat"), systemImage: "play.rectangle.on.rectangle") { model.addLayer(.cat) }
                         Button(String(localized: "Text"), systemImage: "textformat") { model.addLayer(.text) }
                         Button(String(localized: "Image file…"), systemImage: "photo") {
                             importKind = .image

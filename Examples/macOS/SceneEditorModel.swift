@@ -6,7 +6,7 @@ import SwiftUI
 
 struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
-        case input, text, image, video, testSignal, pumpkin, group, unsupported
+        case input, text, image, video, testSignal, cat, group, unsupported
         var title: String {
             switch self {
             case .input: String(localized: "Capture input")
@@ -14,7 +14,7 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
             case .image: String(localized: "Image")
             case .video: String(localized: "Video")
             case .testSignal: String(localized: "Test signal")
-            case .pumpkin: String(localized: "Pumpkin animation")
+            case .cat: String(localized: "8-bit Cat")
             case .group: String(localized: "Group")
             case .unsupported: String(localized: "Unsupported object")
             }
@@ -26,7 +26,7 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
             case .image: "photo"
             case .video: "film"
             case .testSignal: "tv"
-            case .pumpkin: "play.rectangle.on.rectangle"
+            case .cat: "play.rectangle.on.rectangle"
             case .group: "square.stack.3d.up"
             case .unsupported: "eye.slash"
             }
@@ -64,7 +64,7 @@ struct StudioScene: Codable, Identifiable, Equatable, Sendable {
             name: String(localized: "Scene 1"),
             layers: [
                 StudioLayer(kind: .input, name: String(localized: "Capture input"), x: 0, y: 0, width: 1280, height: 720),
-                StudioLayer(kind: .pumpkin, name: String(localized: "Pumpkin animation"), x: 1016, y: 80, width: 240, height: 160)
+                StudioLayer(kind: .cat, name: String(localized: "8-bit Cat"), x: 1056, y: 80, width: 200, height: 200)
             ])
     }
 }
@@ -568,9 +568,9 @@ final class SceneEditorModel: ObservableObject {
             case .text:
                 layer.width = 520
                 layer.height = 100
-            case .pumpkin:
-                layer.width = 240
-                layer.height = 160
+            case .cat:
+                layer.width = 200
+                layer.height = 200
             case .group, .unsupported: return
             case .image, .video:
                 guard let file else { return }

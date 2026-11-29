@@ -17,7 +17,7 @@ private enum OverlayKind: String, CaseIterable, Identifiable, Sendable {
     case image = "Sample image"
     case video = "Sample video"
     #if os(iOS)
-    case pumpkin = "Pumpkin animation"
+    case cat = "8-bit Cat"
     #endif
 
     var id: String { rawValue }
@@ -256,8 +256,8 @@ private final class PreviewSceneEditor {
             try video.startReading(AVURLAsset(url: url))
             object = video
         #if os(iOS)
-        case .pumpkin:
-            object = try await SampleLottie.makePumpkin(id: id)
+        case .cat:
+            object = try await SampleLottie.makeCat(id: id)
         #endif
         }
         try screen.addChild(object)

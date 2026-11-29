@@ -410,7 +410,7 @@ final class PublishViewModel: ObservableObject {
             try? screen.addChild(text)
         }
         do {
-            try await SampleLottie.installPumpkin(on: mixer)
+            try await SampleLottie.installCat(on: mixer)
         } catch {
             logger.warn(error)
         }

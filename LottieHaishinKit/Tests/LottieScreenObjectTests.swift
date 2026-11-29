@@ -142,13 +142,13 @@ struct LottieScreenObjectTests {
         #expect(pixel(image, x: 15, y: 85)[0] > 240)
     }
 
-    @Test func bundledKotlinPumpkinProducesChangingTransparentFrames() async throws {
-        let url = try #require(Bundle.module.url(forResource: "pumpkin", withExtension: "json"))
+    @Test func bundledCatProducesChangingTransparentFrames() async throws {
+        let url = try #require(Bundle.module.url(forResource: "8-bit-cat", withExtension: "json"))
         let animation = try LottieAnimation.from(data: Data(contentsOf: url))
         let object = try await LottieScreenObject(animation: animation)
         let size = CGSize(width: 240, height: 160)
         let first = try await render(object, at: 1, size: size)
-        object.seek(to: 0.9)
+        object.seek(to: 0.25)
         let second = try await render(object, at: 2, size: size)
         let context = CIContext()
         func bytes(_ image: CIImage) -> [UInt8] {
@@ -163,7 +163,8 @@ struct LottieScreenObjectTests {
         let alpha = stride(from: 3, to: start.count, by: 4).map { start[$0] }
         #expect(alpha.contains(0))
         #expect(alpha.contains { $0 > 240 })
-        #expect(start != later)
+        let framesDiffer = start != later
+        #expect(framesDiffer)
     }
 
     @Test(arguments: [1, 2])

@@ -25,7 +25,7 @@ struct LicensesView: View {
     var body: some View {
         List {
             Section {
-                Text(String(localized: "This app includes the following open-source software. Original license and source-availability notices are included below."))
+                Text(String(localized: "This app includes open-source software and sample media assets. License and source notices are included below."))
                     .foregroundStyle(.secondary)
             }
             if notices.isEmpty {

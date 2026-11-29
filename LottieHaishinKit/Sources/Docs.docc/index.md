@@ -9,8 +9,8 @@ Composite Lottie animations over video using HaishinKit's screen API.
 
 ## About Lottie
 
-[Lottie](https://github.com/airbnb/lottie-ios) renders vector animations exported
-from Adobe After Effects as JSON using Bodymovin. Designers can combine shapes,
+[Lottie](https://github.com/airbnb/lottie-ios) renders vector animations stored as
+JSON, including exports from Adobe After Effects using Bodymovin. Designers can combine shapes,
 paths, transforms, and opacity changes into one animation asset.
 
 It is useful for layered motion graphics such as animated logos, stickers, and
@@ -93,24 +93,18 @@ that placeholder before adding its replacement.
 
 ## Example applications
 
-All four example applications bundle the same pumpkin animation as the Kotlin
-example (`a1707149669115.json`). Adding the core library alone does not include
-this asset.
+All four example applications include [8-bit Cat](https://lottiefiles.com/free-animation/8-bit-cat-BSlQH8qg6q)
+by **Yaamin Mohamed**, also used in the Kotlin example. The unchanged animation is
+provided under the [Lottie Simple License](https://lottiefiles.com/page/license).
+Author, source URL, and full license terms are available from the sample license screen.
 
-- iOS: the pumpkin loops over the publishing preview. Move, resize, or delete it
-  with the object controls. Tap an empty area and choose “Pumpkin animation” to add one.
-- macOS: the initial scene includes a pumpkin. Add it to other scenes from the Objects
+- iOS: the cat loops over the publishing preview, clear of the secondary camera.
+  Move, resize, or delete it with the object controls. Tap an empty area and choose “8-bit Cat” to add one.
+- macOS: the initial scene includes a cat. Add it to other scenes from the Objects
   menu; its position, size, visibility, and built-in sample identity are saved with
   the scene. Other Lottie animations are not restored by this sample factory.
-- tvOS: the sending preview composites a pumpkin over the test signal or Continuity Camera.
-- visionOS: publishing composites a pumpkin over the test signal.
-
-### Sample asset credit
-
-The pumpkin animation (JSON composition name `pumpkin pair`) came from the
-[LottieFiles pumpkin collection](https://lottiefiles.com/free-animations/pumpkin)
-and was reused from the Kotlin sample. The original import did not record the
-creator, individual item URL, or asset license; these details remain unverified.
+- tvOS: the sending preview composites the cat over the test signal or Continuity Camera.
+- visionOS: publishing composites the cat over the test signal.
 
 ## Topics
 

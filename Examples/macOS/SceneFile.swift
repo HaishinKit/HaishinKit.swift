@@ -103,8 +103,8 @@ struct SceneFileDocument: FileDocument, Sendable {
                     }
                 }
             }
-            let isPumpkin = node.type == "lottie" && node.elements["sample"] == "pumpkin"
-            if (["video", "text", "image", "asset", "testSignal"].contains(node.type) || isPumpkin), !node.children.isEmpty {
+            let isCat = node.type == "lottie" && node.elements["sample"] == "cat"
+            if (["video", "text", "image", "asset", "testSignal"].contains(node.type) || isCat), !node.children.isEmpty {
                 throw SceneFileError(message: String(localized: "Only containers can contain child objects."))
             }
             for child in node.children { try visit(child, depth: depth + 1) }
@@ -130,7 +130,7 @@ enum SceneSnapshotCodec {
         case .image: type = "image"
         case .video: type = "asset"
         case .testSignal: type = TestSignalScreenObject.typeIdentifier
-        case .pumpkin: type = "lottie"
+        case .cat: type = "lottie"
         case .group: type = "container"
         case .unsupported: type = basis?.type ?? "unsupported"
         }
@@ -153,7 +153,7 @@ enum SceneSnapshotCodec {
                 elements["looping"] = "true"
                 elements["videoGravity"] = "resizeAspectFill"
             }
-        case .pumpkin: elements["sample"] = "pumpkin"
+        case .cat: elements["sample"] = "cat"
         case .testSignal, .group, .unsupported: break
         }
         func pixelDimension(_ value: Double) -> Int {
@@ -190,7 +190,7 @@ enum SceneSnapshotCodec {
             case "image": kind = .image
             case "asset": kind = .video
             case TestSignalScreenObject.typeIdentifier: kind = .testSignal
-            case "lottie" where node.elements["sample"] == "pumpkin": kind = .pumpkin
+            case "lottie" where node.elements["sample"] == "cat": kind = .cat
             case "screen", "container": kind = .group
             default: kind = .unsupported
             }
@@ -231,7 +231,7 @@ enum SceneSnapshotCodec {
 
     static func containsUnsupported(_ node: ScreenObjectSnapshot) -> Bool {
         let supported = ["screen", "container", "video", "text", "image", "asset", "testSignal"].contains(node.type)
-            || (node.type == "lottie" && node.elements["sample"] == "pumpkin")
+            || (node.type == "lottie" && node.elements["sample"] == "cat")
         return !supported
             || node.children.contains(where: containsUnsupported)
     }

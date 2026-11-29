@@ -90,7 +90,7 @@ final class VisionStudioModel: ObservableObject {
                 }
                 guard generation == id else { return }
                 await mixer.setVideoMixerSettings(.init(mode: .offscreen))
-                try await SampleLottie.installPumpkin(on: mixer)
+                try await SampleLottie.installCat(on: mixer)
                 guard generation == id else { return }
                 await mixer.setAudioMixerSettings(.init(sampleRate: 48_000, channels: 2))
                 try await mixer.setFrameRate(30)

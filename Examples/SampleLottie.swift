@@ -9,29 +9,36 @@ import AppKit
 import UIKit
 #endif
 
-/// Shares the bundled Kotlin pumpkin animation across the example applications.
+/// Shares the bundled 8-bit Cat animation across the example applications.
 @ScreenActor
 enum SampleLottie {
-    static func makePumpkin(id: String) async throws -> LottieScreenObject {
-        guard let url = Bundle.main.url(forResource: "pumpkin", withExtension: "json") else {
+    static func makeCat(id: String) async throws -> LottieScreenObject {
+        guard let url = Bundle.main.url(forResource: "8-bit-cat", withExtension: "json") else {
             throw CocoaError(.fileNoSuchFile)
         }
         let animation = try LottieAnimation.from(data: Data(contentsOf: url))
         let object = try await LottieScreenObject(animation: animation, id: id)
-        object.size = .init(width: 240, height: 160)
+        object.size = .init(width: 200, height: 200)
         object.isLooping = true
         object.play()
         return object
     }
 
-    static func installPumpkin(on mixer: MediaMixer) async throws {
+    static func installCat(on mixer: MediaMixer) async throws {
         let screen = mixer.screen
-        let id = "example-overlay-pumpkin"
+        let id = "example-overlay-cat"
         guard screen.findById(id) == nil else { return }
-        let pumpkin = try await makePumpkin(id: id)
+        let cat = try await makeCat(id: id)
         guard screen.findById(id) == nil else { return }
-        pumpkin.horizontalAlignment = .right
-        pumpkin.layoutMargin = .init(top: 80, left: 0, bottom: 0, right: 24)
-        try screen.addChild(pumpkin)
+        #if os(iOS)
+        // Keep clear of the secondary camera in the upper-right corner.
+        cat.horizontalAlignment = .left
+        cat.verticalAlignment = .bottom
+        cat.layoutMargin = .init(top: 0, left: 24, bottom: 32, right: 0)
+        #else
+        cat.horizontalAlignment = .right
+        cat.layoutMargin = .init(top: 80, left: 0, bottom: 0, right: 24)
+        #endif
+        try screen.addChild(cat)
     }
 }

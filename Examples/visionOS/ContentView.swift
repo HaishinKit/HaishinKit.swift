@@ -94,6 +94,7 @@ struct ContentView: View {
                 Toggle(isOn: $fillVideo) {
                     Label(visionText("Fill video"), systemImage: "arrow.up.left.and.arrow.down.right")
                 }.toggleStyle(.button)
+                SampleLicenseButton()
                 Button(String(localized: "Device codecs", table: "CodecSupport"), systemImage: "cpu") {
                     showingCodecs = true
                 }

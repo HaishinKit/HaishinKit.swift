@@ -125,7 +125,7 @@ final class TVStudioModel: ObservableObject {
             probe = TVMediaProbe()
             await mixer.setAudioMixerSettings(.init(sampleRate: 48_000, channels: 2, isMuted: muted))
             await mixer.setVideoMixerSettings(.init(mode: .offscreen))
-            try await SampleLottie.installPumpkin(on: mixer)
+            try await SampleLottie.installCat(on: mixer)
             try await mixer.setFrameRate(30)
             await mixer.addOutput(probe)
             if let preview { await mixer.addOutput(preview) }

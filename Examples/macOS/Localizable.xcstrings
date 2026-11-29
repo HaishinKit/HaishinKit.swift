@@ -1,12 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Pumpkin animation": {
+    "8-bit Cat": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "かぼちゃのアニメーション"
+            "value": "8ビットの猫"
           }
         }
       }
@@ -2921,12 +2921,12 @@
         }
       }
     },
-    "This app includes the following open-source software. Original license and source-availability notices are included below.": {
+    "This app includes open-source software and sample media assets. License and source notices are included below.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このアプリは以下のオープンソースソフトウェアを使用しています。ライセンス原文とソースコードの入手方法を確認できます。"
+            "value": "このアプリに含まれるオープンソースソフトウェアとサンプル素材のライセンス・出典情報です。"
           }
         }
       }

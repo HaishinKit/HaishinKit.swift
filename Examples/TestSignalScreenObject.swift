@@ -91,8 +91,8 @@ enum ExampleScreenObjectFactory {
         switch snapshot.type {
         case TestSignalScreenObject.typeIdentifier:
             object = TestSignalScreenObject(id: snapshot.id)
-        case "lottie" where snapshot.elements["sample"] == "pumpkin":
-            object = try await SampleLottie.makePumpkin(id: snapshot.id)
+        case "lottie" where snapshot.elements["sample"] == "cat":
+            object = try await SampleLottie.makeCat(id: snapshot.id)
         case "screen", "container":
             let container = ScreenObjectContainer(id: snapshot.id)
             for child in snapshot.children { try container.addChild(try await make(child)) }
