@@ -131,10 +131,6 @@ extension RTCStream: _Stream {
         outgoing.audioSettings = audioSettings
     }
 
-    /// Sets the outgoing video encoding settings.
-    ///
-    /// - Parameter videoSettings: Settings that select H.264 encoding.
-    /// - Throws: An error if the selected codec is not H.264.
     /// Applies video settings after validating RTC's publishing formats and codec strategy setup.
     /// - Parameter videoSettings: Replacement settings; current RTC publishing supports H.264.
     /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.

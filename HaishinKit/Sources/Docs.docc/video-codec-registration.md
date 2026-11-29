@@ -33,7 +33,9 @@ VPXHaishinKit products depend on the common interfaces and retain their standalo
 `VideoCodecSettings.codec` is the explicit bitstream selector. `nil` retains the existing
 profileLevel-based VideoToolbox encoding path. The library's outgoing processor resolves a
 registered factory when an explicit codec is configured, creates a fresh strategy and calls it
-on the stream's serial executor. Decoder selection similarly uses the incoming bitstream type.
+on the stream's serial executor. Normal incoming processing preserves built-in decoders for their supported formats, including hardware AV1.
+Registered decoders are selected automatically only when the built-in factory lacks the format.
+Explicit low-level registry selection still permits a registered decoder.
 Factories never share a mutable native codec instance between streams.
 
 A setting can express the selection without constructing an encoder manually:
@@ -100,7 +102,8 @@ are 8-bit SDR as well. The existing profileLevel-based VideoToolbox path retains
 
 `VideoCodecConfiguration` covers size, target bitrate, expected frame rate, maximum keyframe interval,
 rate-control mode and scaling. Software implementations allow in-place bitrate/frame-rate updates;
-other native settings require a new instance. Input timing and keyframe attachments are retained.
+other native settings require a new instance. Input conversion retains sample timing; native encoders apply their documented timestamp precision.
+Encoded keyframe flags come from native output classification rather than copied input attachments.
 Encoded color metadata is limited to the existing native codec implementation; no new HDR or
 end-to-end colorimetry guarantee is introduced. Size, bit depth and actual server compatibility
 still need validation for the intended application.

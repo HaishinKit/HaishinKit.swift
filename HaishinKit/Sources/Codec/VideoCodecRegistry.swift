@@ -47,11 +47,12 @@ public actor VideoCodecRegistry {
         return session
     }
 
-    package nonisolated func resolve(_ codec: VideoCodecType, operation: VideoCodecOperation, identifier: String? = nil) throws -> any VideoCodecFactory {
+    package nonisolated func resolve(_ codec: VideoCodecType, operation: VideoCodecOperation, identifier: String? = nil, preferBuiltin: Bool = false) throws -> any VideoCodecFactory {
+        let builtin = VideoToolboxCodecFactory()
+        if preferBuiltin, identifier == nil, builtin.capabilities.supports(codec, operation: operation) { return builtin }
         if let entry = storage.snapshot.first(where: {
             (identifier == nil || $0.info.identifier == identifier) && $0.info.capabilities.supports(codec, operation: operation)
         }) { return entry.factory }
-        let builtin = VideoToolboxCodecFactory()
         if (identifier == nil || identifier == builtin.identifier), builtin.capabilities.supports(codec, operation: operation) { return builtin }
         throw VideoCodecError.notRegistered
     }

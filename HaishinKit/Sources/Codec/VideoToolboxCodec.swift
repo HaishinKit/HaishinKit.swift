@@ -13,8 +13,12 @@ final class VideoToolboxCodec {
 
     static let frameInterval: Double = 0.0
 
+    private var applyingRegisteredConfiguration = false
+    var usesStrictConfiguration: Bool { registeredOperation != nil }
+
     var settings: VideoCodecSettings = .default {
         didSet {
+            guard !applyingRegisteredConfiguration else { return }
             let invalidateSession = settings.invalidateSession(oldValue)
             if invalidateSession {
                 self.invalidateSession = invalidateSession
@@ -208,11 +212,12 @@ extension VideoToolboxCodec: Runner {
 }
 
 extension VideoToolboxCodec: VideoCodecConvertible {
-    convenience init(codec: VideoCodecType, operation: VideoCodecOperation, configuration: VideoCodecConfiguration) throws {
+    convenience init(codec: VideoCodecType, operation: VideoCodecOperation, configuration: VideoCodecConfiguration, initialSession: (any VTSessionConvertible)? = nil) throws {
         self.init()
         registeredCodec = codec
         registeredOperation = operation
         if operation == .encode { try update(configuration) }
+        if let initialSession { session = initialSession; invalidateSession = false }
     }
 
     func update(_ configuration: VideoCodecConfiguration) throws {
@@ -240,7 +245,31 @@ extension VideoToolboxCodec: VideoCodecConvertible {
             guard #available(iOS 16, tvOS 16, macOS 13, *) else { throw VideoCodecError.invalidConfiguration }
             next.bitRateMode = .constant
         }
+        let requiresRecreation = next.invalidateSession(settings)
+        if let session, !invalidateSession, !requiresRecreation {
+            var options: Set<VTSessionOption> = []
+            if next.bitRate != settings.bitRate {
+                options.insert(.init(key: next.bitRateMode.key, value: NSNumber(value: next.bitRate)))
+                if let limits = next.makeOptions().first(where: { $0.key == .dataRateLimits }) { options.insert(limits) }
+            }
+            if next.expectedFrameRate != settings.expectedFrameRate {
+                options.insert(.init(key: .expectedFrameRate, value: NSNumber(value: configuration.expectedFrameRate)))
+            }
+            if !options.isEmpty {
+                let status = session.setOptions(options)
+                guard status == noErr else {
+                    // A batch can partially apply. Discard it and rebuild from the last accepted settings.
+                    self.session = nil
+                    invalidateSession = true
+                    throw VTSessionError.failedToPrepare(status: status)
+                }
+            }
+        }
+        applyingRegisteredConfiguration = true
         settings = next
+        applyingRegisteredConfiguration = false
+        invalidateSession = invalidateSession || requiresRecreation
+        frameInterval = next.frameInterval
     }
 
     func convert(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {

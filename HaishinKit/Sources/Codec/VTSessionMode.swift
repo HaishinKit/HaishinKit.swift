@@ -29,6 +29,10 @@ enum VTSessionMode {
             }
             if let expectedFrameRate = videoCodec.settings.expectedFrameRate {
                 status = session.setOption(.init(key: .expectedFrameRate, value: expectedFrameRate as CFNumber))
+                if videoCodec.usesStrictConfiguration, status != noErr {
+                    session.invalidate()
+                    throw VTSessionError.failedToPrepare(status: status)
+                }
             }
             videoCodec.frameInterval = videoCodec.settings.frameInterval
             return session

@@ -105,6 +105,41 @@ import Testing
         #expect(statistics.totalOutputBuffers == 3)
     }
 
+    @Test func invalidatedDecoderCannotEnqueueIntoItsReplacement() async throws {
+        let outputs = VideoCodecTestOutputQueue()
+        let firstType = VideoCodecType(rawValue: 0x74643131)
+        let secondType = VideoCodecType(rawValue: 0x74643232)
+        try await VideoCodecRegistry.shared.register(VideoCodecDecoderTestFactory(identifier: UUID().uuidString, codec: firstType, outputs: outputs))
+        try await VideoCodecRegistry.shared.register(VideoCodecDecoderTestFactory(identifier: UUID().uuidString, codec: secondType, outputs: outputs))
+        let codec = VideoCodec()
+        let stream = codec.outputStream
+        let read = Task { var timestamps: [CMTime] = []; for await sample in stream { timestamps.append(sample.presentationTimeStamp) }; return timestamps }
+        codec.startRunning()
+        codec.append(try packet(bytes: 10, type: firstType))
+        outputs.emit(0, sample: try frame(index: 1))
+        codec.append(try packet(bytes: 10, type: secondType))
+        outputs.emit(1, sample: try frame(index: 2))
+        outputs.emit(0, sample: try frame(index: 99))
+        #expect(codec.encodingStatistics == nil)
+        #expect(codec.totalBytes == nil)
+        #expect(codec.totalOutputBuffers == nil)
+        codec.stopRunning()
+        #expect(await read.value == [CMTime(value: 1, timescale: 30), CMTime(value: 2, timescale: 30)])
+    }
+
+    @Test func normalIncomingSelectionPreservesBuiltinDecoderWhileExplicitRegistrySelectionRemainsAvailable() async throws {
+        let registry = VideoCodecRegistry()
+        let factory = VideoCodecDecoderTestFactory(identifier: "registered-h264", codec: .h264, outputs: VideoCodecTestOutputQueue())
+        try await registry.register(factory)
+        // H.264 always exercises the same built-in-priority branch without needing AV1 hardware.
+        let ordinary = try registry.resolve(.h264, operation: .decode, preferBuiltin: true)
+        #expect(ordinary.identifier == "videotoolbox")
+        let explicit = try registry.resolve(.h264, operation: .decode, identifier: factory.identifier)
+        #expect(explicit.identifier == factory.identifier)
+        let lowLevel = try await registry.make(.h264, operation: .decode, factoryIdentifier: factory.identifier)
+        await lowLevel.invalidate()
+    }
+
     private func frame(index: Int = 0, width: Int = 16, height: Int = 16) throws -> CMSampleBuffer {
         var buffer: CVPixelBuffer?
         #expect(CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer) == noErr)
@@ -122,9 +157,9 @@ import Testing
         return try #require(result)
     }
 
-    private func packet(bytes: Int) throws -> CMSampleBuffer {
+    private func packet(bytes: Int, type: VideoCodecType = VideoCodecCounterTestFactory.codec) throws -> CMSampleBuffer {
         var format: CMFormatDescription?
-        #expect(CMVideoFormatDescriptionCreate(allocator: nil, codecType: VideoCodecCounterTestFactory.codec.rawValue,
+        #expect(CMVideoFormatDescriptionCreate(allocator: nil, codecType: type.rawValue,
             width: 16, height: 16, extensions: nil, formatDescriptionOut: &format) == noErr)
         var block: CMBlockBuffer?
         #expect(CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil,

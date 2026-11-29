@@ -8,19 +8,19 @@ final class VideoCodec {
     private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
     private var running = false
     private var lastPresentationTime: CMTime?
-    private var outputCounter: VideoCodecOutputCounter?
-    private var encodingOutput: VideoCodecOutputHandler?
+    private var outputContext: VideoCodecOutputContext?
+    private var currentOutput: VideoCodecOutputHandler?
     private var nextGeneration: Int64 = 0
     private(set) var settings: VideoCodecSettings = .default
 
     /// Atomic counters for the active encoding context; nil before input, during decoding, or after stop.
-    var encodingStatistics: VideoCodecOutputStatistics? { outputCounter?.snapshot }
+    var encodingStatistics: VideoCodecOutputStatistics? { outputContext?.snapshot }
     /// Compressed sample bytes emitted by the active context, before muxing/network submission.
     var totalBytes: Int64? { encodingStatistics?.totalBytes }
     /// Number of nonempty compressed video sample buffers emitted by the active context.
     var totalOutputBuffers: Int64? { encodingStatistics?.totalOutputBuffers }
 
-    deinit { outputCounter?.invalidate(); continuation?.finish(); strategy?.invalidate() }
+    deinit { outputContext?.invalidate(); continuation?.finish(); strategy?.invalidate() }
 
     var outputStream: AsyncStream<CMSampleBuffer> {
         AsyncStream { continuation in
@@ -69,7 +69,7 @@ final class VideoCodec {
                 guard let format = sample.formatDescription else { throw VideoCodecError.invalidInput }
                 let type = VideoCodecType(rawValue: format.mediaSubType.rawValue)
                 if decodingCodec != type {
-                    let factory = try VideoCodecRegistry.shared.resolve(type, operation: .decode)
+                    let factory = try VideoCodecRegistry.shared.resolve(type, operation: .decode, preferBuiltin: true)
                     let replacement = try factory.make(type, operation: .decode, configuration: .init())
                     resetOutputContext()
                     strategy?.invalidate()
@@ -77,13 +77,13 @@ final class VideoCodec {
                     strategy = replacement
                     decodingCodec = type
                 }
-                try strategy?.convert(sample) { continuation.yield($0) }
+                try strategy?.convert(sample, output: outputHandler(for: .decode, continuation))
             } else if settings.codec != nil {
                 if strategy == nil || decodingCodec != nil { try configure(settings) }
                 guard let strategy else { throw VideoCodecError.notRegistered }
                 if settings.frameInterval > 0, let lastPresentationTime,
                    sample.presentationTimeStamp.seconds - lastPresentationTime.seconds < settings.frameInterval { return }
-                try strategy.convert(sample, output: encodingHandler(continuation))
+                try strategy.convert(sample, output: outputHandler(for: .encode, continuation))
                 lastPresentationTime = sample.presentationTimeStamp
             } else {
                 if decodingCodec != nil {
@@ -91,7 +91,7 @@ final class VideoCodec {
                     strategy?.invalidate(); strategy = nil; decodingCodec = nil
                 }
                 legacy.startRunning()
-                legacy.setOutput(encodingHandler(continuation))
+                legacy.setOutput(outputHandler(for: .encode, continuation))
                 legacy.append(sample)
             }
         } catch { logger.warn("Video codec conversion failed:", error) }
@@ -107,21 +107,21 @@ final class VideoCodec {
         continuation?.finish(); continuation = nil
     }
 
-    private func encodingHandler(_ output: AsyncStream<CMSampleBuffer>.Continuation) -> VideoCodecOutputHandler {
-        if let encodingOutput { return encodingOutput }
+    private func outputHandler(for operation: VideoCodecOperation, _ output: AsyncStream<CMSampleBuffer>.Continuation) -> VideoCodecOutputHandler {
+        if let currentOutput { return currentOutput }
         nextGeneration += 1
-        let counter = VideoCodecOutputCounter(generation: nextGeneration)
-        outputCounter = counter
+        let counter = VideoCodecOutputContext(generation: nextGeneration, operation: operation)
+        outputContext = counter
         let handler: VideoCodecOutputHandler = { sample in
             counter.emit(sample, to: output)
         }
-        encodingOutput = handler
+        currentOutput = handler
         return handler
     }
 
     private func resetOutputContext() {
-        outputCounter?.invalidate()
-        outputCounter = nil
-        encodingOutput = nil
+        outputContext?.invalidate()
+        outputContext = nil
+        currentOutput = nil
     }
 }
