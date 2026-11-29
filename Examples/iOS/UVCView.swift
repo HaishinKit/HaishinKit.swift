@@ -38,7 +38,7 @@ struct UVCView: View {
                     Spacer()
                     Toggle(isOn: $model.isHDREnabled) {
                         Text("HDR")
-                    }.frame(width: 120)
+                    }.disabled(preference.softwareVideoCodec != .system).frame(width: 120)
                     .pickerStyle(.segmented)
                     .frame(width: 150)
                 }.frame(height: 80)
@@ -79,7 +79,11 @@ struct UVCView: View {
             }
         }
         .onAppear {
+            if preference.softwareVideoCodec != .system { model.isHDREnabled = false }
             model.startRunning(preference)
+        }
+        .onChange(of: preference.softwareVideoCodec) { _, selection in
+            if selection != .system { model.isHDREnabled = false }
         }
         .onDisappear {
             model.stopRunning()

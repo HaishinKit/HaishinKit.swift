@@ -101,13 +101,20 @@ struct PublishView: View {
                             Picker(String(localized: "Video codec"), selection: $model.outputCodec) {
                                 ForEach(OutputVideoCodec.allCases) { Text($0.rawValue).tag($0) }
                             }
+                            if model.outputCodec.softwareCodec != .system {
+                                Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
+                                Text(preference.bitRateMode == .constant
+                                    ? String(localized: "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.", table: "CodecSupport")
+                                    : String(localized: "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off.", table: "CodecSupport"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                             if model.outputCodec == .hevcMain10 {
                                 Text(String(localized: "10-bit HLG over Enhanced RTMP requires a compatible server and player."))
                                     .font(.callout).foregroundStyle(.secondary)
                             }
                             Stepper(String(localized: "Video: \(model.videoBitRate / 1000) kbps"), value: $model.videoBitRate, in: 100_000...20_000_000, step: 100_000)
                             Stepper(String(localized: "Audio: \(model.audioBitRate / 1000) kbps"), value: $model.audioBitRate, in: 32_000...320_000, step: 16_000)
-                            Toggle(String(localized: "Hardware encoding"), isOn: $model.useHardwareEncoder)
+                            Toggle(String(localized: "Hardware encoding"), isOn: Binding(get: { model.outputCodec.softwareCodec == .system && model.useHardwareEncoder }, set: { model.useHardwareEncoder = $0 })).disabled(model.outputCodec.softwareCodec != .system)
                         }.disabled(locked)
                         VQMetrixPanel(publisher: model)
                         if let issue = model.captureIssue {

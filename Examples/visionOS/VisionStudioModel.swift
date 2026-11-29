@@ -7,6 +7,7 @@ import SRTHaishinKit
 /// A window owns its connection; editing the endpoint never changes a running session.
 @MainActor
 final class VisionStudioModel: ObservableObject {
+    @Published var softwareVideoCodec: SampleSoftwareVideoCodec = .system
     @Published var server = Preference.default.uri
     @Published var publishing = UserDefaults.standard.bool(forKey: "visionos.studio.publishing") {
         didSet { UserDefaults.standard.set(publishing, forKey: "visionos.studio.publishing") }
@@ -83,6 +84,8 @@ final class VisionStudioModel: ObservableObject {
                 #if targetEnvironment(simulator)
                 video.isHardwareAcceleratedEnabled = false
                 #endif
+                softwareVideoCodec.apply(to: &video)
+                try softwareVideoCodec.validatePublishing(stream: media, dynamicRange: .sdr)
                 try await media.setVideoSettings(video)
                 try await media.setAudioSettings(.init(bitRate: 128_000, sampleRate: 48_000))
                 if let srt = media as? SRTStream {
@@ -129,7 +132,8 @@ final class VisionStudioModel: ObservableObject {
             }
             await stop()
             // Avoid leaking URL credentials/stream keys from raw transport errors.
-            errorMessage = visionText("Check your server address, stream name and network, then try again.")
+            errorMessage = (error as? SampleCodecError)?.errorDescription
+                ?? visionText("Check your server address, stream name and network, then try again.")
         }
         if generation == id { busy = false }
     }

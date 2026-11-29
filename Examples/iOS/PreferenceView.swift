@@ -76,14 +76,17 @@ struct PreferenceView: View {
                 Text("AAC is widely supported. Opus offers better quality at low bitrates.")
             }
             Section {
+                #if !os(tvOS)
+                SampleSoftwareCodecPicker(selection: $model.softwareVideoCodec)
+                #endif
                 Toggle(isOn: $model.isHDREnabled) {
                     Text("HDR Video")
-                }
+                }.disabled(model.softwareVideoCodec != .system)
                 Toggle(isOn: $model.isLowLatencyRateControlEnabled) {
                     Text("Low Latency Mode")
-                }
+                }.disabled(model.softwareVideoCodec != .system)
                 Picker("BitRate Mode", selection: $model.bitRateMode) {
-                    ForEach(model.bitRateModes, id: \.description) { index in
+                    ForEach(model.bitRateModes.filter { model.softwareVideoCodec == .system || $0 == .average || $0 == .constant }, id: \.description) { index in
                         Text(LocalizedStringKey(index.description)).tag(index)
                     }
                 }

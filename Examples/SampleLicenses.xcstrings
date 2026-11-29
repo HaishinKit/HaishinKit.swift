@@ -1,15 +1,46 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "Done" : {
-      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "完了" } } }
+  "sourceLanguage": "en",
+  "strings": {
+    "Done": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了"
+          }
+        }
+      }
     },
-    "License notices could not be loaded." : {
-      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "ライセンス情報を読み込めませんでした。" } } }
+    "License notices could not be loaded.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライセンス情報を読み込めませんでした。"
+          }
+        }
+      }
     },
-    "Licenses" : {
-      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "ライセンス" } } }
+    "Licenses": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライセンス"
+          }
+        }
+      }
+    },
+    "Software codecs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソフトウェアコーデック"
+          }
+        }
+      }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

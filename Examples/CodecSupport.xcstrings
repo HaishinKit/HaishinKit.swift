@@ -624,6 +624,134 @@
           }
         }
       }
+    },
+    "Could not initialize video codecs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not initialize video codecs."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像コーデックを初期化できませんでした。"
+          }
+        }
+      }
+    },
+    "Default (VideoToolbox)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default (VideoToolbox)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "標準（VideoToolbox）"
+          }
+        }
+      }
+    },
+    "Video codec": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video codec"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像コーデック"
+          }
+        }
+      }
+    },
+    "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AOM／VPXの配信はEnhanced RTMPの8ビットSDRに対応します。このサンプルではSRT・WebRTCでこれらの形式は使えません。変更は次回接続から適用されます。"
+          }
+        }
+      }
+    },
+    "AV1/VP8/VP9 publishing requires an RTMP or RTMPS connection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AV1/VP8/VP9 publishing requires an RTMP or RTMPS connection."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AV1／VP8／VP9の配信にはRTMPまたはRTMPS接続が必要です。"
+          }
+        }
+      }
+    },
+    "AOM/VPX publishing requires SDR. Disable HDR before publishing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AOM/VPX publishing requires SDR. Disable HDR before publishing."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AOM／VPXの配信にはSDRが必要です。配信前にHDRを無効にしてください。"
+          }
+        }
+      }
+    },
+    "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソフトウェア配信には固定ビットレートを使用します。VideoToolboxの低遅延レート制御は無効です。"
+          }
+        }
+      }
+    },
+    "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソフトウェア配信には平均ビットレートを使用します（VariableもAverageとして扱います）。VideoToolboxの低遅延レート制御は無効です。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

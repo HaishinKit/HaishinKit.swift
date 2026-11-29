@@ -10,7 +10,9 @@ let logger = LBLogger.with("com.haishinkit.HaishinKit.visionOSApp")
 struct HaishinApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            SampleCodecReadyView {
+                ContentView()
+            }
         }
         .defaultSize(width: 1100, height: 760)
         .windowResizability(.contentMinSize)

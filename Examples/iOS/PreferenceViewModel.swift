@@ -27,6 +27,7 @@ final class PreferenceViewModel: ObservableObject {
     private enum Keys {
         static let uri = "pref_stream_uri"
         static let streamName = "pref_stream_name"
+        static let softwareVideoCodec = "pref_software_video_codec"
         static let audioFormat = "pref_audio_format"
         static let bitRateMode = "pref_bitrate_mode"
         static let isLowLatencyEnabled = "pref_low_latency"
@@ -55,6 +56,17 @@ final class PreferenceViewModel: ObservableObject {
     @Published var audioFormat: AudioCodecSettings.Format = .aac {
         didSet {
             UserDefaults.standard.set(audioFormat.rawValue, forKey: Keys.audioFormat)
+        }
+    }
+
+    @Published var softwareVideoCodec: SampleSoftwareVideoCodec = .system {
+        didSet {
+            UserDefaults.standard.set(softwareVideoCodec.rawValue, forKey: Keys.softwareVideoCodec)
+            if softwareVideoCodec != .system {
+                isHDREnabled = false
+                isLowLatencyRateControlEnabled = false
+                if bitRateMode != .average && bitRateMode != .constant { bitRateMode = .average }
+            }
         }
     }
 
@@ -135,13 +147,25 @@ final class PreferenceViewModel: ObservableObject {
            let mode = bitRateModes.first(where: { $0.description == savedMode }) {
             self.bitRateMode = mode
         }
+        if let saved = defaults.string(forKey: Keys.softwareVideoCodec), let codec = SampleSoftwareVideoCodec(rawValue: saved) {
+            self.softwareVideoCodec = codec
+        }
     }
 
     func makeVideoCodecSettings(_ settings: VideoCodecSettings) -> VideoCodecSettings {
         var newSettings = settings
         newSettings.bitRateMode = bitRateMode
         newSettings.isLowLatencyRateControlEnabled = isLowLatencyRateControlEnabled
+        softwareVideoCodec.apply(to: &newSettings)
         return newSettings
+    }
+
+    /// Revalidate immediately before connect so rejected software settings cannot publish defaults.
+    func prepareSoftwareVideoForPublishing(_ stream: any StreamConvertible, dynamicRange: DynamicRangeMode) async throws {
+        let current = await stream.videoSettings
+        guard softwareVideoCodec != .system || current.codec != nil else { return }
+        try softwareVideoCodec.validatePublishing(stream: stream, dynamicRange: dynamicRange)
+        try await stream.setVideoSettings(makeVideoCodecSettings(current))
     }
 
     func makeAudioCodecSettings(_ settings: AudioCodecSettings) -> AudioCodecSettings {

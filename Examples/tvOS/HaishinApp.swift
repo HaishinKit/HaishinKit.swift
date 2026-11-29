@@ -14,7 +14,9 @@ struct HaishinApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView().environmentObject(preference).environmentObject(studio)
+            SampleCodecReadyView {
+                ContentView().environmentObject(preference).environmentObject(studio)
+            }
         }
     }
 

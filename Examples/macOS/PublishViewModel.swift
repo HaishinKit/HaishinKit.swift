@@ -159,6 +159,7 @@ final class PublishViewModel: ObservableObject {
                 video.profileLevel = outputCodec.profileLevel
                 video.expectedFrameRate = mixerFPS.frameRate
                 video.isHardwareAcceleratedEnabled = useHardwareEncoder
+                outputCodec.softwareCodec.apply(to: &video)
                 try await session.stream.setVideoSettings(video)
                 let audio = await session.stream.audioSettings
                 activeEncodingDescription = "\(outputResolution.rawValue) · \(outputCodec.rawValue) · \(String(describing: audio.format).uppercased()) \(audio.bitRate / 1000) kbps"

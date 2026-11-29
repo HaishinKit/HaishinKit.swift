@@ -13,6 +13,7 @@ Dir.mktmpdir('haishinkit-ios-playback-') do |directory|
     FileUtils.cp(File.join(root, 'Examples/iOS', name), sources)
   end
   FileUtils.cp(File.join(root, 'Examples/Preference.swift'), sources)
+  FileUtils.cp(File.join(root, 'Examples/SampleCodecs.swift'), sources)
   FileUtils.cp(File.join(__dir__, 'IOSPlaybackTests.swift'), sources)
   # Keep test-only access out of the shipped application and public library API.
   File.open(File.join(sources, 'PlaybackViewModel.swift'), 'a') do |file|
@@ -31,7 +32,10 @@ Dir.mktmpdir('haishinkit-ios-playback-') do |directory|
     let package = Package(name: "IOSPlayback", platforms: [.iOS(.v16)],
         dependencies: [.package(name: "HaishinKit.swift", path: #{JSON.generate(root)})],
         targets: [.testTarget(name: "PlaybackTests", dependencies: [
-            .product(name: "HaishinKit", package: "HaishinKit.swift")
+            .product(name: "HaishinKit", package: "HaishinKit.swift"),
+            .product(name: "RTMPHaishinKit", package: "HaishinKit.swift"),
+            .product(name: "AOMHaishinKit", package: "HaishinKit.swift"),
+            .product(name: "VPXHaishinKit", package: "HaishinKit.swift")
         ])], swiftLanguageModes: [.v5])
   SWIFT
   Dir.chdir(directory) do

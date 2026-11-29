@@ -84,6 +84,19 @@
 		D0CB00022F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
 		D0CB00032F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
 		D0CB00042F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
+		DA2800000000000000000010 /* SampleCodecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2800000000000000000001 /* SampleCodecs.swift */; };
+		DA2800000000000000000011 /* SampleCodecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2800000000000000000001 /* SampleCodecs.swift */; };
+		DA2800000000000000000012 /* SampleCodecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2800000000000000000001 /* SampleCodecs.swift */; };
+		DA2800000000000000000013 /* SampleCodecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2800000000000000000001 /* SampleCodecs.swift */; };
+		DA2800000000000000000200 /* AOMHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000012F00000000000001 /* AOMHaishinKit */; };
+		DA2800000000000000000201 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
+		DA2800000000000000000210 /* AOMHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000012F00000000000001 /* AOMHaishinKit */; };
+		DA2800000000000000000211 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
+		DA2800000000000000000220 /* AOMHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000012F00000000000001 /* AOMHaishinKit */; };
+		DA2800000000000000000221 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
+		DA3000000000000000000010 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
+		DA3000000000000000000011 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
+		DA3000000000000000000012 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -145,6 +158,8 @@
 		D0C600002F20000000941209 /* SampleLicenseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLicenseView.swift; sourceTree = SOURCE_ROOT; };
 		D0C700002F20000000941209 /* LottieSampleLicense.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LottieSampleLicense.txt; sourceTree = SOURCE_ROOT; };
 		D0CA00002F20000000941209 /* SampleLicenses.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = SampleLicenses.xcstrings; sourceTree = SOURCE_ROOT; };
+		DA2800000000000000000001 /* SampleCodecs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleCodecs.swift; sourceTree = "<group>"; };
+		DA3000000000000000000001 /* SoftwareCodecNotices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = macOS/SoftwareCodecNotices.txt; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -235,6 +250,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA2800000000000000000201 /* VPXHaishinKit in Frameworks */,
+				DA2800000000000000000200 /* AOMHaishinKit in Frameworks */,
 				BC6842B62E3D1294008FBFEE /* HaishinKit in Frameworks */,
 				D0C000012F20000000941209 /* LottieHaishinKit in Frameworks */,
 				BCD2478C2E54C04E00C64280 /* RTCHaishinKit in Frameworks */,
@@ -248,6 +265,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA2800000000000000000211 /* VPXHaishinKit in Frameworks */,
+				DA2800000000000000000210 /* AOMHaishinKit in Frameworks */,
 				D0C200032F20000000941209 /* LottieHaishinKit in Frameworks */,
 				BCD917092D3A94BC00D30743 /* MoQTHaishinKit in Frameworks */,
 				BCEC2BC02E104D9A00422F8F /* RTMPHaishinKit in Frameworks */,
@@ -261,6 +280,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA2800000000000000000221 /* VPXHaishinKit in Frameworks */,
+				DA2800000000000000000220 /* AOMHaishinKit in Frameworks */,
 				D0C200022F20000000941209 /* LottieHaishinKit in Frameworks */,
 				BC82125F2EB8FB1C00419D06 /* RTCHaishinKit in Frameworks */,
 				BC82125D2EB8FB1500419D06 /* HaishinKit in Frameworks */,
@@ -293,6 +314,7 @@
 			children = (
 				BC9129382D12EA820077EFF3 /* Preference.swift */,
 				D09000012F10000000941209 /* CodecSupportCatalog.swift */,
+				DA2800000000000000000001 /* SampleCodecs.swift */,
 				D09000022F10000000941209 /* CodecSupportView.swift */,
 				D09000032F10000000941209 /* CodecSupport.xcstrings */,
 				D0A000002F00000000941209 /* ExampleTestSignal.swift */,
@@ -301,6 +323,7 @@
 				D0C500002F20000000941209 /* SampleLottie.swift */,
 				D0C600002F20000000941209 /* SampleLicenseView.swift */,
 				D0C700002F20000000941209 /* LottieSampleLicense.txt */,
+				DA3000000000000000000001 /* SoftwareCodecNotices.txt */,
 				D0CA00002F20000000941209 /* SampleLicenses.xcstrings */,
 				BC912A762D12F0600077EFF3 /* Frameworks */,
 				2945CBBE1B4BE66000104112 /* Products */,
@@ -391,6 +414,8 @@
 			);
 			name = "Example iOS";
 			packageProductDependencies = (
+				CA0000012F00000000000001 /* AOMHaishinKit */,
+				CA0000022F00000000000001 /* VPXHaishinKit */,
 				BC6842B52E3D1294008FBFEE /* HaishinKit */,
 				D0C000022F20000000941209 /* LottieHaishinKit */,
 				BC6842B72E3D1294008FBFEE /* MoQTHaishinKit */,
@@ -417,6 +442,8 @@
 			);
 			name = "Example visionOS";
 			packageProductDependencies = (
+				CA0000012F00000000000001 /* AOMHaishinKit */,
+				CA0000022F00000000000001 /* VPXHaishinKit */,
 				D0C300032F20000000941209 /* LottieHaishinKit */,
 				BCD917062D3A94BC00D30743 /* HaishinKit */,
 				BCD917082D3A94BC00D30743 /* MoQTHaishinKit */,
@@ -444,6 +471,8 @@
 			);
 			name = "Example tvOS";
 			packageProductDependencies = (
+				CA0000012F00000000000001 /* AOMHaishinKit */,
+				CA0000022F00000000000001 /* VPXHaishinKit */,
 				D0C300022F20000000941209 /* LottieHaishinKit */,
 				BC82125C2EB8FB1500419D06 /* HaishinKit */,
 				BC82125E2EB8FB1C00419D06 /* RTCHaishinKit */,
@@ -563,6 +592,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000010 /* SoftwareCodecNotices.txt in Resources */,
 				D0CB00012F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900012F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D09100032F10000000941209 /* CodecSupport.xcstrings in Resources */,
@@ -576,6 +606,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000011 /* SoftwareCodecNotices.txt in Resources */,
 				D0CB00042F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900042F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D0C400032F20000000941209 /* 8-bit-cat.json in Resources */,
@@ -587,6 +618,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000012 /* SoftwareCodecNotices.txt in Resources */,
 				D0CB00032F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900032F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D0C400022F20000000941209 /* 8-bit-cat.json in Resources */,
@@ -637,6 +669,7 @@
 				D0C100012F20000000941209 /* SampleLottie.swift in Sources */,
 				D09100022F10000000941209 /* CodecSupportView.swift in Sources */,
 				D09100012F10000000941209 /* CodecSupportCatalog.swift in Sources */,
+				DA2800000000000000000010 /* SampleCodecs.swift in Sources */,
 				BC05F96E2E3D248A002BCC92 /* Preference.swift in Sources */,
 				CA05F96E2E3D248A002BCC92 /* ScreenObjectEditingPreview.swift in Sources */,
 			);
@@ -651,6 +684,7 @@
 				D0A000012F00000000941209 /* ExampleTestSignal.swift in Sources */,
 				D09100052F10000000941209 /* CodecSupportView.swift in Sources */,
 				D09100042F10000000941209 /* CodecSupportCatalog.swift in Sources */,
+				DA2800000000000000000011 /* SampleCodecs.swift in Sources */,
 				BC91298C2D12EB5E0077EFF3 /* Preference.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -664,6 +698,7 @@
 				D0A000022F00000000941209 /* ExampleTestSignal.swift in Sources */,
 				D09100082F10000000941209 /* CodecSupportView.swift in Sources */,
 				D09100072F10000000941209 /* CodecSupportCatalog.swift in Sources */,
+				DA2800000000000000000012 /* SampleCodecs.swift in Sources */,
 				BC8212662EB8FB5200419D06 /* Preference.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -676,6 +711,7 @@
 				D0C100022F20000000941209 /* SampleLottie.swift in Sources */,
 				D091000B2F10000000941209 /* CodecSupportView.swift in Sources */,
 				D091000A2F10000000941209 /* CodecSupportCatalog.swift in Sources */,
+				DA2800000000000000000013 /* SampleCodecs.swift in Sources */,
 				BCFE628F2E7710A100941209 /* Preference.swift in Sources */,
 				CAFE628F2E7710A100941209 /* ScreenObjectEditingPreview.swift in Sources */,
 			);
@@ -950,7 +986,7 @@
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1006,6 +1042,7 @@
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1047,7 +1084,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = xros;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 5.0;
@@ -1089,6 +1126,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = xros;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 5.0;
@@ -1135,7 +1173,7 @@
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
 				SUPPORTS_MACCATALYST = NO;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1183,6 +1221,7 @@
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
