@@ -63,6 +63,38 @@ import VPXHaishinKit
     }
 
     @Test(arguments: VPXVideoCodecSettings.Format.allCases)
+    func fullRangePlaybackIsCodecSpecific(format: VPXVideoCodecSettings.Format) throws {
+        let encoder = try VPXVideoEncoder(settings: .init(videoSize: .init(width: 64, height: 48), format: format))
+        defer { encoder.invalidate() }
+        let first = try #require(encoder.encode(frame(0)).first)
+        var sequence = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: first.formatDescription))
+        sequence.payload[5 + 6] |= 1 // Container full-range flag.
+        let record = try #require(VPDecoderConfigurationRecord(data: Data(sequence.payload.dropFirst(5))))
+        var publishingFormat: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: format.codecType,
+            width: 64, height: 48,
+            extensions: [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["vpcC": record.data]] as CFDictionary,
+            formatDescriptionOut: &publishingFormat)
+        #expect(status == noErr)
+        // Publishing is unchanged; the unsupported case is VP8 playback only.
+        #expect(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: publishingFormat) != nil)
+        var coded = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, sampleBuffer: first))
+        let codec = try #require(RTMPVideoFourCC(rawValue: format.codecType))
+        if format == .vp8 {
+            #expect(record.makeFormatDescription(codec: codec, inBand: Data(coded.payload.dropFirst(5))) == nil)
+        } else {
+            // Profile-0 VP9 stores color_range at bit 35, following sync code and color_space.
+            coded.payload[5 + 4] |= 0x10
+            let description = try #require(record.makeFormatDescription(codec: codec, inBand: Data(coded.payload.dropFirst(5))))
+            let sample = try #require(coded.makeSampleBuffer(.zero, formatDesciption: description))
+            let decoder = try VPXVideoDecoder(format: format)
+            defer { decoder.invalidate() }
+            let image = try #require(decoder.decode(sample).first?.imageBuffer)
+            #expect(CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        }
+    }
+
+    @Test(arguments: VPXVideoCodecSettings.Format.allCases)
     func registeredStreamPublishes(format: VPXVideoCodecSettings.Format) async throws {
         let encoder = try VPXVideoEncoder(settings: .init(videoSize: CGSize(width: 64, height: 48), format: format))
         defer { encoder.invalidate() }
@@ -105,13 +137,21 @@ import VPXHaishinKit
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(await stream.info.byteCount == before)
-        for atom: Data? in [nil, Data([1, 0, 0, 0, 0]),
-                            Data([1, 0, 0, 0, 0, 0, 0x82, 2, 16, 2, 0, 0]),
-                            Data([1, 0, 0, 0, 0, 0, 0x82, 2, 18, 2, 0, 0])] {
+        let validAtom = Data([1, 0, 0, 0, 0, 0, 0x82, 2, 2, 2, 0, 0])
+        let invalidInputs: [(Data?, CFString?)] = [
+            (nil, nil), (Data([1, 0, 0, 0, 0]), nil),
+            (Data([1, 0, 0, 0, 0, 0, 0x82, 2, 16, 2, 0, 0]), nil),
+            (Data([1, 0, 0, 0, 0, 0, 0x82, 2, 18, 2, 0, 0]), nil),
+            (validAtom, kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG),
+            (validAtom, kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ)
+        ]
+        for (atom, transfer) in invalidInputs {
             var invalidFormat: CMVideoFormatDescription?
-            let extensions = atom.map { [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["vpcC": $0]] as CFDictionary }
+            var extensions: [CFString: Any] = [:]
+            if let atom { extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] = ["vpcC": atom] }
+            if let transfer { extensions[kCMFormatDescriptionExtension_TransferFunction] = transfer }
             let formatStatus = CMVideoFormatDescriptionCreate(allocator: nil, codecType: format.codecType,
-                width: 64, height: 48, extensions: extensions, formatDescriptionOut: &invalidFormat)
+                width: 64, height: 48, extensions: extensions as CFDictionary, formatDescriptionOut: &invalidFormat)
             #expect(formatStatus == noErr)
             var timing = CMSampleTimingInfo(duration: .init(value: 1, timescale: 30),
                 presentationTimeStamp: .init(value: 10, timescale: 30), decodeTimeStamp: .invalid)

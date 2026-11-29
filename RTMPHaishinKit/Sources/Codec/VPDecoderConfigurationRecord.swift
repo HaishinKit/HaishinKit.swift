@@ -17,6 +17,7 @@ struct VPDecoderConfigurationRecord {
 
     func makeFormatDescription(codec: RTMPVideoFourCC, inBand: Data) -> CMFormatDescription? {
         guard codec == .vp8 || codec == .vp9,
+              codec != .vp8 || (data[6] & 1) == 0, // VP8 libvpx output cannot preserve container-only full range.
               let size = Self.dimensions(codec: codec, data: inBand) else { return nil }
         var result: CMVideoFormatDescription?
         let extensions = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["vpcC": data]] as CFDictionary

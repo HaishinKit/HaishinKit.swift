@@ -39,7 +39,11 @@ supported audio continues while VP8/VP9 video is ignored.
 This implementation supports VP8 and VP9 profile 0 with 8-bit SDR 4:2:0 output. Software encoding
 and decoding use the registered VPX implementation. HDR, high-bit-depth decoding, 4:4:4, multitrack
 streaming and automatic tone mapping are not included. Records explicitly signaling PQ or HLG
-are rejected in this SDR transport path; unspecified transfer characteristics remain accepted. SRT and RTC transport support is unchanged.
+in either vpcC or the Core Media transfer-function extension are rejected in this SDR transport path; unspecified transfer characteristics remain accepted. SRT and RTC transport support is unchanged.
+
+VP8 playback currently accepts video-range samples only. Full-range VP8 is ignored because the
+registered decoder cannot recover its container-only range flag. This does not restrict full-range
+VP8 forwarding/publishing or VP9 playback, whose bitstream carries its range.
 
 The registered input adapter converts/scales BGRA, NV12 and I420 on iOS/tvOS 16+ and macOS 12+.
 iOS/tvOS 15 require prepared video-range I420 at the configured size. Software encoding runs
