@@ -38,14 +38,22 @@ extension RTCTrackConfiguration {
     }
 
     init(mid: String, streamId: String, videoCodecSettings: VideoCodecSettings) {
-        self.codec = videoCodecSettings.format.cValue
+        switch videoCodecSettings.codec {
+        case .vp8: self.codec = RTC_CODEC_VP8
+        case .vp9: self.codec = RTC_CODEC_VP9
+        default: self.codec = videoCodecSettings.format.cValue
+        }
         self.ssrc = Self.generateSSRC()
         self.pt = 98
         self.mid = mid
         self.name = Self.generateCName()
         self.msid = streamId
         self.trackId = UUID().uuidString
-        self.profile = nil
+        switch videoCodecSettings.codec {
+        case .vp8: self.profile = "max-fr=30;max-fs=65536"
+        case .vp9: self.profile = "max-fr=30;max-fs=65536;profile-id=0"
+        default: self.profile = nil
+        }
     }
 }
 

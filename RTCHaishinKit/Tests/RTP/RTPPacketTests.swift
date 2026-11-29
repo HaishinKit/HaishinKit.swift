@@ -5,6 +5,16 @@ import Testing
 @testable import RTCHaishinKit
 
 @Suite struct RTPPacketTests {
+    @Test func paddingOnlyRequiresExplicitAdmissionAndValidPadding() throws {
+        let wire = Data([0xa0, 96, 0, 1, 0, 0, 0, 1, 0, 0, 0, 9, 4, 0, 0, 4])
+        #expect(throws: RTPPacket.Error.self) { try RTPPacket(wire) }
+        let packet = try RTPPacket(wire, allowPaddingOnly: true)
+        #expect(packet.payload.isEmpty && packet.padding && packet.sequenceNumber == 1)
+        #expect(packet.data == wire)
+        #expect(throws: RTPPacket.Error.self) {
+            try RTPPacket(Data([0xa0, 96, 0, 1, 0, 0, 0, 1, 0, 0, 0, 9, 8]), allowPaddingOnly: true)
+        }
+    }
     @Test func removesCSRCHeaderExtensionsAndPaddingFromMediaPayload() throws {
         let header: [UInt8] = [0xb1, 111, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2]
         let data = Data(header + [0, 0, 0, 3] + [0xbe, 0xde, 0, 1, 0x10, 0x7f, 0, 0] + [0xfc, 0x23, 0, 2])
