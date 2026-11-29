@@ -20,8 +20,11 @@ public final class TestSignalScreenObject: ScreenObject {
     }
 
     override public var elements: [String: String] {
-        get { ["frameRate": String(frameRate)] }
-        set { frameRate = Int(newValue["frameRate"] ?? "30") ?? 30 }
+        get { additionalElements.merging(["frameRate": String(frameRate)]) { _, value in value } }
+        set {
+            additionalElements = newValue
+            frameRate = Int(newValue["frameRate"] ?? "30") ?? 30
+        }
     }
 
     override var shouldInvalidateLayout: Bool {
@@ -35,7 +38,8 @@ public final class TestSignalScreenObject: ScreenObject {
         }
         set { }
     }
-    private var startTime: Double?
+    private var additionalElements: [String: String] = [:]
+    private var startTime: CMTime?
     private var bitmap: CGContext?
     private var cachedFrame: Int64?
     private var cachedImage: CGImage?
@@ -51,10 +55,14 @@ public final class TestSignalScreenObject: ScreenObject {
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         }
         guard let bitmap else { return nil }
-        let timestamp = time.seconds
-        if timestamp.isFinite, startTime == nil || timestamp < (startTime ?? timestamp) { startTime = timestamp }
-        let elapsed = timestamp.isFinite ? max(0, min(Double(Int32.max), timestamp - (startTime ?? timestamp))) : 0
-        let frame = Int64(elapsed * Double(max(1, min(240, frameRate))))
+        var frame: Int64 = 0
+        if time.isNumeric {
+            if startTime == nil || time < startTime! { startTime = time }
+            let elapsed = CMTimeSubtract(time, startTime!)
+            let limited = CMTimeMinimum(elapsed, CMTime(value: Int64(Int32.max), timescale: 1))
+            let converted = CMTimeConvertScale(limited, timescale: Int32(frameRate), method: .roundTowardZero)
+            if converted.isNumeric { frame = max(0, converted.value) }
+        }
         if cachedFrame == frame { return cachedImage }
         TestSignalPattern.draw(in: bitmap, width: 1280, height: 720, frame: frame, frameRate: frameRate)
         cachedImage = bitmap.makeImage()
@@ -63,9 +71,10 @@ public final class TestSignalScreenObject: ScreenObject {
     }
 
     override public func makeImage(_ renderer: some ScreenRenderer) -> CIImage? {
-        guard !bounds.isEmpty, let image = image(at: renderer.presentationTimeStamp) else { return nil }
         let visible = bounds.intersection(renderer.bounds)
-        guard !visible.isEmpty else { return nil }
+        // Explicit empty content clears this generated source's previous renderer image.
+        guard !bounds.isEmpty, !visible.isEmpty else { return CIImage.empty() }
+        guard let image = image(at: renderer.presentationTimeStamp) else { return CIImage.empty() }
         return CIImage(cgImage: image)
             .transformed(by: .init(scaleX: bounds.width / patternSize.width, y: bounds.height / patternSize.height))
             .cropped(to: CGRect(x: visible.minX - bounds.minX, y: bounds.maxY - visible.maxY,
@@ -82,7 +91,7 @@ public enum TestSignalPattern {
         let colors: [(CGFloat, CGFloat, CGFloat)] = [(1,1,1), (1,1,0), (0,1,1), (0,1,0), (1,0,1), (1,0,0), (0,0,1), (0,0,0)]
         for (index, color) in colors.enumerated() {
             context.setFillColor(red: color.0, green: color.1, blue: color.2, alpha: 1)
-            context.fill(CGRect(x: index * width / 8, y: 0, width: width / 8, height: height))
+            context.fill(CGRect(x: index * width / 8, y: 0, width: (index + 1) * width / 8 - index * width / 8, height: height))
         }
         context.setFillColor(gray: 0, alpha: 0.85)
         context.fill(CGRect(x: 0, y: height - 140, width: width, height: 140))

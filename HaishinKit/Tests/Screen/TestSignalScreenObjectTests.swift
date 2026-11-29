@@ -81,7 +81,45 @@ import Testing
         #expect(signal.size == CGSize(width: 640, height: 360))
     }
 
+    @Test func exactFractionalCadenceMatchesReferenceFrames() throws {
+        let signal = TestSignalScreenObject()
+        for frame in 0...12 {
+            let image = try #require(signal.image(at: CMTime(value: 3000 + Int64(frame), timescale: 30)))
+            let context = try #require(CGContext(data: nil, width: 1280, height: 720, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            TestSignalPattern.draw(in: context, width: 1280, height: 720, frame: Int64(frame))
+            #expect(image.dataProvider?.data == context.makeImage()?.dataProvider?.data)
+        }
+    }
+
+    @Test func emptyBoundsDoNotRetainTheOldRenderedSignal() throws {
+        let renderer = ScreenRendererByGPU(dynamicRangeMode: .sdr)
+        renderer.bounds = CGRect(x: 0, y: 0, width: 1280, height: 720)
+        let signal = TestSignalScreenObject()
+        signal.size = CGSize(width: 640, height: 360)
+        signal.layout(renderer)
+        #expect(try #require(signal.makeImage(renderer)).extent.width == 640)
+        signal.size = CGSize(width: 0, height: 360)
+        signal.layout(renderer)
+        #expect(try #require(signal.makeImage(renderer)).extent.isEmpty)
+    }
+
+    @Test func oddPatternWidthIsFullyPaintedAndMetadataSurvives() throws {
+        let context = try #require(CGContext(data: nil, width: 641, height: 181, bitsPerComponent: 8, bytesPerRow: 641 * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        TestSignalPattern.draw(in: context, width: 641, height: 181, frame: 0)
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        #expect(pixels[20 * 641 * 4 + 640 * 4 + 3] == 255)
+        let signal = TestSignalScreenObject()
+        signal.elements = ["frameRate": "2147483648", "name": "共通の信号"]
+        #expect(signal.frameRate == 240)
+        #expect(signal.elements["name"] == "共通の信号")
+        signal.elements = ["frameRate": "-2147483649"]
+        #expect(signal.frameRate == 1)
+    }
+
     @Test func legacySceneAndInvalidRate()
+
  throws {
         let signal = try #require(ScreenObjectFactory().make(.init(type: "testSignal", id: "old", size: .init(width: 0, height: 0))) as? TestSignalScreenObject)
         #expect(signal.frameRate == 30)
