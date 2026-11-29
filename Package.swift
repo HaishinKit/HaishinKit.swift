@@ -49,7 +49,7 @@ let package = Package(
         ),
         .target(
             name: "AOMHaishinKit",
-            dependencies: ["AOMBridge"],
+            dependencies: ["AOMBridge", "HaishinKit"],
             path: "AOMHaishinKit/Sources",
             swiftSettings: swiftSettings
         ),
@@ -67,7 +67,7 @@ let package = Package(
         ),
         .target(
             name: "VPXHaishinKit",
-            dependencies: ["VPXBridge"],
+            dependencies: ["VPXBridge", "HaishinKit"],
             path: "VPXHaishinKit/Sources",
             swiftSettings: swiftSettings
         ),

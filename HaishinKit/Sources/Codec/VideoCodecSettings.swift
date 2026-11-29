@@ -3,20 +3,25 @@ import VideoToolbox
 
 /// Constraints on the video codec compression settings.
 public struct VideoCodecSettings: Codable, Sendable {
-    /// The number of frame rate for 30fps.
+    /// Minimum input interval, in seconds, approximating 30 frames per second.
     public static let frameInterval30 = (1 / 30) - 0.001
-    /// The number of frame rate for 10fps.
+    /// Minimum input interval, in seconds, approximating 10 frames per second.
     public static let frameInterval10 = (1 / 10) - 0.001
-    /// The number of frame rate for 5fps.
+    /// Minimum input interval, in seconds, approximating 5 frames per second.
     public static let frameInterval05 = (1 / 05) - 0.001
-    /// The number of frame rate for 1fps.
+    /// Minimum input interval, in seconds, approximating 1 frames per second.
     public static let frameInterval01 = (1 / 01) - 0.001
 
-    /// The defulat value.
+    /// Default profile-based VideoToolbox settings, with no explicit registered codec selection.
     public static let `default` = VideoCodecSettings()
 
-    /// A bitRate mode that affectes how to encode the video source.
+    /// Selects the native VideoToolbox rate-control property.
     public struct BitRateMode: Sendable, CustomStringConvertible, Codable, Hashable, Equatable {
+        /// Compares the underlying VideoToolbox rate-control keys.
+        /// - Parameters:
+        ///   - lhs: The first rate-control mode.
+        ///   - rhs: The second rate-control mode.
+        /// - Returns: `true` when both modes name the same native property key.
         public static func == (lhs: VideoCodecSettings.BitRateMode, rhs: VideoCodecSettings.BitRateMode) -> Bool {
             lhs.key == rhs.key
         }
@@ -35,10 +40,13 @@ public struct VideoCodecSettings: Codable, Sendable {
 
         let key: VTSessionOptionKey
 
+        /// The underlying VideoToolbox property-key name, suitable for diagnostics.
         public var description: String {
             key.CFString as String
         }
 
+        /// Adds the native property-key name to a hasher, consistently with equality.
+        /// - Parameter hasher: The hasher to update.
         public func hash(into hasher: inout Hasher) {
             return hasher.combine(description)
         }
@@ -60,7 +68,7 @@ public struct VideoCodecSettings: Codable, Sendable {
         case trim = "Trim"
     }
 
-    /// The type of the VideoCodec supports format.
+    /// The type of the VideoToolboxCodec supports format.
     package enum Format: Codable, Sendable, CaseIterable {
         case h264
         case hevc
@@ -90,49 +98,76 @@ public struct VideoCodecSettings: Codable, Sendable {
         }
     }
 
-    /// Specifies the video size of encoding video.
+    /// Explicit bitstream selection for registered or built-in codec strategies.
+    /// Nil preserves profileLevel-based VideoToolbox behavior. Registration does not bypass transport format gates.
+    public var codec: VideoCodecType? {
+        didSet {
+            format = codec == .hevc || (codec == nil && profileLevel.contains("HEVC")) ? .hevc : .h264
+        }
+    }
+    /// Optional exact factory identifier used with a non-nil `codec` selection.
+    /// Nil uses registration priority and the built-in fallback; an identifier without `codec` is rejected.
+    public var codecFactoryIdentifier: String?
+
+    /// Requested output dimensions, in pixels; the chosen implementation validates its size limits.
     public var videoSize: CGSize
-    /// Specifies the bitrate.
+    /// Target encoded video throughput, in bits per second.
     public var bitRate: Int
-    /// Specifies the H264 or HEVC profile level.
+    /// The H.264/HEVC profile level for the legacy VideoToolbox path when `codec` is nil.
     /// Use `kVTProfileLevel_HEVC_Main10_AutoLevel` for HDR (HLG) streaming.
     public var profileLevel: String {
         didSet {
-            if profileLevel.contains("HEVC") {
+            if codec == .hevc || (codec == nil && profileLevel.contains("HEVC")) {
                 format = .hevc
             } else {
                 format = .h264
             }
         }
     }
-    /// Specifies the scalingMode.
+    /// Input fitting behavior for VideoToolbox encoding or supported software input conversion.
     public var scalingMode: ScalingMode
-    /// Specifies the bitRateMode.
+    /// Requested encoder rate control; registered strategies support only the common modes they implement.
     public var bitRateMode: BitRateMode
-    /// Specifies the keyframeInterval.
+    /// Maximum requested keyframe interval, in seconds; actual keyframe cadence is implementation-dependent.
     ///
     /// - Note: With a value of 2 at 30 fps, camera frames encoded with the default rate control got a keyframe about
     ///   every 32 frames, not every 60, on an iPhone 14 Pro (iOS 27.0.1, 27.2) and an iPhone 15 (iOS 27.0.1). With
     ///   ``isLowLatencyRateControlEnabled`` the iPhone 15 kept the 2 s interval.
     public var maxKeyFrameIntervalDuration: Int32
-    /// Specifies the allowFrameRecording.
+    /// Legacy VideoToolbox frame-reordering preference; nil selects the profile-dependent default.
     public var allowFrameReordering: Bool? // swiftlint:disable:this discouraged_optional_boolean
-    /// Specifies the dataRateLimits
+    /// Legacy VideoToolbox rate-limit pair: byte budget and time window in seconds.
+    /// Zero components select automatically derived values; registered common strategies do not receive this option.
     public var dataRateLimits: [Double]?
     /// Specifies the low-latency rate control for an encoder.
     ///
     /// If VideoToolbox has no low-latency encoder, as on the iOS Simulator, the default rate control is used.
     public var isLowLatencyRateControlEnabled: Bool
-    /// Specifies the hardware accelerated encoder is enabled(TRUE), or not(FALSE) for macOS.
+    /// Whether the legacy macOS VideoToolbox path requests a hardware encoder; other factories ignore this option.
     public var isHardwareAcceleratedEnabled: Bool
-    /// Specifies the video frame interval.
+    /// Minimum accepted input-frame interval, in seconds; zero disables interval-based throttling.
     public var frameInterval: Double = 0.0
-    /// Specifies the expected frame rate for an encoder. It may optimize power consumption.
+    /// Expected frames per second. Nil leaves the legacy hint unset and uses 30 for registered common strategies.
     public var expectedFrameRate: Double?
 
     package var format: Format = .h264
 
-    /// Creates a new VideoCodecSettings instance.
+    /// Creates stream encoding settings without allocating a native codec.
+    /// The stream validates transport support and registered strategy setup when applying the settings.
+    /// - Parameters:
+    ///   - videoSize: Requested dimensions; defaults to 854 × 480 pixels.
+    ///   - bitRate: Target bits per second; defaults to 640,000.
+    ///   - profileLevel: H.264/HEVC profile used when no explicit codec is selected.
+    ///   - scalingMode: Input fitting mode; defaults to trim.
+    ///   - bitRateMode: Requested rate control; defaults to average.
+    ///   - maxKeyFrameIntervalDuration: Maximum requested interval; defaults to 2 seconds.
+    ///   - allowFrameReordering: Legacy VideoToolbox override; nil uses the profile default.
+    ///   - dataRateLimits: Legacy VideoToolbox byte-budget/window pair; zero components choose derived values.
+    ///   - isLowLatencyRateControlEnabled: Whether the legacy path requests low-latency control, with native fallback.
+    ///   - isHardwareAcceleratedEnabled: Hardware encoder preference for the legacy macOS path.
+    ///   - expectedFrameRate: Optional frame-rate hint; registered common strategies use 30 when nil.
+    ///   - codec: Optional explicit bitstream; nil preserves profile-based VideoToolbox selection.
+    ///   - codecFactoryIdentifier: Optional exact strategy identifier, valid only with an explicit codec.
     public init(
         videoSize: CGSize = .init(width: 854, height: 480),
         bitRate: Int = 640 * 1000,
@@ -146,8 +181,12 @@ public struct VideoCodecSettings: Codable, Sendable {
         dataRateLimits: [Double]? = [0.0, 0.0],
         isLowLatencyRateControlEnabled: Bool = false,
         isHardwareAcceleratedEnabled: Bool = true,
-        expectedFrameRate: Double? = nil
+        expectedFrameRate: Double? = nil,
+        codec: VideoCodecType? = nil,
+        codecFactoryIdentifier: String? = nil
     ) {
+        self.codec = codec
+        self.codecFactoryIdentifier = codecFactoryIdentifier
         self.videoSize = videoSize
         self.bitRate = bitRate
         self.profileLevel = profileLevel
@@ -159,7 +198,7 @@ public struct VideoCodecSettings: Codable, Sendable {
         self.isLowLatencyRateControlEnabled = isLowLatencyRateControlEnabled
         self.isHardwareAcceleratedEnabled = isHardwareAcceleratedEnabled
         self.expectedFrameRate = expectedFrameRate
-        if profileLevel.contains("HEVC") {
+        if codec == .hevc || (codec == nil && profileLevel.contains("HEVC")) {
             self.format = .hevc
         }
     }
@@ -177,7 +216,7 @@ public struct VideoCodecSettings: Codable, Sendable {
         )
     }
 
-    func apply(_ codec: VideoCodec, rhs: VideoCodecSettings) {
+    func apply(_ codec: VideoToolboxCodec, rhs: VideoCodecSettings) {
         if bitRate != rhs.bitRate {
             logger.info("bitRate change from ", rhs.bitRate, " to ", bitRate)
             let option = VTSessionOption(key: bitRateMode.key, value: NSNumber(value: bitRate))

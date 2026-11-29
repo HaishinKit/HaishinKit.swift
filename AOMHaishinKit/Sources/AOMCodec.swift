@@ -1,0 +1,29 @@
+import CoreMedia
+import HaishinKit
+
+final class AOMCodec: VideoCodecConvertible {
+    private let converter: VideoCodecInputConverter?
+    private let scalingMode: VideoCodecSettings.ScalingMode
+    private let encoder: AOMVideoEncoder?
+    private let decoder: AOMVideoDecoder?
+    init(operation: VideoCodecOperation, configuration: VideoCodecConfiguration) throws {
+        scalingMode = configuration.scalingMode
+        converter = operation == .encode ? try VideoCodecInputConverter(videoSize: configuration.videoSize, scalingMode: configuration.scalingMode) : nil
+        encoder = operation == .encode ? try AOMVideoEncoder(settings: configuration.aomSettings) : nil
+        decoder = operation == .decode ? try AOMVideoDecoder() : nil
+    }
+    func convert(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {
+        let input = try converter?.convert(sampleBuffer) ?? sampleBuffer
+        let samples = try encoder?.encode(input) ?? decoder?.decode(input) ?? []
+        for sample in samples { output(sample) }
+    }
+    func update(_ configuration: VideoCodecConfiguration) throws {
+        guard let encoder else { throw VideoCodecError.invalidState }
+        guard configuration.scalingMode == scalingMode else { throw VideoCodecError.invalidConfiguration }
+        try encoder.update(configuration.aomSettings)
+    }
+    func finish(output: VideoCodecOutputHandler) throws {
+        for sample in try encoder?.finish() ?? [] { output(sample) }
+    }
+    func invalidate() { encoder?.invalidate(); decoder?.invalidate() }
+}

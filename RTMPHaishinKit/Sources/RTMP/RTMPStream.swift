@@ -762,11 +762,18 @@ extension RTMPStream: _Stream {
         outgoing.audioSettings = audioSettings
     }
 
+    /// Applies video settings after validating RTMP's publishing formats and codec strategy setup.
+    /// - Parameter videoSettings: Replacement settings; current RTMP publishing supports H.264 and HEVC.
+    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
+    /// Registering another codec does not extend RTMP packet formats or negotiation.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .hevc]).contains(codec) {
+            throw Error.unsupportedCodec
+        }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
             throw Error.unsupportedCodec
         }
-        outgoing.videoSettings = videoSettings
+        try outgoing.setVideoSettings(videoSettings)
     }
 
     public func append(_ sampleBuffer: CMSampleBuffer) {
