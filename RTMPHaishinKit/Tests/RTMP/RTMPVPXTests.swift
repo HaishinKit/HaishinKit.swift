@@ -199,7 +199,10 @@ import VPXHaishinKit
         try #require(await stream.readyState == .play)
         await stream.dispatch(status("NetStream.Play.Start"), type: .zero)
         _ = try await playing.value
-        let sequence = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: first.formatDescription))
+        var sequence = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: first.formatDescription))
+        sequence.payload[5 + 7] = 1
+        sequence.payload[5 + 8] = 1
+        sequence.payload[5 + 9] = 1
         for transfer: UInt8 in [16, 18] {
             var hdrSequence = sequence
             hdrSequence.payload[5 + 8] = transfer
@@ -215,6 +218,7 @@ import VPXHaishinKit
         }
         while output.count == 0 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         #expect(output.count > 0)
+        #expect(output.colors == ["ITU_R_709_2", "ITU_R_709_2", "ITU_R_709_2"])
         let closing = Task { try await stream.close() }
         while await stream.readyState != .idle && ContinuousClock.now < deadline { await Task.yield() }
         await stream.dispatch(status("NetStream.Play.Stop"), type: .zero)

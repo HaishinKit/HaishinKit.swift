@@ -139,5 +139,6 @@ int hk_vpx_decoder_next_image(HKVPXSession *session, HKVPXImage *image) {
     image->y_stride = decoded->stride[0]; image->u_stride = decoded->stride[1]; image->v_stride = decoded->stride[2];
     image->width = decoded->d_w; image->height = decoded->d_h;
     image->full_range = decoded->range == VPX_CR_FULL_RANGE;
+    image->color_space = (int)decoded->cs;
     return 1;
 }

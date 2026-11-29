@@ -45,6 +45,12 @@ VP8 playback currently accepts video-range samples only. Full-range VP8 is ignor
 registered decoder cannot recover its container-only range flag. This does not restrict full-range
 VP8 forwarding/publishing or VP9 playback, whose bitstream carries its range.
 
+Registered playback preserves recognized SDR primaries, transfer function and YCbCr matrix
+from the sequence configuration in decoded pixel-buffer attachments and output format descriptions.
+Explicit Core Media color extensions take precedence when supplied; unambiguous VP9 bitstream
+signals can fill fields omitted by the container. Fields with no recognized source remain unset;
+this is metadata propagation, without pixel conversion or tone mapping.
+
 The registered input adapter converts/scales BGRA, NV12 and I420 on iOS/tvOS 16+ and macOS 12+.
 iOS/tvOS 15 require prepared video-range I420 at the configured size. Software encoding runs
 synchronously on the stream's processing executor; choose settings appropriate for the device.

@@ -28,7 +28,12 @@ public final class VPXVideoDecoder {
     /// Decodes a raw VP8/VP9 packet carried in a matching Core Media sample buffer.
     ///
     /// The caller demultiplexes container data before decoding. High-bit-depth output
-    /// is unsupported. Container color metadata must be applied by the caller.
+    /// is unsupported. SDR color primaries, transfer function and YCbCr matrix are copied
+    /// from explicit format-description extensions, falling back per field to recognized
+    /// version-1 `vpcC` values and unambiguous VP9 bitstream signals. Unspecified fields
+    /// remain unset when no recognized source supplies them. No color
+    /// conversion, HDR labeling or range override is performed. A valid positive finite
+    /// GammaLevel is retained with UseGamma; a missing/invalid exponent leaves the transfer unset.
     /// Serialize calls with all other operations on this instance.
     /// - Parameter sampleBuffer: A nonempty raw packet with a matching video format
     ///   description and a numeric presentation timestamp.
@@ -60,6 +65,7 @@ public final class VPXVideoDecoder {
             guard result != 0 else { return frames }
             guard result > 0 else { throw VPXVideoCodecError.unsupportedFormat }
             let pixelBuffer = try makePixelBuffer(image)
+            VPXVideoColorMetadata(description, bitstreamColorSpace: self.format == .vp9 ? image.color_space : nil).apply(to: pixelBuffer)
             var format: CMFormatDescription?
             try checkStatus(CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescriptionOut: &format))
             guard let format else { throw VPXVideoCodecError.unsupportedFormat }
