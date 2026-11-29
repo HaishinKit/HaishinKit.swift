@@ -119,3 +119,4 @@ try session.connect {
 
 - <doc:scene-files>
 - <doc:test-signal>
+- <doc:web-view-screen-object>
