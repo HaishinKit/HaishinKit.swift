@@ -203,6 +203,39 @@ public struct VideoCodecSettings: Codable, Sendable {
         }
     }
 
+    /// Creates settings using the initializer signature available in 2.3.2.
+    ///
+    /// Preserves references to the initializer as a function value. Calls that
+    /// omit arguments use the initializer with defaults. Codec and factory remain
+    /// unset, retaining legacy profile-based selection and validation by the stream.
+    /// - Parameters:
+    ///   - videoSize: Requested output dimensions, in pixels.
+    ///   - bitRate: Target throughput, in bits per second.
+    ///   - profileLevel: VideoToolbox H.264/HEVC profile and level.
+    ///   - scalingMode: How input images fit the output dimensions.
+    ///   - bitRateMode: Encoder rate-control mode.
+    ///   - maxKeyFrameIntervalDuration: Requested keyframe interval, in seconds.
+    ///   - allowFrameReordering: Reordering preference; nil uses the profile default.
+    ///   - dataRateLimits: Legacy byte-budget/window pair; nil leaves it unset.
+    ///   - isLowLatencyRateControlEnabled: Whether to request low-latency encoding.
+    ///   - isHardwareAcceleratedEnabled: Legacy macOS hardware encoder preference.
+    ///   - expectedFrameRate: Optional input cadence hint, in frames per second.
+    public init(
+        videoSize: CGSize, bitRate: Int, profileLevel: String,
+        scalingMode: ScalingMode, bitRateMode: BitRateMode,
+        maxKeyFrameIntervalDuration: Int32, allowFrameReordering: Bool?,
+        dataRateLimits: [Double]?, isLowLatencyRateControlEnabled: Bool,
+        isHardwareAcceleratedEnabled: Bool, expectedFrameRate: Double?
+    ) {
+        self.init(videoSize: videoSize, bitRate: bitRate, profileLevel: profileLevel,
+            scalingMode: scalingMode, bitRateMode: bitRateMode,
+            maxKeyFrameIntervalDuration: maxKeyFrameIntervalDuration,
+            allowFrameReordering: allowFrameReordering, dataRateLimits: dataRateLimits,
+            isLowLatencyRateControlEnabled: isLowLatencyRateControlEnabled,
+            isHardwareAcceleratedEnabled: isHardwareAcceleratedEnabled,
+            expectedFrameRate: expectedFrameRate, codec: nil, codecFactoryIdentifier: nil)
+    }
+
     func invalidateSession(_ rhs: VideoCodecSettings) -> Bool {
         return !(videoSize == rhs.videoSize &&
                     maxKeyFrameIntervalDuration == rhs.maxKeyFrameIntervalDuration &&
