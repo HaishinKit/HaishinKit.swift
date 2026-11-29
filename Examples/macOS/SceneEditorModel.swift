@@ -6,7 +6,7 @@ import SwiftUI
 
 struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
-        case input, text, image, video, testSignal, cat, group, unsupported
+        case input, text, image, video, testSignal, webView, cat, group, unsupported
         var title: String {
             switch self {
             case .input: String(localized: "Capture input")
@@ -14,6 +14,7 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
             case .image: String(localized: "Image")
             case .video: String(localized: "Video")
             case .testSignal: String(localized: "Test signal")
+            case .webView: "WebView"
             case .cat: String(localized: "8-bit Cat")
             case .group: String(localized: "Group")
             case .unsupported: String(localized: "Unsupported object")
@@ -26,6 +27,7 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
             case .image: "photo"
             case .video: "film"
             case .testSignal: "tv"
+            case .webView: "globe"
             case .cat: "play.rectangle.on.rectangle"
             case .group: "square.stack.3d.up"
             case .unsupported: "eye.slash"
@@ -271,6 +273,7 @@ private final class StudioSceneRenderer {
         for node in nodes(snapshot) {
             (object.findById(node.id) as? AssetScreenObject)?.cancelReading()
             (object.findById(node.id) as? LottieScreenObject)?.pause()
+            (object.findById(node.id) as? WebViewScreenObject)?.stop()
         }
     }
 
@@ -568,7 +571,7 @@ final class SceneEditorModel: ObservableObject {
             case .cat:
                 layer.width = 200
                 layer.height = 200
-            case .group, .unsupported: return
+            case .group, .unsupported, .webView: return
             case .image, .video:
                 guard let file else { return }
                 let sceneMedia = SceneFileRepository.mediaURL(id: self.scene.id, root: self.mediaDirectory)
