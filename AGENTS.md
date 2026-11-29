@@ -9,6 +9,13 @@
 - Failure-reporting helpers must work even when dependency installation or `ruby/setup-ruby` fails: use runner-provided Ruby without Bundler or additional gems.
 - If Ruby cannot reasonably satisfy a requirement, explain the constraint before introducing another scripting language.
 
+# Streaming interoperability before minor releases
+
+- Before releasing a new minor version, use the shared `haishinkit-stream-interop` skill to verify the releasing Swift implementation against localhost MediaMTX and the configured Cloudflare Stream RTMPS, SRT, and WHIP endpoints. Do not expand the local server matrix without a request.
+- Use the Swift-generated test signal as the common source across Swift/Kotlin checks. Verify publishing and receiving, decoded video and non-silent audio, startup time, receiver latency, freezes, and A/V synchronization where measurable. Record the measurement boundary and clock uncertainty; report unavailable metrics explicitly.
+- Update the DocC interoperability results with the release version, measured code revision, environment, protocol/codec settings, results, evidence, and limitations before tagging. Missing credentials, unsupported test conditions, skipped tests, and failures are not successful verification; resolve them or obtain an explicit release exception.
+- Rerun affected cases after executable code changes. Documentation-only result commits must identify the original measured revision and do not require repeating identical measurements. Keep credentials out of source, logs, and published results.
+
 # Example applications
 
 - Do not add or reintroduce VoiceOver-specific actions for adding, selecting, or editing ScreenObjects in the example apps. Keep accessibility labels on standard controls.
