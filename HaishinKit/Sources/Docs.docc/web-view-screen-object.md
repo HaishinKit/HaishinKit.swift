@@ -19,6 +19,8 @@ Configure the object on `ScreenActor`. Set `html` to render inline HTML instead 
 
 ## Scene files
 
+In the macOS example, choose **Objects → Add → WebView**, then **Edit web page…** in the object inspector. Choose URL or HTML, set the snapshot rate, and apply. New sources display a local HTML clock so you can test without a server. Changes are saved with the scene.
+
 The portable type is `webView`. The `elements` dictionary stores `url`, `html`, and decimal `frameRate`; common layout, visibility, and corner radius use the standard snapshot fields. Unknown element keys are retained. `SceneFile` stores this configuration without browser cookies, history, or downloaded page resources. Inline HTML travels with the scene; linked resources still require network access. Restoring a scene creates a new browser session, and rendering starts page loading. Android restoration requires a context-aware `ScreenObjectFactory`.
 
 Only open trusted scene files: HTML can execute JavaScript and access network resources. Top-level navigation is limited to HTTP(S) and the blank HTML document; there is no native script bridge or local file access. The application's network and transport-security rules still apply. Do not store credentials or expiring secrets in scene URLs or HTML.
