@@ -32,17 +32,20 @@ import Testing
         let parent = ScreenObjectContainer()
         try parent.addChild(web)
         #expect(parent.shouldInvalidateLayout)
+        let renderer = ScreenRendererByGPU(dynamicRangeMode: .sdr)
+        parent.layout(renderer)
         parent.shouldInvalidateLayout = false
         parent.isVisible = false
         #expect(!web.shouldInvalidateLayout)
         parent.isVisible = true
         #expect(web.shouldInvalidateLayout)
         web.stop()
+        #expect(web.shouldInvalidateLayout)
+        parent.layout(renderer)
         #expect(!web.shouldInvalidateLayout)
         web.start()
         #expect(web.shouldInvalidateLayout)
         web.size = CGSize(width: 9000, height: 9000)
-        let renderer = ScreenRendererByGPU(dynamicRangeMode: .sdr)
         web.layout(renderer)
         #expect(web.makeImage(renderer)?.extent.isEmpty == true)
         web.stop()
@@ -62,11 +65,13 @@ import Testing
         let web = WebViewScreenObject()
         web.html = "<html><body style='margin:0;background:#ff0000;width:100vw;height:100vh'></body></html>"
         web.size = CGSize(width: 64, height: 64)
+        let parent = ScreenObjectContainer()
+        try parent.addChild(web)
         let renderer = ScreenRendererByGPU(dynamicRangeMode: .sdr)
         let context = CIContext()
         var red = false
         for _ in 0..<60 {
-            web.layout(renderer)
+            parent.layout(renderer)
             _ = web.makeImage(renderer)
             await web.waitForPendingImage()
             if let image = web.makeImage(renderer), !image.extent.isEmpty {
@@ -78,6 +83,11 @@ import Testing
         }
         web.stop()
         #expect(red)
+        #expect(web.snapshotPixelSize == .zero)
+        parent.layout(renderer)
+        #expect(!web.shouldInvalidateLayout)
+        let cached = Mirror(reflecting: renderer).children.first { $0.label == "images" }?.value as? [ScreenObject: CIImage]
+        #expect(cached?[web]?.extent.isEmpty == true)
         #expect(web.makeImage(renderer)?.extent.isEmpty == true)
     }
 
@@ -92,6 +102,7 @@ import Testing
             web.layout(renderer)
             _ = web.makeImage(renderer)
             await web.waitForPendingImage()
+            #expect(web.snapshotPixelSize.width <= 64 && web.snapshotPixelSize.height <= 64)
             if let image = web.makeImage(renderer), !image.extent.isEmpty {
                 var pixel = [UInt8](repeating: 0, count: 4)
                 context.render(image, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 32, y: 32, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
@@ -101,6 +112,20 @@ import Testing
         }
         web.stop()
         #expect(updated)
+    }
+
+    @Test func stopCancelsQueuedPageCreation() async {
+        let web = WebViewScreenObject()
+        web.html = "<html><body>stopped</body></html>"
+        web.size = CGSize(width: 64, height: 64)
+        let renderer = ScreenRendererByGPU(dynamicRangeMode: .sdr)
+        web.layout(renderer)
+        #expect(!web.hasBrowser)
+        web.stop()
+        await web.waitForPendingImage()
+        #expect(!web.hasBrowser)
+        #expect(web.snapshotPixelSize == .zero)
+        #expect(!web.isRunning)
     }
 }
 #endif

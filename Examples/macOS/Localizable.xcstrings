@@ -3000,6 +3000,16 @@
           }
         }
       }
+    },
+    "Web page layers exceed the scene viewport limits.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webページのレイヤーがシーンの表示サイズの上限を超えています。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

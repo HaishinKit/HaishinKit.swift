@@ -32,8 +32,8 @@ public final class WebViewScreenObject: ScreenObject {
     }
 
     override var shouldInvalidateLayout: Bool {
-        get { isRunning && effectivelyVisible }
-        set { }
+        get { super.shouldInvalidateLayout || (isRunning && effectivelyVisible) }
+        set { super.shouldInvalidateLayout = newValue }
     }
 
     private var effectivelyVisible: Bool {
@@ -87,6 +87,7 @@ public final class WebViewScreenObject: ScreenObject {
 
     private func resetPage() {
         revision += 1
+        pending?.cancel()
         image = nil
         lastRequest = nil
         let old = browser
@@ -105,13 +106,29 @@ public final class WebViewScreenObject: ScreenObject {
         let html = html
         let existing = browser
         pending = Task { @ScreenActor [weak self] in
-            let page: WebPageRenderer
-            if let existing { page = existing } else { page = await WebPageRenderer(url: url, html: html) }
-            let snapshot = await page.snapshot(size: size)
-            guard let self else { await page.close(); return }
-            self.pending = nil
-            guard self.revision == version, self.isRunning else { await page.close(); return }
+            guard let self, self.revision == version, self.isRunning, !Task.isCancelled else {
+                self?.pending = nil
+                return
+            }
+            let page: WebPageRenderer?
+            if let existing {
+                page = existing
+            } else {
+                page = await MainActor.run {
+                    guard !Task.isCancelled else { return nil }
+                    return WebPageRenderer(url: url, html: html)
+                }
+            }
+            guard let page else { self.pending = nil; return }
+            guard self.revision == version, self.isRunning, !Task.isCancelled else {
+                self.pending = nil
+                await page.close()
+                return
+            }
             self.browser = page
+            let snapshot = await page.snapshot(size: size)
+            self.pending = nil
+            guard self.revision == version, self.isRunning, !Task.isCancelled else { await page.close(); return }
             self.image = snapshot.map { CIImage(cgImage: $0) }
             self.imageSize = size
             self.invalidateLayout()
@@ -120,11 +137,14 @@ public final class WebViewScreenObject: ScreenObject {
 
     // Uses the production asynchronous path in rendering tests.
     func waitForPendingImage() async { await pending?.value }
+    var snapshotPixelSize: CGSize { image?.extent.size ?? .zero }
+    var hasBrowser: Bool { browser != nil }
 }
 
 @MainActor
 private final class WebPageRenderer: NSObject, WKNavigationDelegate {
     private var webView: WKWebView?
+    private var snapshotContinuation: CheckedContinuation<CGImage?, Never>?
 
     deinit {
         let view = webView
@@ -160,9 +180,18 @@ private final class WebPageRenderer: NSObject, WKNavigationDelegate {
         webView.frame = CGRect(origin: .zero, size: size)
         let configuration = WKSnapshotConfiguration()
         configuration.rect = webView.bounds
-        configuration.snapshotWidth = NSNumber(value: Double(size.width))
+        #if os(macOS)
+        let scale = max(1, NSScreen.screens.map(\.backingScaleFactor).max() ?? 2)
+        #else
+        let scale = max(1, webView.contentScaleFactor, webView.traitCollection.displayScale, UIScreen.main.scale)
+        #endif
+        // snapshotWidth is in points; WebKit multiplies it by the device scale.
+        configuration.snapshotWidth = NSNumber(value: Double(size.width / scale))
         return await withCheckedContinuation { continuation in
-            webView.takeSnapshot(with: configuration) { image, _ in
+            snapshotContinuation = continuation
+            webView.takeSnapshot(with: configuration) { [weak self] image, _ in
+                guard let continuation = self?.snapshotContinuation else { return }
+                self?.snapshotContinuation = nil
                 guard let image else { continuation.resume(returning: nil); return }
                 #if os(macOS)
                 var rect = CGRect(origin: .zero, size: size)
@@ -175,6 +204,8 @@ private final class WebPageRenderer: NSObject, WKNavigationDelegate {
     }
 
     func close() {
+        snapshotContinuation?.resume(returning: nil)
+        snapshotContinuation = nil
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView = nil

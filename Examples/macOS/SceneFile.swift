@@ -94,7 +94,7 @@ struct SceneFileDocument: FileDocument, Sendable {
                 let h = node.size.width == 0 && node.size.height == 0 ? 720 : height
                 webPixels += w * h
                 guard w <= 4096, h <= 4096, webPixels <= 8_388_608 else {
-                    throw SceneFileError(message: "Web page layers exceed the scene viewport limits.")
+                    throw SceneFileError(message: String(localized: "Web page layers exceed the scene viewport limits."))
                 }
             }
             if node.type == "text" {
