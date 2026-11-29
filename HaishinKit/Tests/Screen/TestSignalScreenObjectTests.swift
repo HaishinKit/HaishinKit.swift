@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import Testing
 @testable import HaishinKit
 
@@ -20,7 +21,27 @@ import Testing
         #expect(signal.makeBounds(.zero).size == CGSize(width: 1280, height: 720))
     }
 
-    @Test func sceneRoundTripRestoresBuiltInAndSettings() throws {
+    @Test func animatedChildDoesNotRelayoutStaticSiblings() throws {
+        let root = ScreenObjectContainer()
+        root.size = CGSize(width: 1280, height: 720)
+        let still = ImageScreenObject()
+        still.ciImage = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 20, height: 20))
+        try root.addChild(still)
+        try root.addChild(TestSignalScreenObject())
+        let renderer = ScreenRendererByGPU(dynamicRangeMode: .sdr)
+        root.layout(renderer)
+        #expect(!still.shouldInvalidateLayout)
+        // A changed margin is only applied after explicit invalidation, per ScreenObject's contract.
+        still.layoutMargin.left = 50
+        root.layout(renderer)
+        #expect(still.bounds.minX == 0)
+        root.size.width = 1400
+        root.layout(renderer)
+        #expect(still.bounds.minX == 50)
+    }
+
+    @Test func sceneRoundTripRestoresBuiltInAndSettings()
+ throws {
         let signal = TestSignalScreenObject(id: "signal")
         signal.frameRate = 60
         signal.size = CGSize(width: 640, height: 360)

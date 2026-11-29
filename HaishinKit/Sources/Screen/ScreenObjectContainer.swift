@@ -70,9 +70,11 @@ public class ScreenObjectContainer: ScreenObject, ScreenObjectContainerConvertib
     }
 
     override func layout(_ renderer: some ScreenRenderer) {
+        let previousBounds = bounds
         bounds = makeBounds(size)
+        let invalidateChildren = super.shouldInvalidateLayout || bounds != previousBounds
         children.forEach { child in
-            if child.shouldInvalidateLayout || shouldInvalidateLayout {
+            if child.shouldInvalidateLayout || invalidateChildren {
                 child.layout(renderer)
             }
         }
