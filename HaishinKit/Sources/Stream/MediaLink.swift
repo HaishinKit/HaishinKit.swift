@@ -54,9 +54,9 @@ final actor MediaLink {
     }
 
     private func getCurrentTime(_ timestamp: TimeInterval) async -> TimeInterval {
-        // The fallback clock is relative to the first decoded frame. Startup
+        // The video-only clock is relative to the first decoded frame. Startup
         // time must not make later B frames overdue before their references arrive.
-        guard presentationTimeStampOrigin.isValid else { return 0 }
+        guard audioPlayer != nil || presentationTimeStampOrigin.isValid else { return 0 }
         defer {
             duration += timestamp
         }
@@ -76,7 +76,7 @@ final actor MediaLink {
                 frameCount += 1
                 _ = storage.dequeue()
             } else {
-                if 2 < frameCount { logger.info("droppedFrame: \(frameCount)") }
+                if 2 < frameCount { logger.info("Multiple video frames delivered in one display tick: \(frameCount).") }
                 break
             }
         }
