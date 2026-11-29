@@ -74,12 +74,13 @@ nonisolated enum CodecSupportCatalog {
 
     static func read() async -> CodecSupportReport {
         let factories = await VideoCodecRegistry.shared.factories
-        #if canImport(AOMHaishinKit)
+        // Target-owned flags track linked products; canImport can see stale/shared build artifacts.
+        #if EXAMPLE_HAS_AOM
             let aomLinked = true
         #else
             let aomLinked = false
         #endif
-        #if canImport(VPXHaishinKit)
+        #if EXAMPLE_HAS_VPX
             let vpxLinked = true
         #else
             let vpxLinked = false
@@ -205,7 +206,7 @@ extension CodecSupportReport {
                 lines.append("  Declared decode: \(Self.formats(factory.capabilities.decoding))")
             }
         }
-        lines += ["Optional modules require explicit factory registration; OS queries exclude them.", "", "[VideoToolbox video]"]
+        lines += ["Using optional codecs through VideoCodecRegistry requires explicit factory registration; direct encoder/decoder use does not. OS queries exclude optional codecs.", "", "[VideoToolbox video]"]
         for codec in video {
             lines.append("\(codec.name) (\(CodecSupportCatalog.formatCode(codec.id)))")
             lines.append("  Encode: \(codec.encoding.reportLabel)")

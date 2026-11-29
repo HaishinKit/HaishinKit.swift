@@ -55,7 +55,7 @@ struct CodecSupportView: View {
                         Section(localized("Optional video modules")) {
                             Text(
                                 localized(
-                                    "Optional modules add software codecs beyond VideoToolbox. Importing a module alone does not register its factory. Registration does not guarantee protocol, profile or runtime support."
+                                    "Optional modules add software codecs beyond VideoToolbox. Using them through VideoCodecRegistry requires factory registration; direct encoder/decoder use does not. Registration does not guarantee protocol, profile or runtime support."
                                 )
                             )
                             .foregroundStyle(.secondary)
