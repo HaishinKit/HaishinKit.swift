@@ -70,7 +70,7 @@ import Testing
             await stream.append(try frame(0)) // Establish input metadata before publish; no encoder is running yet.
         }
         await #expect {
-            try await stream.setVideoSettings(.init(codec: .vp9))
+            try await stream.setVideoSettings(.init(codec: VideoCodecType(rawValue: 0)))
         } throws: { error in
             if case RTMPStream.Error.unsupportedCodec = error { return true }
             return false

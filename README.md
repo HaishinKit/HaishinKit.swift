@@ -30,7 +30,7 @@ maintenance and streaming compatibility testing.
 - **Multi Camera access** ✨[Support multitasking camera access.](https://developer.apple.com/documentation/avkit/accessing-the-camera-while-multitasking-on-ipad)
 - **Multi Streaming** ✨Allowing live streaming to separate services. Views also support this, enabling the verification of raw video data.
 - **Strict Concurrency** ✨Supports Swift's Strict Concurrency compliance.
-- **Optional codecs (development)** [VPXHaishinKit](VPXHaishinKit/Sources/Docs.docc/index.md) provides standalone software VP8/VP9 conversion. Integration with streams is not included.
+- **Optional codecs (development)** [VPXHaishinKit](VPXHaishinKit/Sources/Docs.docc/index.md) provides software VP8/VP9 conversion and [registered Enhanced RTMP publishing/playback](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/vpx-streaming) (8-bit SDR).
 - **Screen Capture** ✨Supports ReplayKit(iOS) and ScreenCaptureKit(macOS) api.
 - **Video mixing** ✨Possible to display any text or bitmap on a video during broadcasting or viewing. This allows for various applications such as watermarking and time display.
 
