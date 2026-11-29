@@ -109,6 +109,43 @@ struct IOSPlaybackTests {
         #expect(preferences.makeURL()?.absoluteString == preferences.uri)
     }
 
+    @Test func preferencesSurviveLanguageChangeRelaunch() {
+        let defaults = UserDefaults.standard
+        let keys = ["pref_stream_uri", "pref_stream_name", "pref_audio_format", "pref_bitrate_mode",
+                    "pref_low_latency", "pref_view_type", "pref_audio_capture_mode", "pref_dual_camera", "pref_hdr_enabled"]
+        let original = keys.reduce(into: [String: Any]()) { result, key in result[key] = defaults.object(forKey: key) }
+        defer {
+            for key in keys {
+                if let value = original[key] { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+        }
+        let preferences = PreferenceViewModel()
+        preferences.uri = "rtmps://localhost/relaunch"
+        preferences.streamName = "saved-stream"
+        preferences.audioFormat = .opus
+        preferences.isLowLatencyRateControlEnabled = true
+        preferences.viewType = .pip
+        preferences.audioCaptureMode = .audioSourceWithStereo
+        preferences.isDualCameraEnabled = false
+        preferences.isHDREnabled = true
+        for mode in preferences.bitRateModes {
+            preferences.bitRateMode = mode
+            // A system language change recreates the model in a fresh app process.
+            let restored = PreferenceViewModel()
+            #expect(restored.bitRateMode == mode)
+            #expect(restored.makeVideoCodecSettings(.default).bitRateMode == mode)
+            #expect(restored.uri == preferences.uri)
+            #expect(restored.streamName == preferences.streamName)
+            #expect(restored.audioFormat == .opus)
+            #expect(restored.isLowLatencyRateControlEnabled)
+            #expect(restored.viewType == .pip)
+            #expect(restored.audioCaptureMode == .audioSourceWithStereo)
+            #expect(!restored.isDualCameraEnabled)
+            #expect(restored.isHDREnabled)
+        }
+    }
+
     private func waitUntil(_ condition: () async -> Bool) async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !(await condition()), ContinuousClock.now < deadline {

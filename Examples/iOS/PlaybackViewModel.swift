@@ -12,21 +12,21 @@ final class PlaybackViewModel: ObservableObject {
 
     var friendlyErrorMessage: String {
         guard let error else {
-            return "Something went wrong. Please check your connection and try again."
+            return String(localized: "Something went wrong. Please check your connection and try again.")
         }
 
         let errorString = String(describing: error).lowercased()
 
         if errorString.contains("unsupportedcommand") || errorString.contains("error 1") {
-            return "This server doesn't support watching streams directly. Most streaming servers (like Owncast) require you to watch via a web browser instead."
+            return String(localized: "This server doesn't support watching streams directly. Most streaming servers (like Owncast) require you to watch via a web browser instead.")
         } else if errorString.contains("timeout") || errorString.contains("timedout") {
-            return "Connection timed out. The server may be offline or the stream URL might be incorrect."
+            return String(localized: "Connection timed out. The server may be offline or the stream URL might be incorrect.")
         } else if errorString.contains("invalidstate") {
-            return "Unable to connect. Please check that a stream is currently live."
+            return String(localized: "Unable to connect. Please check that a stream is currently live.")
         } else if errorString.contains("connection") {
-            return "Couldn't reach the server. Check your internet connection and verify the stream URL in Preferences."
+            return String(localized: "Couldn't reach the server. Check your internet connection and verify the stream URL in Preferences.")
         } else {
-            return "Unable to play this stream. The server may not support direct playback, or no stream is currently live."
+            return String(localized: "Unable to play this stream. The server may not support direct playback, or no stream is currently live.")
         }
     }
 

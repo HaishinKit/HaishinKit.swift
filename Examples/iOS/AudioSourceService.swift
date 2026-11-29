@@ -11,9 +11,9 @@ struct AudioSource: Sendable, Hashable, Equatable, CustomStringConvertible {
 
     var description: String {
         if isSupportedStereo {
-            return "\(portName)(\(dataSourceName))(Stereo)"
+            return "\(portName)(\(dataSourceName))(\(String(localized: "Stereo")))"
         }
-        return "\(portName)(\(dataSourceName))(Mono)"
+        return "\(portName)(\(dataSourceName))(\(String(localized: "Mono")))"
     }
 }
 
