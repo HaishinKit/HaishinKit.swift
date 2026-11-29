@@ -12,8 +12,7 @@ public protocol StreamOutput: AnyObject, Sendable {
     func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime)
     /// Receives a video sample supplied by capture or playback.
     ///
-    /// Playback is paced for presentation. Without an attached audio player,
-    /// video frames older than the last delivered frame are discarded.
+    /// Playback is paced for presentation.
     /// - Parameters:
     ///   - stream: The stream providing the sample.
     ///   - video: The delivered video sample buffer.
