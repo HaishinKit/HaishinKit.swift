@@ -12,7 +12,7 @@ Please check [this repository](https://github.com/veovera/enhanced-rtmp/) for th
 | HEVC | ☑️ | ☑️ |
 | HEVC Main10 HDR (HLG) | ☑️ | ☑️ |
 | VP9 | — | — |
-| AV1 (VideoToolbox hardware decoding) | — | ☑️ |
+| AV1 (optional AOM encoding / native or registered decoding) | ☑️ | ☑️ |
 
 | Other features | Status |
 | --- | --- |
@@ -53,9 +53,9 @@ This supports HLG carried in HEVC. It does not implement `VideoPacketType.Metada
 
 ### AV1 playback
 
-AV1 playback uses the system VideoToolbox hardware decoder. The default connection advertises `av01` only when `VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)` is true, and advertises decoding capability only. No software decoder or AV1 encoder is used by RTMPHaishinKit.
+AV1 playback prefers the system VideoToolbox hardware decoder. When hardware support is absent, a registered AV1 decoder such as AOM is selected. Default connection capabilities reflect both hardware and registered decoders. For optional software encoding through registered AOM, see <doc:av1-publishing>.
 
-On a device without AV1 hardware decoding, incoming AV1 video is ignored while supported audio continues to play. The stream stays connected; an unsupported video codec does not stop audio playback.
+Without hardware decoding or a registered decoder, incoming AV1 video is ignored while supported audio continues to play. The stream stays connected; an unsupported video codec does not stop audio playback.
 
 Use the normal `RTMPStream.play` flow; no receiver-side encoder settings are needed. The server must support Enhanced RTMP AV1 and preserve its `av1C` sequence configuration and low-overhead OBU frame data. Configuration records without a Sequence Header OBU are completed from an in-band sequence header in the first sync sample. AV1 `CodedFrames` packets have no composition-time field; their RTMP timestamp is the presentation timestamp. Playback also accepts AV1 `CodedFramesX`, as emitted by MediaMTX, with the same payload and timestamp handling.
 
@@ -85,7 +85,7 @@ See [AV1 playback and device support](https://docs.haishinkit.com/swift/latest/d
 
 The default connect command sends `fourCcList`, `audioFourCcInfoMap` and
 `videoFourCcInfoMap`. It advertises HEVC encoding/decoding and Opus encoding.
-AV1 decoding is advertised only when VideoToolbox reports hardware decode support.
+AV1 decoding is advertised when hardware support or a registered decoder is available. AV1 encoding is advertised when an AV1 encoder factory is registered before connection creation.
 The connection initializer can override these properties. This does not claim
 support for reconnection or multitrack streaming.
 

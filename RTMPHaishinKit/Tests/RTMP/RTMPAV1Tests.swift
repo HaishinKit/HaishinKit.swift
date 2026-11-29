@@ -14,14 +14,13 @@ import VideoToolbox
     private let sequence10 = Data(base64Encoded: "kGF2MDGBAEwACgsCAAAFFX/8AvhAQA==")!
     private let keyframe10 = Data(base64Encoded: "kWF2MDEKCwIAAAUVf/xK+UBAMhUQAK0CBxwwwQAAAyT+aEHVtXOqGoQ=")!
 
-    @Test func advertisesHardwareDecodeWithoutEncode() {
-        let supported = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
-        #expect(RTMPConnection.supportedFourCcList.contains("av01") == supported)
-        if supported {
-            #expect(RTMPConnection.supportedVideoFourCcInfoMap["av01"] as? Int == RTMPConnection.FourCcInfoMask.canDecode.rawValue)
-        } else {
-            #expect(RTMPConnection.supportedVideoFourCcInfoMap["av01"] == nil)
-        }
+    @Test func advertisesRegisteredAV1AndRetainsNativeDecoderPriority() async throws {
+        try await RTMPAV1FactoryRegistration.ready.value
+        #expect(RTMPConnection.supportedFourCcList.contains("av01"))
+        #expect(RTMPConnection.supportedVideoFourCcInfoMap["av01"] as? Int == 3)
+        let decoder = try VideoCodecRegistry.shared.resolve(.av1, operation: .decode, preferBuiltin: true)
+        let expected = VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) ? "videotoolbox" : "aom"
+        #expect(decoder.identifier == expected)
         #expect(RTMPStream.supportedVideoCodecs == [.h264, .hevc])
     }
 
@@ -56,6 +55,31 @@ import VideoToolbox
     @Test func configurationWithoutOBUsWaitsForInBandSequence() throws {
         let config = try #require(AV1DecoderConfigurationRecord(data: Data(sequence[5..<9])))
         #expect(config.makeFormatDescription() == nil)
+        var publishingFormat: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_AV1,
+            width: 64, height: 64,
+            extensions: [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["av1C": config.data]] as CFDictionary,
+            formatDescriptionOut: &publishingFormat)
+        #expect(status == noErr)
+        let header = try #require(RTMPVideoMessage(streamId: 1, timestamp: 0, formatDescription: publishingFormat))
+        #expect(Data(header.payload.dropFirst(5)) == config.data)
+        let metadataOnly = config.data + Data([0x2A, 6, 1, 0x03, 0xE8, 0x01, 0x90, 0x80])
+        let metadataRecord = try #require(AV1DecoderConfigurationRecord(data: metadataOnly))
+        #expect(metadataRecord.hasValidOBUFraming)
+        var metadataFormat: CMVideoFormatDescription?
+        let metadataStatus = CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_AV1,
+            width: 64, height: 64,
+            extensions: [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["av1C": metadataOnly]] as CFDictionary,
+            formatDescriptionOut: &metadataFormat)
+        #expect(metadataStatus == noErr)
+        let metadataHeader = try #require(RTMPVideoMessage(streamId: 1, timestamp: 0, formatDescription: metadataFormat))
+        #expect(Data(metadataHeader.payload.dropFirst(5)) == metadataOnly)
+        let sample = try #require(message(keyframe).makeSampleBuffer(.zero, formatDesciption: publishingFormat))
+        let coded = try #require(RTMPVideoMessage(streamId: 1, timestamp: 0, sampleBuffer: sample))
+        let receivedConfig = try #require(AV1DecoderConfigurationRecord(data: Data(header.payload.dropFirst(5))))
+        #expect(receivedConfig.makeFormatDescription() == nil)
+        let recovered = try #require(receivedConfig.makeFormatDescription(inBand: Data(coded.payload.dropFirst(5))))
+        #expect(CMVideoFormatDescriptionGetDimensions(recovered).width == 64)
         #expect(config.makeFormatDescription(inBand: Data(interframe.dropFirst(5))) == nil)
         let format = try #require(config.makeFormatDescription(inBand: Data(keyframe.dropFirst(5))))
         #expect(CMVideoFormatDescriptionGetDimensions(format).width == 64)
@@ -156,7 +180,7 @@ import VideoToolbox
     }
 
     @Test(.enabled(if: !VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1), "Requires a device without AV1 hardware decoding"))
-    func unsupportedHardwareDoesNotUseSoftwareFallback() throws {
+    func nativeVideoToolboxDoesNotDecodeWithoutHardware() throws {
         let format = try #require(message(sequence).makeFormatDescription())
         let codec = VideoToolboxCodec()
         codec.startRunning()
@@ -166,7 +190,8 @@ import VideoToolbox
     }
 
     @Test(.enabled(if: !VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1), "Requires a device without AV1 hardware decoding"))
-    func unsupportedVideoKeepsAACAudioPlaying() async throws {
+    func softwareFallbackPlaysVideoAlongsideAAC() async throws {
+        try await RTMPAV1FactoryRegistration.ready.value
         let connection = RTMPConnection()
         let stream = RTMPStream(connection: connection)
         let output = Output()
@@ -184,13 +209,13 @@ import VideoToolbox
         // FFmpeg AAC-LC: 48 kHz stereo configuration and a silent audio frame.
         await stream.dispatch(try audioMessage("rwARkFblAA==", timestamp: 0), type: .zero)
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while output.counts.audio == 0 && ContinuousClock.now < deadline {
+        while (output.counts.audio == 0 || output.counts.video == 0) && ContinuousClock.now < deadline {
             await stream.dispatch(try audioMessage("rwEhEARgjBw=", timestamp: 21), type: .one)
             await stream.dispatch(message(interframe), type: .one)
             try await Task.sleep(for: .milliseconds(25))
         }
         #expect(output.counts.audio > 0)
-        #expect(output.counts.video == 0)
+        #expect(output.counts.video > 0)
         #expect(await stream.readyState == .playing)
         let closing = Task { try await stream.close() }
         let closeDeadline = ContinuousClock.now.advanced(by: .seconds(5))

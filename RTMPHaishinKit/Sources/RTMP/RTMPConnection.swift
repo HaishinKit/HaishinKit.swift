@@ -37,9 +37,15 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     public static let defaultWindowSizeS: Int64 = 250000
     /// The supported protocols are rtmp, rtmps, rtmpt and rtmps.
     public static let supportedProtocols: Set<String> = ["rtmp", "rtmps"]
-    /// The supported fourCcList.
-    public static let supportedFourCcList = [RTMPVideoFourCC.hevc.description, RTMPAudioFourCC.opus.description] +
-        (VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) ? [RTMPVideoFourCC.av1.description] : [])
+    /// Default Enhanced RTMP FourCCs, including AV1 when hardware decoding or a registered AV1 codec is available.
+    /// Read when creating a connection; register encoder factories before constructing the connection.
+    public static var supportedFourCcList: [String] {
+        var list = [RTMPVideoFourCC.hevc.description, RTMPAudioFourCC.opus.description]
+        if VideoCodecRegistry.shared.availableCapabilities.decoding.contains(.av1) || VideoCodecRegistry.shared.availableCapabilities.encoding.contains(.av1) {
+            list.append(RTMPVideoFourCC.av1.description)
+        }
+        return list
+    }
     /// The default RTMP port is 1935.
     public static let defaultPort: Int = 1935
     /// The default RTMPS port is 443.
@@ -58,16 +64,20 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     public static let supportedAudioFourCcInfoMap: AMFObject = [
         RTMPAudioFourCC.opus.description: FourCcInfoMask.canEncode.rawValue
     ]
-    /// The supported video fourCc Information.
-    public static let supportedVideoFourCcInfoMap: AMFObject = {
+    /// Default Enhanced RTMP video capabilities: HEVC encode/decode, AV1 decoding when native hardware or a registered decoder is available,
+    /// and AV1 encoding when a factory is registered. Existing connections retain their initialized advertisement.
+    public static var supportedVideoFourCcInfoMap: AMFObject {
         var map: AMFObject = [
             RTMPVideoFourCC.hevc.description: FourCcInfoMask.canDecode.rawValue | FourCcInfoMask.canEncode.rawValue
         ]
-        if VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) {
+        if VideoCodecRegistry.shared.availableCapabilities.decoding.contains(.av1) {
             map[RTMPVideoFourCC.av1.description] = FourCcInfoMask.canDecode.rawValue
         }
+        if VideoCodecRegistry.shared.availableCapabilities.encoding.contains(.av1) {
+            map[RTMPVideoFourCC.av1.description] = (map[RTMPVideoFourCC.av1.description] as? Int ?? 0) | FourCcInfoMask.canEncode.rawValue
+        }
         return map
-    }()
+    }
     private static let connectTransactionId = 1
 
     /**

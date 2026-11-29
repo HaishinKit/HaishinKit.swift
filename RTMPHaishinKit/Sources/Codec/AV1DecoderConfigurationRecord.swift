@@ -42,38 +42,51 @@ struct AV1DecoderConfigurationRecord {
         return description
     }
 
+    /// Checks complete low-overhead OBU framing without requiring a sequence header in av1C.
+    var hasValidOBUFraming: Bool {
+        let bytes = [UInt8](data.dropFirst(4))
+        var position = 0
+        while position < bytes.count {
+            guard Self.readOBU(bytes, position: &position) != nil else { return false }
+        }
+        return true
+    }
+
     private static func sequenceHeader(in data: Data) -> (payload: Data, obu: Data)? {
         let bytes = [UInt8](data)
         var position = 0
         while position < bytes.count {
-            let start = position
-            let header = bytes[position]
-            position += 1
-            // Low-overhead OBUs must carry a size; reject forbidden/reserved header bits.
-            guard header & 0x83 == 0x02 else { return nil }
-            if header & 0x04 != 0 {
-                guard position < bytes.count, bytes[position] & 0x07 == 0 else { return nil }
-                position += 1
-            }
-            var size: UInt64 = 0
-            var terminated = false
-            for index in 0..<8 {
-                guard position < bytes.count else { return nil }
-                let byte = bytes[position]
-                position += 1
-                size |= UInt64(byte & 0x7F) << (index * 7)
-                if byte & 0x80 == 0 {
-                    terminated = true
-                    break
-                }
-            }
-            guard terminated, size <= UInt64(bytes.count - position) else { return nil }
-            if (header >> 3) & 0x0F == 1 {
-                return (Data(bytes[position..<(position + Int(size))]), Data(bytes[start..<(position + Int(size))]))
-            }
-            position += Int(size)
+            guard let value = readOBU(bytes, position: &position) else { return nil }
+            if value.type == 1 { return (value.payload, value.obu) }
         }
         return nil
+    }
+
+    private static func readOBU(_ bytes: [UInt8], position: inout Int) -> (type: UInt8, payload: Data, obu: Data)? {
+        guard position < bytes.count else { return nil }
+        let start = position
+        let header = bytes[position]
+        position += 1
+        // Low-overhead OBUs must carry a size; reject forbidden/reserved header bits.
+        guard header & 0x83 == 0x02 else { return nil }
+        if header & 0x04 != 0 {
+            guard position < bytes.count, bytes[position] & 0x07 == 0 else { return nil }
+            position += 1
+        }
+        var size: UInt64 = 0
+        var terminated = false
+        for index in 0..<8 {
+            guard position < bytes.count else { return nil }
+            let byte = bytes[position]
+            position += 1
+            size |= UInt64(byte & 0x7F) << (index * 7)
+            if byte & 0x80 == 0 { terminated = true; break }
+        }
+        guard terminated, size <= UInt64(bytes.count - position) else { return nil }
+        let end = position + Int(size)
+        let result = (type: (header >> 3) & 0x0F, payload: Data(bytes[position..<end]), obu: Data(bytes[start..<end]))
+        position = end
+        return result
     }
 
     /// Read the sequence-header prefix through max_frame_{width,height}_minus_1.

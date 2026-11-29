@@ -688,10 +688,10 @@ public actor RTMPStream {
         guard RTMPTagType.video.headerSize <= message.payload.count && message.isSupported else {
             return
         }
-        if message.videoFourCC == .av1, !RTMPConnection.supportedFourCcList.contains(RTMPVideoFourCC.av1.description) {
+        if message.videoFourCC == .av1, !VideoCodecRegistry.shared.availableCapabilities.decoding.contains(.av1) {
             // Keep the audio path running when this device cannot decode AV1.
             if message.packetType == RTMPVideoPacketType.sequenceStart.rawValue {
-                logger.info("AV1 video is ignored because a hardware decoder is not available.")
+                logger.info("AV1 video is ignored because neither hardware support nor a registered decoder is available.")
             }
             av1Configuration = nil
             videoFormat = nil
@@ -736,7 +736,7 @@ public actor RTMPStream {
         if outgoing.videoInputFormat != nil {
             metadata["width"] = outgoing.videoSettings.videoSize.width
             metadata["height"] = outgoing.videoSettings.videoSize.height
-            metadata["videocodecid"] = outgoing.videoSettings.format.codecid
+            metadata["videocodecid"] = outgoing.videoSettings.codec == .av1 ? Int(RTMPVideoFourCC.av1.rawValue) : outgoing.videoSettings.format.codecid
             metadata["videodatarate"] = outgoing.videoSettings.bitRate / 1000
             if let expectedFrameRate = outgoing.videoSettings.expectedFrameRate {
                 metadata["framerate"] = expectedFrameRate
@@ -763,11 +763,11 @@ extension RTMPStream: _Stream {
     }
 
     /// Applies video settings after validating RTMP's publishing formats and codec strategy setup.
-    /// - Parameter videoSettings: Replacement settings; current RTMP publishing supports H.264 and HEVC.
+    /// - Parameter videoSettings: Replacement settings; RTMP publishing supports H.264, HEVC, and registered AV1 encoders.
     /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
-    /// Registering another codec does not extend RTMP packet formats or negotiation.
+    /// Register AV1 factories before creating the connection so its default capabilities include AV1 encoding. VP8/VP9 remain unsupported.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
-        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .hevc]).contains(codec) {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .hevc, .av1]).contains(codec) {
             throw Error.unsupportedCodec
         }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
@@ -776,12 +776,22 @@ extension RTMPStream: _Stream {
         try outgoing.setVideoSettings(videoSettings)
     }
 
+    /// Appends captured video or externally compressed video for publishing.
+    /// AV1 samples must include an `av1C` atom in their format description,
+    /// as provided by AOMHaishinKit, and use increasing presentation timestamps.
     public func append(_ sampleBuffer: CMSampleBuffer) {
         switch sampleBuffer.formatDescription?.mediaType {
         case .video:
             if sampleBuffer.formatDescription?.isCompressed == true {
                 do {
-                    let decodeTimeStamp = sampleBuffer.decodeTimeStamp.isValid ? sampleBuffer.decodeTimeStamp : sampleBuffer.presentationTimeStamp
+                    let isAV1 = sampleBuffer.formatDescription?.mediaSubType.rawValue == kCMVideoCodecType_AV1
+                    if isAV1 {
+                        guard sampleBuffer.formatDescription?.configurationBox != nil else {
+                            logger.warn("AV1 video sample is ignored because its av1C configuration is missing or invalid.")
+                            return
+                        }
+                    }
+                    let decodeTimeStamp = !isAV1 && sampleBuffer.decodeTimeStamp.isValid ? sampleBuffer.decodeTimeStamp : sampleBuffer.presentationTimeStamp
                     let timedelta = try videoTimestamp.update(decodeTimeStamp)
                     frameCount += 1
                     videoFormat = sampleBuffer.formatDescription
