@@ -3,9 +3,6 @@ import CoreImage
 import CoreMedia
 import CoreText
 import Foundation
-#if canImport(UIKit)
-import UIKit
-#endif
 
 /// A moving, video-only 720p color-bar pattern. No capture device or audio source is required.
 /// Add it to a screen; animation follows compositor timestamps and restarts after scene restoration.
