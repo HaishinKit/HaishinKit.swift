@@ -54,7 +54,25 @@ struct MacWebScenePreviewChecks {
         let running = await current.isRunning
         precondition(!running, "Preview-deleted page remained active")
         precondition(!editor.scene.layers.contains { $0.id == "web-0" }, "Deleted page remained in the scene")
+        editor.addLayer(.webView)
+        while editor.busy { try await Task.sleep(nanoseconds: 10_000_000) }
+        let addedID = editor.selectedObjectID!
+        let added = await mixer.screen.findById(addedID) as! WebViewScreenObject
+        let initialHTML = await added.html
+        precondition(initialHTML.contains("HaishinKit"), "The local example HTML was not installed")
+        editor.updateWebPage(id: addedID, settings: StudioWebPageSettings(url: "https://example.com/overlay", frameRate: 10))
+        while editor.busy { try await Task.sleep(nanoseconds: 10_000_000) }
+        let updatedHTML = await added.html
+        let updatedURL = await added.url
+        let updatedRate = await added.frameRate
+        precondition(updatedHTML.isEmpty && updatedURL?.absoluteString == "https://example.com/overlay" && updatedRate == 10, "URL editing did not replace the HTML source")
+        let exported = await editor.sceneDocument()!
+        let decoded = try SceneFile(data: exported.wrapper().regularFileContents!)
+        let node = decoded.snapshot.children.first { $0.id == addedID }!
+        precondition(node.elements["html"] == "" && node.elements["url"] == "https://example.com/overlay", "Updated page settings were not saved")
+        precondition(StudioWebPageSettings(url: "file:///tmp/page").validationMessage != nil, "Invalid URL was accepted")
+        precondition(StudioWebPageSettings.example.validationMessage == nil, "Example page was rejected")
         await editor.stop()
-        print("PASS: invalid resize rollback, immediate scene switch, export and deleted-page cleanup")
+        print("PASS: preview rollback/switch/delete and WebView addition, editing, validation and scene persistence")
     }
 }

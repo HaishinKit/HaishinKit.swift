@@ -166,7 +166,10 @@ enum SceneSnapshotCodec {
                 elements["videoGravity"] = "resizeAspectFill"
             }
         case .cat: elements["sample"] = "cat"
-        case .testSignal, .webView, .group, .unsupported: break
+        case .webView:
+            let settings = layer.webPageSettings
+            elements.merge(["url": settings.url, "html": settings.html, "frameRate": String(settings.frameRate)]) { _, value in value }
+        case .testSignal, .group, .unsupported: break
         }
         func pixelDimension(_ value: Double) -> Int {
             guard layer.keepsImageAspectRatio else { return Int(value) }

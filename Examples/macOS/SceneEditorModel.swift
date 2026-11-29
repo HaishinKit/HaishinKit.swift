@@ -49,8 +49,47 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     var snapshotData: Data?
     var absoluteLayout: Bool?
     var imageAspectRatioLocked: Bool?
+    var webURL: String?
+    var webHTML: String?
+    var webFrameRate: Int?
+
+    var webPageSettings: StudioWebPageSettings {
+        get {
+            let elements = snapshotData.flatMap { try? JSONDecoder().decode(ScreenObjectSnapshot.self, from: $0).elements } ?? [:]
+            return StudioWebPageSettings(url: webURL ?? elements["url"] ?? "", html: webHTML ?? elements["html"] ?? "", frameRate: webFrameRate ?? Int(elements["frameRate"] ?? "15") ?? 15)
+        }
+        set {
+            webURL = newValue.url
+            webHTML = newValue.html
+            webFrameRate = newValue.frameRate
+        }
+    }
 
     var keepsImageAspectRatio: Bool { kind == .image && (imageAspectRatioLocked ?? true) }
+}
+
+struct StudioWebPageSettings: Equatable, Sendable {
+    var url: String = ""
+    var html: String = ""
+    var frameRate: Int = 15
+
+    static let example = StudioWebPageSettings(html: """
+        <html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#182632;color:white;font-family:system-ui;display:grid;place-items:center;height:100vh"><div style="text-align:center"><h1>HaishinKit</h1><p id="clock"></p></div><script>function tick(){document.getElementById('clock').textContent=new Date().toLocaleTimeString()}tick();setInterval(tick,1000)</script></body></html>
+        """
+    )
+
+    var validationMessage: String? {
+        if !(1...30).contains(frameRate) { return String(localized: "Use a frame rate between 1 and 30.") }
+        let address = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !address.isEmpty {
+            guard let parsed = URL(string: address), ["http", "https"].contains(parsed.scheme?.lowercased() ?? ""), parsed.host?.isEmpty == false else {
+                return String(localized: "Enter a valid HTTP or HTTPS URL.")
+            }
+        } else if html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return String(localized: "Enter a page URL or HTML.")
+        }
+        return nil
+    }
 }
 
 struct StudioScene: Codable, Identifiable, Equatable, Sendable {
@@ -198,6 +237,13 @@ private final class StudioSceneRenderer {
                 "value": layer.text, "fontSize": String(layer.fontSize), "color": layer.color,
             ]
         }
+        if let web = object as? WebViewScreenObject {
+            let settings = layer.webPageSettings
+            let address = URL(string: settings.url)
+            if web.url != address { web.url = address }
+            if web.html != settings.html { web.html = settings.html }
+            web.frameRate = settings.frameRate
+        }
         object.invalidateLayout()
     }
 
@@ -238,6 +284,9 @@ private final class StudioSceneRenderer {
                 updated.text = text.string
                 updated.fontSize = Double(text.elements["fontSize"] ?? "40") ?? 40
                 updated.color = text.elements["color"] ?? "#FFFFFFFF"
+            }
+            if let web = object as? WebViewScreenObject {
+                updated.webPageSettings = StudioWebPageSettings(url: web.url?.absoluteString ?? "", html: web.html, frameRate: web.frameRate)
             }
             return updated
         }
@@ -586,13 +635,17 @@ final class SceneEditorModel: ObservableObject {
             case .input, .testSignal:
                 layer.width = 640
                 layer.height = 360
+            case .webView:
+                layer.width = 640
+                layer.height = 360
+                layer.webPageSettings = .example
             case .text:
                 layer.width = 520
                 layer.height = 100
             case .cat:
                 layer.width = 200
                 layer.height = 200
-            case .group, .unsupported, .webView: return
+            case .group, .unsupported: return
             case .image, .video:
                 guard let file else { return }
                 let sceneMedia = SceneFileRepository.mediaURL(id: self.scene.id, root: self.mediaDirectory)
@@ -670,6 +723,14 @@ final class SceneEditorModel: ObservableObject {
             await self.renderer.update(layer)
             self.scenes[self.sceneIndex].layers[index] = layer
         }
+    }
+
+    func updateWebPage(id: String, settings: StudioWebPageSettings) {
+        guard let layer = scene.layers.first(where: { $0.id == id }), layer.kind == .webView else { return }
+        if let message = settings.validationMessage { errorMessage = message; return }
+        var updated = layer
+        updated.webPageSettings = settings
+        updateLayer(updated)
     }
 
     func removeLayer(_ id: String) {

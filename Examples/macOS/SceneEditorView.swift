@@ -115,6 +115,7 @@ struct SceneEditorView: View {
                     Menu {
                         Button(String(localized: "Capture input"), systemImage: "video") { model.addLayer(.input) }
                         Button(String(localized: "Test signal"), systemImage: "tv") { model.addLayer(.testSignal) }
+                        Button("WebView", systemImage: "globe") { model.addLayer(.webView) }
                         Button(String(localized: "8-bit Cat"), systemImage: "play.rectangle.on.rectangle") { model.addLayer(.cat) }
                         Button(String(localized: "Text"), systemImage: "textformat") { model.addLayer(.text) }
                         Button(String(localized: "Image file…"), systemImage: "photo") {
@@ -241,6 +242,7 @@ struct SceneEditorView: View {
 struct SceneObjectInspector: View {
     @ObservedObject var model: SceneEditorModel
     @State private var draft: StudioLayer?
+    @State private var webPage: StudioLayer?
     @FocusState private var editing: Bool
     private var canvasWidth: Double { Double(model.scene.canvasWidth ?? 1280) }
     private var canvasHeight: Double { Double(model.scene.canvasHeight ?? 720) }
@@ -269,6 +271,11 @@ struct SceneObjectInspector: View {
                         set: { draft?.imageAspectRatioLocked = $0 }))
                 }
                 Button(String(localized: "Apply layout")) { apply() }.disabled(model.busy)
+                if layer.kind == .webView {
+                    Button(String(localized: "Edit web page…"), systemImage: "globe") { webPage = model.selectedLayer }
+                        .disabled(model.busy)
+                    Text(String(localized: "Web page audio is not included.")).font(.caption).foregroundStyle(.secondary)
+                }
                 if layer.kind == .text {
                     Text(String(localized: "Text")).font(.callout.weight(.medium))
                     TextEditor(text: field(\.text, fallback: layer.text))
@@ -302,6 +309,11 @@ struct SceneObjectInspector: View {
             draft = model.selectedLayer
         }
         .onChange(of: model.selectedLayer) { _, value in if !editing { draft = value } }
+        .sheet(item: $webPage) { layer in
+            SceneWebPageEditor(initial: layer.webPageSettings) { settings in
+                model.updateWebPage(id: layer.id, settings: settings)
+            }
+        }
     }
 
     private func field<T>(_ key: WritableKeyPath<StudioLayer, T>, fallback: T) -> Binding<T> {
@@ -337,5 +349,63 @@ struct SceneObjectInspector: View {
         return NSColor(
             srgbRed: Double((number >> 16) & 255) / 255, green: Double((number >> 8) & 255) / 255,
             blue: Double(number & 255) / 255, alpha: Double((number >> 24) & 255) / 255)
+    }
+}
+
+private struct SceneWebPageEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var url: String
+    @State private var html: String
+    @State private var frameRate: Int
+    @State private var usesHTML: Bool
+    let onApply: (StudioWebPageSettings) -> Void
+
+    init(initial: StudioWebPageSettings, onApply: @escaping (StudioWebPageSettings) -> Void) {
+        _url = State(initialValue: initial.url)
+        _html = State(initialValue: initial.html)
+        _frameRate = State(initialValue: min(30, max(1, initial.frameRate)))
+        _usesHTML = State(initialValue: !initial.html.isEmpty)
+        self.onApply = onApply
+    }
+
+    private var settings: StudioWebPageSettings {
+        StudioWebPageSettings(url: url.trimmingCharacters(in: .whitespacesAndNewlines), html: usesHTML ? html : "", frameRate: frameRate)
+    }
+
+    private var validationMessage: String? {
+        if usesHTML && html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(localized: "Enter HTML to display.") }
+        return settings.validationMessage
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(String(localized: "Edit web page")).font(.title2.bold())
+            Form {
+                Picker(String(localized: "Source"), selection: $usesHTML) {
+                    Text("URL").tag(false)
+                    Text("HTML").tag(true)
+                }.pickerStyle(.segmented)
+                TextField(usesHTML ? String(localized: "Base URL (optional)") : String(localized: "Page URL"), text: $url)
+                    .textFieldStyle(.roundedBorder)
+                if usesHTML {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("HTML")
+                        TextEditor(text: $html).font(.system(.body, design: .monospaced))
+                            .frame(minHeight: 180).border(.separator)
+                            .accessibilityLabel("HTML")
+                    }
+                }
+                Stepper(value: $frameRate, in: 1...30) { Text(String(localized: "Snapshot rate: \(frameRate) fps")) }
+            }
+            if let validationMessage { Text(validationMessage).font(.callout).foregroundStyle(.red) }
+            Text(String(localized: "Web page audio is not included. Transparent page backgrounds are opaque on macOS."))
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(String(localized: "Apply web page")) { onApply(settings); dismiss() }
+                    .keyboardShortcut(.defaultAction).disabled(validationMessage != nil)
+            }
+        }.padding(24).frame(minWidth: 520, idealWidth: 620, minHeight: 340)
     }
 }
