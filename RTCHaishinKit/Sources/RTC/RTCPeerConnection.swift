@@ -121,7 +121,8 @@ a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
         for (codec, payload, name) in [(VideoCodecType.vp8, 96, "VP8"), (.vp9, 100, "VP9")] where decoding.contains(codec) {
             payloads += " \(payload)"
             sdp += "\na=rtpmap:\(payload) \(name)/90000\na=rtcp-fb:\(payload) nack\na=rtcp-fb:\(payload) nack pli"
-            if codec == .vp9 { sdp += "\na=fmtp:\(payload) profile-id=0" }
+            sdp += "\na=fmtp:\(payload) max-fr=30;max-fs=65536"
+            if codec == .vp9 { sdp += ";profile-id=0" }
         }
         return sdp.replacingOccurrences(of: "SAVPF 98", with: "SAVPF \(payloads)")
     }

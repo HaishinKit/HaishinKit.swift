@@ -82,7 +82,8 @@ import VPXHaishinKit
         #expect(vpx.contains("SAVPF 98 96 100"))
         #expect(vpx.contains("a=rtpmap:96 VP8/90000"))
         #expect(vpx.contains("a=rtpmap:100 VP9/90000"))
-        #expect(vpx.contains("a=fmtp:100 profile-id=0"))
+        #expect(vpx.contains("a=fmtp:96 max-fr=30;max-fs=65536"))
+        #expect(vpx.contains("a=fmtp:100 max-fr=30;max-fs=65536;profile-id=0"))
     }
 
     @Test func publishingConfigurationUsesTheExplicitCodec() {

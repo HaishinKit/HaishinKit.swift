@@ -38,6 +38,8 @@ For WHEP, register the factory and select `.playback`. The receive offer include
 VP8/VP9 only when a decoder for that format is registered; the peer selects a
 compatible codec. Sending and receiving use the common codec pipeline. Software
 encoding performance depends on frame size, frame rate, and the device.
+The receive offer declares `max-fr=30` and `max-fs=65536` (16×16 macroblocks),
+consistent with the keyframe pixel budget below.
 
 VP8 uses [RFC 7741](https://www.rfc-editor.org/rfc/rfc7741.html); VP9 uses
 [RFC 9628](https://www.rfc-editor.org/rfc/rfc9628.html). The receiver checks optional

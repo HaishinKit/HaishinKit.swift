@@ -77,7 +77,13 @@ import VPXHaishinKit
         receiver.delegate = output
         for (index, packet) in packets.enumerated() where index != 1 { receiver.append(packet) }
         #expect(output.video.isEmpty)
-        sender.append(try sample(Data([1, 0, 0]), codec: codec, time: CMTime(value: 1, timescale: 30), delta: true)) { receiver.append($0) }
+        var deltaPackets = 0
+        sender.append(try sample(codec == .vp8 ? Data([1, 0, 0]) : Data([0x86]), codec: codec,
+            time: CMTime(value: 1, timescale: 30), delta: true)) {
+            deltaPackets += 1
+            receiver.append($0)
+        }
+        #expect(deltaPackets > 0)
         #expect(output.video.isEmpty)
         sender.append(try sample(keyframe(codec), codec: codec, time: CMTime(value: 2, timescale: 30))) { receiver.append($0) }
         #expect(output.video.count == 1)
