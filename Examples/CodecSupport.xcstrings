@@ -496,6 +496,134 @@
           }
         }
       }
+    },
+    "Optional video modules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional video modules"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加の映像コーデックモジュール"
+          }
+        }
+      }
+    },
+    "Optional modules add software codecs beyond VideoToolbox. Importing a module alone does not register its factory. Registration does not guarantee protocol, profile or runtime support.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional modules add software codecs beyond VideoToolbox. Importing a module alone does not register its factory. Registration does not guarantee protocol, profile or runtime support."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加モジュールはVideoToolbox以外のソフトウェアコーデックを提供します。導入だけではファクトリーは登録されません。登録されていても、通信方式・プロファイルへの対応や実際の動作を保証するものではありません。"
+          }
+        }
+      }
+    },
+    "Module included": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Module included"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モジュール導入済み"
+          }
+        }
+      }
+    },
+    "Module not included": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Module not included"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モジュール未導入"
+          }
+        }
+      }
+    },
+    "Factory registered": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Factory registered"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファクトリー登録済み"
+          }
+        }
+      }
+    },
+    "Factory not registered": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Factory not registered"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファクトリー未登録"
+          }
+        }
+      }
+    },
+    "VideoToolbox encode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VideoToolbox encode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VideoToolbox エンコード"
+          }
+        }
+      }
+    },
+    "VideoToolbox hardware decode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VideoToolbox hardware decode"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VideoToolbox ハードウェアデコード"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

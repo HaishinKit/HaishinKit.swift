@@ -1,8 +1,9 @@
 import AudioToolbox
 import Foundation
+import HaishinKit
 import VideoToolbox
 
-/// OS-reported capabilities, not a successful conversion or streaming-protocol test.
+/// OS and registered factory declarations, not a successful conversion or transport test.
 struct CodecSupportReport: Sendable {
     enum Availability: Sendable {
         case listed
@@ -42,6 +43,13 @@ struct CodecSupportReport: Sendable {
         let status: OSStatus
     }
 
+    struct OptionalModule: Sendable, Identifiable {
+        let id: String
+        let linked: Bool
+        let factory: VideoCodecFactoryInfo?
+    }
+
+    let modules: [OptionalModule]
     let video: [Video]
     let audio: [Audio]
     let failures: [Failure]
@@ -50,9 +58,9 @@ struct CodecSupportReport: Sendable {
 nonisolated enum CodecSupportCatalog {
     private static let videoNames: [(UInt32, String)] = [
         (fourCC("avc1"), "H.264 / AVC"), (fourCC("hvc1"), "H.265 / HEVC"),
-        (fourCC("av01"), "AV1"), (fourCC("vp09"), "VP9"),
+        (fourCC("av01"), "AV1"), (fourCC("vp08"), "VP8"), (fourCC("vp09"), "VP9"),
         (fourCC("apcn"), "Apple ProRes 422"), (fourCC("ap4h"), "Apple ProRes 4444"),
-        (fourCC("jpeg"), "JPEG")
+        (fourCC("jpeg"), "JPEG"),
     ]
     private static let audioNames: [(UInt32, String)] = [
         (kAudioFormatMPEG4AAC, "AAC"), (kAudioFormatMPEG4AAC_HE, "HE-AAC"),
@@ -61,10 +69,25 @@ nonisolated enum CodecSupportCatalog {
         (kAudioFormatFLAC, "FLAC"), (kAudioFormatMPEGLayer3, "MP3"),
         (kAudioFormatLinearPCM, "Linear PCM"), (kAudioFormatAC3, "AC-3"),
         (kAudioFormatEnhancedAC3, "E-AC-3"), (kAudioFormatULaw, "G.711 µ-law"),
-        (kAudioFormatALaw, "G.711 A-law")
+        (kAudioFormatALaw, "G.711 A-law"),
     ]
 
-    static func read() -> CodecSupportReport {
+    static func read() async -> CodecSupportReport {
+        let factories = await VideoCodecRegistry.shared.factories
+        #if canImport(AOMHaishinKit)
+            let aomLinked = true
+        #else
+            let aomLinked = false
+        #endif
+        #if canImport(VPXHaishinKit)
+            let vpxLinked = true
+        #else
+            let vpxLinked = false
+        #endif
+        let modules: [CodecSupportReport.OptionalModule] = [
+            .init(id: "AOMHaishinKit", linked: aomLinked, factory: factories.first { $0.identifier == "aom" }),
+            .init(id: "VPXHaishinKit", linked: vpxLinked, factory: factories.first { $0.identifier == "vpx" }),
+        ]
         var failures: [CodecSupportReport.Failure] = []
         var list: CFArray?
         let options = [kVTVideoEncoderListOption_IncludeStandardDefinitionDVEncoders as String: true] as CFDictionary
@@ -102,7 +125,7 @@ nonisolated enum CodecSupportCatalog {
                 encoding: availability(type, in: encoderFormats), decoding: availability(type, in: decoderFormats)
             )
         }
-        return CodecSupportReport(video: video, audio: audio, failures: failures)
+        return CodecSupportReport(modules: modules, video: video, audio: audio, failures: failures)
     }
 
     static func formatCode(_ value: UInt32) -> String {
@@ -150,6 +173,19 @@ nonisolated enum CodecSupportCatalog {
 }
 
 extension CodecSupportReport {
+    nonisolated static func formats(_ formats: Set<VideoCodecType>) -> String {
+        formats.sorted { $0.rawValue < $1.rawValue }.map { codec in
+            switch codec {
+            case .h264: return "H.264"
+            case .hevc: return "HEVC"
+            case .av1: return "AV1"
+            case .vp8: return "VP8"
+            case .vp9: return "VP9"
+            default: return CodecSupportCatalog.formatCode(codec.rawValue)
+            }
+        }.joined(separator: ", ")
+    }
+
     /// Stable English field labels make reports from different app locales comparable.
     nonisolated func textReport(platform: String, osVersion: String, simulated: Bool) -> String {
         var lines = [
@@ -160,8 +196,16 @@ extension CodecSupportReport {
             "Device reports do not guarantee app, protocol, profile or resolution support.",
             "Hardware decode is checked for common and encoder-listed formats only; this is not a complete decoder inventory.",
             "Software video decoding and actual audio conversions are not tested.",
-            "", "[Video]"
+            "", "[Optional video modules]",
         ]
+        for module in modules {
+            lines.append("\(module.id): linked=\(module.linked), registered=\(module.factory != nil)")
+            if let factory = module.factory {
+                lines.append("  Declared encode: \(Self.formats(factory.capabilities.encoding))")
+                lines.append("  Declared decode: \(Self.formats(factory.capabilities.decoding))")
+            }
+        }
+        lines += ["Optional modules require explicit factory registration; OS queries exclude them.", "", "[VideoToolbox video]"]
         for codec in video {
             lines.append("\(codec.name) (\(CodecSupportCatalog.formatCode(codec.id)))")
             lines.append("  Encode: \(codec.encoding.reportLabel)")
