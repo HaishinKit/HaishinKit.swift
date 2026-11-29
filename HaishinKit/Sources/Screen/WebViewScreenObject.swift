@@ -182,6 +182,8 @@ private final class WebPageRenderer: NSObject, WKNavigationDelegate {
         configuration.rect = webView.bounds
         #if os(macOS)
         let scale = max(1, NSScreen.screens.map(\.backingScaleFactor).max() ?? 2)
+        #elseif os(visionOS)
+        let scale = max(1, webView.contentScaleFactor, webView.traitCollection.displayScale)
         #else
         let scale = max(1, webView.contentScaleFactor, webView.traitCollection.displayScale, UIScreen.main.scale)
         #endif

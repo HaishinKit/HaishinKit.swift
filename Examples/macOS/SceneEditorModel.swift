@@ -265,6 +265,13 @@ private final class StudioSceneRenderer {
         }
     }
 
+    func restoreGeometry(_ layers: [StudioLayer]) {
+        for layer in layers {
+            guard let object = objects[layer.id], let snapshot = try? SceneSnapshotCodec.node(layer) else { continue }
+            Self.restoreGeometry(object, snapshot: snapshot)
+        }
+    }
+
     private static func nodes(_ node: ScreenObjectSnapshot) -> [ScreenObjectSnapshot] {
         [node] + node.children.flatMap { nodes($0) }
     }
@@ -387,6 +394,15 @@ final class SceneEditorModel: ObservableObject {
         let updated = await renderer.read(current)
         guard !busy, selectedSceneID == id, current == scene.layers else { return }
         if current != updated {
+            var candidate = scene
+            candidate.layers = updated
+            do {
+                try SceneFileDocument.validate(SceneSnapshotCodec.snapshot(candidate), resources: [:], allowMissingResources: true)
+            } catch {
+                await renderer.restoreGeometry(current)
+                errorMessage = error.localizedDescription
+                return
+            }
             scenes[sceneIndex].layers = updated
             if !updated.contains(where: { $0.id == selectedObjectID }) { selectedObjectID = nil }
             await save()
