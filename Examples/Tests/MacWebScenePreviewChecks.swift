@@ -54,7 +54,40 @@ struct MacWebScenePreviewChecks {
         let running = await current.isRunning
         precondition(!running, "Preview-deleted page remained active")
         precondition(!editor.scene.layers.contains { $0.id == "web-0" }, "Deleted page remained in the scene")
+        editor.addLayer(.webView)
+        while editor.busy { try await Task.sleep(nanoseconds: 10_000_000) }
+        let addedID = editor.selectedObjectID!
+        let added = await mixer.screen.findById(addedID) as! WebViewScreenObject
+        let initialHTML = await added.html
+        precondition(initialHTML.contains("HaishinKit"), "The local example HTML was not installed")
+        editor.updateWebPage(id: addedID, settings: StudioWebPageSettings(url: "https://example.com/overlay", frameRate: 10))
+        while editor.busy { try await Task.sleep(nanoseconds: 10_000_000) }
+        let updatedHTML = await added.html
+        let updatedURL = await added.url
+        let updatedRate = await added.frameRate
+        precondition(updatedHTML.isEmpty && updatedURL?.absoluteString == "https://example.com/overlay" && updatedRate == 10, "URL editing did not replace the HTML source")
+        let exported = await editor.sceneDocument()!
+        let decoded = try SceneFile(data: exported.wrapper().regularFileContents!)
+        let node = decoded.snapshot.children.first { $0.id == addedID }!
+        precondition(node.elements["html"] == "" && node.elements["url"] == "https://example.com/overlay", "Updated page settings were not saved")
+        precondition(StudioWebPageSettings(url: "file:///tmp/page").validationMessage != nil, "Invalid URL was accepted")
+        precondition(StudioWebPageSettings.example.validationMessage == nil, "Example page was rejected")
+        let baseline = editor.selectedLayer!
+        var draft = baseline
+        draft.name = "Pending name"
+        draft.width = 500
+        var changed = baseline
+        changed.webPageSettings = .example
+        let merged = changed.preservingWebLayoutDraft(draft, comparedTo: baseline)
+        precondition(merged.name == "Pending name" && merged.width == 500 && merged.webPageSettings == .example, "Page updates discarded the layout draft")
+        let oversized = StudioWebPageSettings(html: String(repeating: "x", count: 4 * 1024 * 1024))
+        precondition(editor.updateWebPage(id: addedID, settings: oversized) != nil, "Unexportable HTML was accepted")
+        precondition(!editor.busy && editor.selectedLayer?.webPageSettings != oversized, "Rejected HTML changed the scene")
+        var legacyText = StudioLayer(kind: .text, name: "Legacy text", x: 0, y: 0, width: 640, height: 360)
+        legacyText.text = oversized.html
+        let legacyScene = StudioScene(name: "Legacy large workspace", layers: [legacyText])
+        try SceneFileDocument.validate(SceneSnapshotCodec.snapshot(legacyScene), resources: [:])
         await editor.stop()
-        print("PASS: invalid resize rollback, immediate scene switch, export and deleted-page cleanup")
+        print("PASS: preview rollback/switch/delete and WebView addition, editing, validation and scene persistence")
     }
 }
