@@ -4,6 +4,37 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct MediaLinkClockTests {
+    @Test func lateVideoDoesNotRewindOutputAndRestartAcceptsANewTimeline() async throws {
+        let link = MediaLink()
+        let output = await link.dequeue
+        let reader = Task { () -> [CMTime] in
+            var times: [CMTime] = []
+            for await frame in output { times.append(frame.presentationTimeStamp) }
+            return times
+        }
+        await link.startRunning()
+        await link.enqueue(try frame(seconds: 20))
+        await link.advanceFrame(1.0 / 60)
+        await link.enqueue(try frame(seconds: 19))
+        await link.enqueue(try frame(seconds: 21))
+        await link.advanceFrame(2)
+        await link.advanceFrame(0)
+        await link.stopRunning()
+        #expect(await reader.value == [CMTime(value: 20, timescale: 1), CMTime(value: 21, timescale: 1)])
+
+        let restarted = await link.dequeue
+        let next = Task { () -> [CMTime] in
+            var times: [CMTime] = []
+            for await frame in restarted { times.append(frame.presentationTimeStamp) }
+            return times
+        }
+        await link.startRunning()
+        await link.enqueue(try frame(seconds: 0))
+        await link.advanceFrame(1.0 / 60)
+        await link.stopRunning()
+        #expect(await next.value == [.zero])
+    }
+
     @Test func waitingForFirstVideoDoesNotMakeFutureFramesDue() async throws {
         let link = MediaLink()
         let output = await link.dequeue

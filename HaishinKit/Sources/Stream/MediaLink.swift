@@ -19,6 +19,7 @@ final actor MediaLink {
     }
     private var duration: TimeInterval = MediaLink.duration
     private var presentationTimeStampOrigin: CMTime = .invalid
+    private var lastDeliveredTime: CMTime = .invalid
     private lazy var displayLink = DisplayLinkChoreographer()
     private weak var audioPlayer: AudioPlayerNode?
 
@@ -32,6 +33,10 @@ final actor MediaLink {
 
     func enqueue(_ sampleBuffer: CMSampleBuffer) {
         guard isRunning else {
+            return
+        }
+        if audioPlayer == nil, lastDeliveredTime.isValid, sampleBuffer.presentationTimeStamp < lastDeliveredTime {
+            logger.debug("Video frame discarded because its presentation time precedes the last delivered frame.")
             return
         }
         if presentationTimeStampOrigin == .invalid {
@@ -67,6 +72,7 @@ final actor MediaLink {
             guard let first = storage.head else { break }
             if first.presentationTimeStamp.seconds - presentationTimeStampOrigin.seconds <= currentTime {
                 continutation?.yield(first)
+                lastDeliveredTime = first.presentationTimeStamp
                 frameCount += 1
                 _ = storage.dequeue()
             } else {
@@ -85,6 +91,7 @@ extension MediaLink: AsyncRunner {
         }
         isRunning = true
         duration = 0.0
+        lastDeliveredTime = .invalid
         displayLink.startRunning()
         Task {
             for await currentTime in displayLink.updateFrames {
@@ -100,6 +107,7 @@ extension MediaLink: AsyncRunner {
         continutation = nil
         displayLink.stopRunning()
         presentationTimeStampOrigin = .invalid
+        lastDeliveredTime = .invalid
         try? storage?.reset()
         isRunning = false
     }
