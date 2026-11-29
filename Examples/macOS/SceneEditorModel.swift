@@ -749,7 +749,13 @@ final class SceneEditorModel: ObservableObject {
         var candidate = scene
         candidate.layers[index] = updated
         do {
-            try SceneFileDocument.validate(SceneSnapshotCodec.snapshot(candidate), resources: [:], allowMissingResources: true)
+            let snapshot = try SceneSnapshotCodec.snapshot(candidate)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            guard try encoder.encode(snapshot).count <= 4 * 1024 * 1024 else {
+                return String(localized: "Scene JSON must be 4 MiB or smaller. Reduce the inline HTML.")
+            }
+            try SceneFileDocument.validate(snapshot, resources: [:], allowMissingResources: true)
         } catch { return error.localizedDescription }
         updateLayer(updated)
         return nil

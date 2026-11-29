@@ -83,6 +83,10 @@ struct MacWebScenePreviewChecks {
         let oversized = StudioWebPageSettings(html: String(repeating: "x", count: 4 * 1024 * 1024))
         precondition(editor.updateWebPage(id: addedID, settings: oversized) != nil, "Unexportable HTML was accepted")
         precondition(!editor.busy && editor.selectedLayer?.webPageSettings != oversized, "Rejected HTML changed the scene")
+        var legacyText = StudioLayer(kind: .text, name: "Legacy text", x: 0, y: 0, width: 640, height: 360)
+        legacyText.text = oversized.html
+        let legacyScene = StudioScene(name: "Legacy large workspace", layers: [legacyText])
+        try SceneFileDocument.validate(SceneSnapshotCodec.snapshot(legacyScene), resources: [:])
         await editor.stop()
         print("PASS: preview rollback/switch/delete and WebView addition, editing, validation and scene persistence")
     }
