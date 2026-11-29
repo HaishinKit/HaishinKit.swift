@@ -98,7 +98,7 @@ notices from libvpx-xcframework when distributing an app.
 ## SDR color metadata
 
 Decoded images and their output format descriptions retain recognized SDR color primaries,
-transfer function and YCbCr matrix from the compressed sample's format description. Explicit
+transfer function and YCbCr matrix from the compressed sample's format description.
 Recognized Core Media extensions take precedence per field; version-1 `vpcC` values provide the next source.
 Missing fields may then use unambiguous VP9 bitstream signals. BT.601 alone supplies only its matrix;
 Bare VP9 BT.2020 supplies only primaries: it identifies neither a transfer curve nor constant/nonconstant luminance. Values remain unset when no recognized source
