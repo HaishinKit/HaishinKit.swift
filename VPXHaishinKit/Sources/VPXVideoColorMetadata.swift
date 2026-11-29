@@ -6,7 +6,8 @@ import Foundation
 struct VPXVideoColorMetadata {
     private var attachments: [CFString: Any] = [:]
 
-    init(_ format: CMVideoFormatDescription) {
+    init(_ format: CMVideoFormatDescription, bitstreamColorSpace: Int32? = nil) {
+        let bitstream = Self.bitstreamColors(bitstreamColorSpace)
         let record = Self.record(format)
         let primaries = Self.value(format, key: kCMFormatDescriptionExtension_ColorPrimaries,
             fallback: record.flatMap { CVColorPrimariesGetStringForIntegerCodePoint(Int32($0[7]))?.takeUnretainedValue() })
@@ -33,9 +34,9 @@ struct VPXVideoColorMetadata {
             kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVImageBufferYCbCrMatrix_ITU_R_601_4,
             kCVImageBufferYCbCrMatrix_SMPTE_240M_1995, kCVImageBufferYCbCrMatrix_ITU_R_2020
         ])
-        if let supportedPrimaries { attachments[kCVImageBufferColorPrimariesKey] = supportedPrimaries }
-        if let supportedTransfer { attachments[kCVImageBufferTransferFunctionKey] = supportedTransfer }
-        if let supportedMatrix { attachments[kCVImageBufferYCbCrMatrixKey] = supportedMatrix }
+        if let value = supportedPrimaries ?? bitstream.primaries { attachments[kCVImageBufferColorPrimariesKey] = value }
+        if let value = supportedTransfer ?? bitstream.transfer { attachments[kCVImageBufferTransferFunctionKey] = value }
+        if let value = supportedMatrix ?? bitstream.matrix { attachments[kCVImageBufferYCbCrMatrixKey] = value }
         if transfer as String? == kCVImageBufferTransferFunction_UseGamma as String,
            let gamma = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_GammaLevel) as? NSNumber,
            gamma.doubleValue.isFinite, gamma.doubleValue > 0 {
@@ -50,6 +51,23 @@ struct VPXVideoColorMetadata {
                     kCVImageBufferYCbCrMatrixKey, kCVImageBufferGammaLevelKey] {
             if let value = attachments[key] { CVBufferSetAttachment(image, key, value as CFTypeRef, .shouldPropagate) }
             else { CVBufferRemoveAttachment(image, key) }
+        }
+    }
+
+    private static func bitstreamColors(_ colorSpace: Int32?) -> (primaries: CFString?, transfer: CFString?, matrix: CFString?) {
+        switch colorSpace {
+        case 1: // BT.601 does not distinguish PAL/NTSC primaries.
+            return (nil, nil, kCVImageBufferYCbCrMatrix_ITU_R_601_4)
+        case 2: // BT.709
+            return (kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        case 3: // SMPTE 170M
+            return (kCVImageBufferColorPrimaries_SMPTE_C, kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferYCbCrMatrix_ITU_R_601_4)
+        case 4: // SMPTE 240M
+            return (kCVImageBufferColorPrimaries_SMPTE_C, kCVImageBufferTransferFunction_SMPTE_240M_1995, kCVImageBufferYCbCrMatrix_SMPTE_240M_1995)
+        case 5: // BT.2020 primaries/matrix do not identify an SDR/HDR transfer curve.
+            return (kCVImageBufferColorPrimaries_ITU_R_2020, nil, kCVImageBufferYCbCrMatrix_ITU_R_2020)
+        default:
+            return (nil, nil, nil)
         }
     }
 

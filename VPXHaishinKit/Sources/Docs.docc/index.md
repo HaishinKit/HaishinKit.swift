@@ -98,9 +98,11 @@ notices from libvpx-xcframework when distributing an app.
 
 Decoded images and their output format descriptions retain recognized SDR color primaries,
 transfer function and YCbCr matrix from the compressed sample's format description. Explicit
-Core Media extensions take precedence per field; version-1 `vpcC` values provide the fallback.
-Unspecified or unsupported values remain unset. Each output is updated independently, clearing
-prior color/gamma tags when its input no longer specifies them. A valid GammaLevel accompanies
+Core Media extensions take precedence per field; version-1 `vpcC` values provide the next source.
+Missing fields may then use unambiguous VP9 bitstream signals. BT.601 alone supplies only its matrix;
+BT.2020 alone does not identify a transfer curve. Values remain unset when no recognized source
+supplies them, rather than guessing from resolution or codec. Each output is updated independently, clearing
+prior color/gamma tags when no current recognized source supplies them. A valid GammaLevel accompanies
 UseGamma; an invalid or missing gamma exponent does not invent a transfer curve.
 
 This copies metadata without converting pixel values. The decoder's native full/video pixel range

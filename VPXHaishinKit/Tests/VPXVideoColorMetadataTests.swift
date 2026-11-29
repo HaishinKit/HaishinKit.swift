@@ -24,6 +24,36 @@ import VPXHaishinKit
         }
     }
 
+    @Test func usesExplicitVP9BitstreamWhenContainerOmitsColors() throws {
+        let source = try #require(encode(.vp9, count: 1).first)
+        var bytes = try #require(source.dataBuffer).dataBytes()
+        bytes[4] = (bytes[4] & 0x1F) | 0x40 // VP9 color_space=2 (BT.709), preserve range and dimensions.
+        let decoder = try VPXVideoDecoder(format: .vp9)
+        defer { decoder.invalidate() }
+        let packet = try replaceFormat(source, codes: [2, 2, 2], payload: bytes)
+        let first = try #require(decoder.decode(packet).first)
+        try expectColors(first, ["ITU_R_709_2", "ITU_R_709_2", "ITU_R_709_2"])
+        let partialCases: [(UInt8, [String?])] = [
+            (0, [nil, nil, nil]),
+            (1, [nil, nil, "ITU_R_601_4"]),
+            (5, ["ITU_R_2020", nil, "ITU_R_2020"])
+        ]
+        for (space, expected) in partialCases {
+            var partial = bytes
+            partial[4] = (partial[4] & 0x1F) | (space << 5)
+            let partialDecoder = try VPXVideoDecoder(format: .vp9)
+            defer { partialDecoder.invalidate() }
+            let sample = try replaceFormat(source, codes: [2, 2, 2], payload: partial)
+            let image = try #require(partialDecoder.decode(sample).first)
+            try expectColors(image, expected)
+        }
+        let secondDecoder = try VPXVideoDecoder(format: .vp9)
+        defer { secondDecoder.invalidate() }
+        let overridden = try replaceFormat(source, codes: [6, 1, 6], payload: bytes)
+        let second = try #require(secondDecoder.decode(overridden).first)
+        try expectColors(second, ["SMPTE_C", "ITU_R_709_2", "ITU_R_601_4"])
+    }
+
     @Test func explicitMetadataOverridesAtomPerFieldAndClearsGamma() throws {
         let packets = try encode(.vp9, count: 4)
         let decoder = try VPXVideoDecoder(format: .vp9)

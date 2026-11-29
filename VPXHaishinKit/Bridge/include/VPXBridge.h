@@ -11,6 +11,7 @@ typedef struct {
     int y_stride, u_stride, v_stride;
     unsigned int width, height;
     int full_range;
+    int color_space; /* libvpx vpx_color_space_t decoded bitstream signal; 0 is unknown. */
 } HKVPXImage;
 
 HKVPXSession *hk_vpx_encoder_create(int codec, unsigned int width, unsigned int height,
