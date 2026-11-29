@@ -117,3 +117,4 @@ try session.connect {
 ### Scenes
 
 - <doc:scene-files>
+- <doc:test-signal>
