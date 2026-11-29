@@ -7,6 +7,21 @@ Composite Lottie animations over video using HaishinKit's screen API.
     @PageImage(purpose: card, source: "lottiehaishinkit-card.svg", alt: "Lottie animation composition")
 }
 
+## About Lottie
+
+[Lottie](https://github.com/airbnb/lottie-ios) renders vector animations exported
+from Adobe After Effects as JSON using Bodymovin. Designers can combine shapes,
+paths, transforms, and opacity changes into one animation asset.
+
+It is useful for layered motion graphics such as animated logos, stickers, and
+stream decorations, where many elements need coordinated movement and timing.
+HaishinKit composites that animation over the video as a single screen object.
+
+Supported features vary by rendering engine. Check the official
+[feature matrix](https://github.com/airbnb/lottie/blob/master/supported-features.md)
+for the iOS Main Thread engine used by this module. More layers, paths, and masks
+can increase rendering cost; check the actual animation on your target devices.
+
 ## Installation
 
 Add the `LottieHaishinKit` product from the HaishinKit Swift package to your app.
@@ -84,11 +99,18 @@ this asset.
 
 - iOS: the pumpkin loops over the publishing preview. Move, resize, or delete it
   with the object controls. Tap an empty area and choose “Pumpkin animation” to add one.
-- macOS: new scenes include a pumpkin. Add it to an existing scene from the Objects
+- macOS: the initial scene includes a pumpkin. Add it to other scenes from the Objects
   menu; its position, size, visibility, and built-in sample identity are saved with
   the scene. Other Lottie animations are not restored by this sample factory.
 - tvOS: the sending preview composites a pumpkin over the test signal or Continuity Camera.
 - visionOS: publishing composites a pumpkin over the test signal.
+
+### Sample asset credit
+
+The pumpkin animation (JSON composition name `pumpkin pair`) came from the
+[LottieFiles pumpkin collection](https://lottiefiles.com/free-animations/pumpkin)
+and was reused from the Kotlin sample. The original import did not record the
+creator, individual item URL, or asset license; these details remain unverified.
 
 ## Topics
 
