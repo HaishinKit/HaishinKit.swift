@@ -89,7 +89,9 @@ final class VisionStudioModel: ObservableObject {
                     await srt.setExpectedMedias([.audio, .video])
                 }
                 guard generation == id else { return }
-                await mixer.setVideoMixerSettings(.init(mode: .passthrough))
+                await mixer.setVideoMixerSettings(.init(mode: .offscreen))
+                try await SampleLottie.installPumpkin(on: mixer)
+                guard generation == id else { return }
                 await mixer.setAudioMixerSettings(.init(sampleRate: 48_000, channels: 2))
                 try await mixer.setFrameRate(30)
                 await mixer.addOutput(media)

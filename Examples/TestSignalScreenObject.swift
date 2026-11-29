@@ -86,14 +86,16 @@ enum TestSignalPattern {
 /// Adds example-defined nodes while delegating built-in and opaque nodes to the library factory.
 @ScreenActor
 enum ExampleScreenObjectFactory {
-    static func make(_ snapshot: ScreenObjectSnapshot) -> ScreenObject? {
+    static func make(_ snapshot: ScreenObjectSnapshot) async throws -> ScreenObject? {
         let object: ScreenObject
         switch snapshot.type {
         case TestSignalScreenObject.typeIdentifier:
             object = TestSignalScreenObject(id: snapshot.id)
+        case "lottie" where snapshot.elements["sample"] == "pumpkin":
+            object = try await SampleLottie.makePumpkin(id: snapshot.id)
         case "screen", "container":
             let container = ScreenObjectContainer(id: snapshot.id)
-            for child in snapshot.children { try? container.addChild(make(child)) }
+            for child in snapshot.children { try container.addChild(try await make(child)) }
             object = container
         default:
             return ScreenObjectFactory().make(snapshot)

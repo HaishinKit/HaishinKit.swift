@@ -76,13 +76,19 @@ factory. Add them programmatically after restoring a scene.
 If restoring a snapshot retained an invisible placeholder with the same ID, remove
 that placeholder before adding its replacement.
 
-## iOS example
+## Example applications
 
-The iOS publishing example includes the same pumpkin animation as the Kotlin
-example (`a1707149669115.json`). It loops over the camera preview and can be moved,
-resized, or deleted with the existing object controls. Tap an empty area and choose
-“Pumpkin animation” to add another instance. The sample JSON is bundled with the
-app; adding the core library alone does not include this asset.
+All four example applications bundle the same pumpkin animation as the Kotlin
+example (`a1707149669115.json`). Adding the core library alone does not include
+this asset.
+
+- iOS: the pumpkin loops over the publishing preview. Move, resize, or delete it
+  with the object controls. Tap an empty area and choose “Pumpkin animation” to add one.
+- macOS: new scenes include a pumpkin. Add it to an existing scene from the Objects
+  menu; its position, size, visibility, and built-in sample identity are saved with
+  the scene. Other Lottie animations are not restored by this sample factory.
+- tvOS: the sending preview composites a pumpkin over the test signal or Continuity Camera.
+- visionOS: publishing composites a pumpkin over the test signal.
 
 ## Topics
 

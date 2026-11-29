@@ -66,6 +66,16 @@
 		D091000C2F10000000941209 /* CodecSupport.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D09000032F10000000941209 /* CodecSupport.xcstrings */; };
 		D0C000012F20000000941209 /* LottieHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0C000022F20000000941209 /* LottieHaishinKit */; };
 		D0C000032F20000000941209 /* pumpkin.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C000042F20000000941209 /* pumpkin.json */; };
+		D0C100012F20000000941209 /* SampleLottie.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C500002F20000000941209 /* SampleLottie.swift */; };
+		D0C100022F20000000941209 /* SampleLottie.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C500002F20000000941209 /* SampleLottie.swift */; };
+		D0C100032F20000000941209 /* SampleLottie.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C500002F20000000941209 /* SampleLottie.swift */; };
+		D0C100042F20000000941209 /* SampleLottie.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C500002F20000000941209 /* SampleLottie.swift */; };
+		D0C200012F20000000941209 /* LottieHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0C300012F20000000941209 /* LottieHaishinKit */; };
+		D0C400012F20000000941209 /* pumpkin.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C000042F20000000941209 /* pumpkin.json */; };
+		D0C200022F20000000941209 /* LottieHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0C300022F20000000941209 /* LottieHaishinKit */; };
+		D0C400022F20000000941209 /* pumpkin.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C000042F20000000941209 /* pumpkin.json */; };
+		D0C200032F20000000941209 /* LottieHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0C300032F20000000941209 /* LottieHaishinKit */; };
+		D0C400032F20000000941209 /* pumpkin.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C000042F20000000941209 /* pumpkin.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -124,6 +134,7 @@
 		D09000022F10000000941209 /* CodecSupportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodecSupportView.swift; sourceTree = "<group>"; };
 		D09000032F10000000941209 /* CodecSupport.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = CodecSupport.xcstrings; sourceTree = "<group>"; };
 		D0C000042F20000000941209 /* pumpkin.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = pumpkin.json; sourceTree = SOURCE_ROOT; };
+		D0C500002F20000000941209 /* SampleLottie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLottie.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -227,6 +238,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C200032F20000000941209 /* LottieHaishinKit in Frameworks */,
 				BCD917092D3A94BC00D30743 /* MoQTHaishinKit in Frameworks */,
 				BCEC2BC02E104D9A00422F8F /* RTMPHaishinKit in Frameworks */,
 				BCD917072D3A94BC00D30743 /* HaishinKit in Frameworks */,
@@ -239,6 +251,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C200022F20000000941209 /* LottieHaishinKit in Frameworks */,
 				BC82125F2EB8FB1C00419D06 /* RTCHaishinKit in Frameworks */,
 				BC82125D2EB8FB1500419D06 /* HaishinKit in Frameworks */,
 				BC8212632EB8FB2400419D06 /* SRTHaishinKit in Frameworks */,
@@ -251,6 +264,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C200012F20000000941209 /* LottieHaishinKit in Frameworks */,
 				D08000012F00000000941209 /* Sparkle in Frameworks */,
 				BCFE62912E7710D800941209 /* HaishinKit in Frameworks */,
 				BCFE62AC2E77179F00941209 /* SRTHaishinKit in Frameworks */,
@@ -275,6 +289,7 @@
 				D0A000002F00000000941209 /* ExampleTestSignal.swift */,
 				CA9129382D12EA820077EFF3 /* ScreenObjectEditingPreview.swift */,
 				D0C000042F20000000941209 /* pumpkin.json */,
+				D0C500002F20000000941209 /* SampleLottie.swift */,
 				BC912A762D12F0600077EFF3 /* Frameworks */,
 				2945CBBE1B4BE66000104112 /* Products */,
 				BC6841632E3CFBE0008FBFEE /* iOS */,
@@ -390,6 +405,7 @@
 			);
 			name = "Example visionOS";
 			packageProductDependencies = (
+				D0C300032F20000000941209 /* LottieHaishinKit */,
 				BCD917062D3A94BC00D30743 /* HaishinKit */,
 				BCD917082D3A94BC00D30743 /* MoQTHaishinKit */,
 				BCD9170A2D3A94BC00D30743 /* SRTHaishinKit */,
@@ -416,6 +432,7 @@
 			);
 			name = "Example tvOS";
 			packageProductDependencies = (
+				D0C300022F20000000941209 /* LottieHaishinKit */,
 				BC82125C2EB8FB1500419D06 /* HaishinKit */,
 				BC82125E2EB8FB1C00419D06 /* RTCHaishinKit */,
 				BC8212602EB8FB2000419D06 /* RTMPHaishinKit */,
@@ -444,6 +461,7 @@
 			);
 			name = "Example macOS";
 			packageProductDependencies = (
+				D0C300012F20000000941209 /* LottieHaishinKit */,
 				D08000022F00000000941209 /* Sparkle */,
 				BCFE62902E7710D800941209 /* HaishinKit */,
 				BCFE62A72E77179F00941209 /* RTCHaishinKit */,
@@ -544,6 +562,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C400032F20000000941209 /* pumpkin.json in Resources */,
 				D09100062F10000000941209 /* CodecSupport.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -552,6 +571,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C400022F20000000941209 /* pumpkin.json in Resources */,
 				D09100092F10000000941209 /* CodecSupport.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -560,6 +580,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C400012F20000000941209 /* pumpkin.json in Resources */,
 				D091000C2F10000000941209 /* CodecSupport.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -592,6 +613,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C100012F20000000941209 /* SampleLottie.swift in Sources */,
 				D09100022F10000000941209 /* CodecSupportView.swift in Sources */,
 				D09100012F10000000941209 /* CodecSupportCatalog.swift in Sources */,
 				D07000022F00000000941209 /* TestSignalScreenObject.swift in Sources */,
@@ -604,6 +626,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C100042F20000000941209 /* SampleLottie.swift in Sources */,
 				D0A000012F00000000941209 /* ExampleTestSignal.swift in Sources */,
 				D09100052F10000000941209 /* CodecSupportView.swift in Sources */,
 				D09100042F10000000941209 /* CodecSupportCatalog.swift in Sources */,
@@ -616,6 +639,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C100032F20000000941209 /* SampleLottie.swift in Sources */,
 				D0A000022F00000000941209 /* ExampleTestSignal.swift in Sources */,
 				D09100082F10000000941209 /* CodecSupportView.swift in Sources */,
 				D09100072F10000000941209 /* CodecSupportCatalog.swift in Sources */,
@@ -628,6 +652,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C100022F20000000941209 /* SampleLottie.swift in Sources */,
 				D091000B2F10000000941209 /* CodecSupportView.swift in Sources */,
 				D091000A2F10000000941209 /* CodecSupportCatalog.swift in Sources */,
 				D07000052F00000000941209 /* TestSignalScreenObject.swift in Sources */,
@@ -1409,6 +1434,9 @@
 			productName = VPXHaishinKit;
 		};
 		D0C000022F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
+		D0C300012F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
+		D0C300022F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
+		D0C300032F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 2945CBB41B4BE66000104112 /* Project object */;

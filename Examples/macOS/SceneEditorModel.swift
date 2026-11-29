@@ -1,11 +1,12 @@
 import AVFoundation
 import CoreImage
 import HaishinKit
+import LottieHaishinKit
 import SwiftUI
 
 struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
-        case input, text, image, video, testSignal, group, unsupported
+        case input, text, image, video, testSignal, pumpkin, group, unsupported
         var title: String {
             switch self {
             case .input: String(localized: "Capture input")
@@ -13,6 +14,7 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
             case .image: String(localized: "Image")
             case .video: String(localized: "Video")
             case .testSignal: String(localized: "Test signal")
+            case .pumpkin: String(localized: "Pumpkin animation")
             case .group: String(localized: "Group")
             case .unsupported: String(localized: "Unsupported object")
             }
@@ -24,6 +26,7 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
             case .image: "photo"
             case .video: "film"
             case .testSignal: "tv"
+            case .pumpkin: "play.rectangle.on.rectangle"
             case .group: "square.stack.3d.up"
             case .unsupported: "eye.slash"
             }
@@ -60,7 +63,8 @@ struct StudioScene: Codable, Identifiable, Equatable, Sendable {
         Self(
             name: String(localized: "Scene 1"),
             layers: [
-                StudioLayer(kind: .input, name: String(localized: "Capture input"), x: 0, y: 0, width: 1280, height: 720)
+                StudioLayer(kind: .input, name: String(localized: "Capture input"), x: 0, y: 0, width: 1280, height: 720),
+                StudioLayer(kind: .pumpkin, name: String(localized: "Pumpkin animation"), x: 1016, y: 80, width: 240, height: 160)
             ])
     }
 }
@@ -75,8 +79,11 @@ private final class StudioSceneRenderer {
     private var effects: [String: VideoEffect] = [:]
     private var sceneVisible = true
     private var installedSceneID: String?
+    private var installRevision = 0
 
     func install(_ scene: StudioScene, mediaDirectory: URL, beforeCommit: (@Sendable () throws -> Void)? = nil) async throws {
+        installRevision += 1
+        let revision = installRevision
         try SceneFileDocument.validate(SceneSnapshotCodec.snapshot(scene), resources: [:], allowMissingResources: true)
         let screen = mixer.screen
         let assets = SceneFileRepository.mediaURL(id: scene.id, root: mediaDirectory)
@@ -99,8 +106,12 @@ private final class StudioSceneRenderer {
                     for node in Self.nodes(resolved) { replacementEffects[node.id] = effects[node.id] }
                     continue
                 }
-                guard let object = ExampleScreenObjectFactory.make(resolved) else {
+                guard let object = try await ExampleScreenObjectFactory.make(resolved) else {
                     throw SceneFileError(message: String(localized: "Unsupported screen object: \(raw.type)"))
+                }
+                guard installRevision == revision else {
+                    Self.stopAssets(object, snapshot: resolved)
+                    throw CancellationError()
                 }
                 func validate(_ node: ScreenObjectSnapshot) throws {
                     guard ["screen", "container", "video", "text", "image", "asset", "testSignal"].contains(node.type) else { return }
@@ -259,10 +270,14 @@ private final class StudioSceneRenderer {
     }
 
     private static func stopAssets(_ object: ScreenObject, snapshot: ScreenObjectSnapshot) {
-        for node in nodes(snapshot) { (object.findById(node.id) as? AssetScreenObject)?.cancelReading() }
+        for node in nodes(snapshot) {
+            (object.findById(node.id) as? AssetScreenObject)?.cancelReading()
+            (object.findById(node.id) as? LottieScreenObject)?.pause()
+        }
     }
 
     func suspend() {
+        installRevision += 1
         signalDelegate.detach(from: mixer.screen)
         installedSceneID = nil
         objects.values.forEach { Self.stopAssets($0, snapshot: ScreenObjectSnapshotFactory().make($0)) }
@@ -553,6 +568,9 @@ final class SceneEditorModel: ObservableObject {
             case .text:
                 layer.width = 520
                 layer.height = 100
+            case .pumpkin:
+                layer.width = 240
+                layer.height = 160
             case .group, .unsupported: return
             case .image, .video:
                 guard let file else { return }

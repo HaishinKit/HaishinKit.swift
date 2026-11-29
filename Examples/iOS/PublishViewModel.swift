@@ -409,16 +409,10 @@ final class PublishViewModel: ObservableObject {
             text.layoutMargin.top = 160
             try? screen.addChild(text)
         }
-        let pumpkinID = "example-overlay-pumpkin"
-        if screen.findById(pumpkinID) == nil {
-            do {
-                let pumpkin = try await SampleLottie.makePumpkin(id: pumpkinID)
-                pumpkin.horizontalAlignment = .right
-                pumpkin.layoutMargin = .init(top: 80, left: 0, bottom: 0, right: 24)
-                try screen.addChild(pumpkin)
-            } catch {
-                logger.warn(error)
-            }
+        do {
+            try await SampleLottie.installPumpkin(on: mixer)
+        } catch {
+            logger.warn(error)
         }
     }
 

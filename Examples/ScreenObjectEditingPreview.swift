@@ -3,26 +3,6 @@ import CoreImage
 import HaishinKit
 import SwiftUI
 
-#if os(iOS)
-import Lottie
-import LottieHaishinKit
-
-@ScreenActor
-enum SampleLottie {
-    static func makePumpkin(id: String) async throws -> LottieScreenObject {
-        guard let url = Bundle.main.url(forResource: "pumpkin", withExtension: "json") else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        let animation = try LottieAnimation.from(data: Data(contentsOf: url))
-        let object = try await LottieScreenObject(animation: animation, id: id)
-        object.size = .init(width: 240, height: 160)
-        object.isLooping = true
-        object.play()
-        return object
-    }
-}
-#endif
-
 private enum PreviewInput: Sendable {
     case tap(CGPoint)
     case begin(CGPoint, isPinch: Bool = false)

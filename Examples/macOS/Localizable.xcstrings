@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Pumpkin animation": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "かぼちゃのアニメーション"
+          }
+        }
+      }
+    },
     "%@ You can retry the same package.": {
       "localizations": {
         "ja": {
