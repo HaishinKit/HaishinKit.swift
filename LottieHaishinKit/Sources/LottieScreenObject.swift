@@ -19,7 +19,7 @@ public final class LottieScreenObject: ScreenObject {
 
     /// Restarts the animation when playback reaches its end. Defaults to false.
     public var isLooping = false {
-        didSet { invalidateLayout() }
+        didSet { invalidateAnimationLayout() }
     }
 
     /// Whether the animation's timeline is advancing.
@@ -86,7 +86,7 @@ public final class LottieScreenObject: ScreenObject {
         previousTimestamp = nil
         isPlaying = false
         needsFrame = true
-        invalidateLayout()
+        invalidateAnimationLayout()
         guard let animation else { return }
         let renderer = await MainActor.run {
             LottieFrameRenderer(animation: animation, imageProvider: imageProvider())
@@ -94,7 +94,7 @@ public final class LottieScreenObject: ScreenObject {
         // A later load or clear can supersede this call while it awaits the main actor.
         guard animationRevision == requestedAnimationRevision else { return }
         frameRenderer = renderer
-        invalidateLayout()
+        invalidateAnimationLayout()
     }
 
     /// Starts or resumes playback. A completed, non-looping animation restarts.
@@ -132,6 +132,7 @@ public final class LottieScreenObject: ScreenObject {
 
     override public func makeBounds(_ size: CGSize) -> CGRect {
         let resolvedSize = size == .zero ? animationSize : size
+        guard resolvedSize != .zero else { return .zero }
         guard parent != nil else { return CGRect(origin: .zero, size: resolvedSize) }
         return super.makeBounds(resolvedSize)
     }
@@ -161,7 +162,18 @@ public final class LottieScreenObject: ScreenObject {
     private func invalidateFrame() {
         revision += 1
         needsFrame = true
+        invalidateAnimationLayout()
+    }
+
+    private func invalidateAnimationLayout() {
         invalidateLayout()
+        // Screen always visits its root, but clean nested containers are skipped.
+        // Leave the root clean so unrelated top-level objects need not be laid out.
+        var container = parent
+        while let ancestor = container, ancestor.parent != nil {
+            ancestor.invalidateLayout()
+            container = ancestor.parent
+        }
     }
 
     private func advance(to timestamp: TimeInterval) {
@@ -197,7 +209,7 @@ public final class LottieScreenObject: ScreenObject {
                 self.image = cgImage.map { CIImage(cgImage: $0) }
                 self.imageSize = size
             }
-            self.invalidateLayout()
+            self.invalidateAnimationLayout()
         }
     }
 

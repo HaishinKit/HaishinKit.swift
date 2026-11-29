@@ -2,6 +2,11 @@
 
 Composite Lottie animations over video using HaishinKit's screen API.
 
+@Metadata {
+    @PageImage(purpose: icon, source: "lottiehaishinkit-icon.svg", alt: "Lottie animation composition")
+    @PageImage(purpose: card, source: "lottiehaishinkit-card.svg", alt: "Lottie animation composition")
+}
+
 ## Installation
 
 Add the `LottieHaishinKit` product from the HaishinKit Swift package to your app.
@@ -12,12 +17,16 @@ when resolving the HaishinKit package.
 ## Add an animation
 
 ```swift
+import Foundation
 import HaishinKit
 import Lottie
 import LottieHaishinKit
 
 @ScreenActor
 func addAnimation(to mixer: MediaMixer, json: Data) async throws -> LottieScreenObject {
+    var settings = await mixer.videoMixerSettings
+    settings.mode = .offscreen
+    await mixer.setVideoMixerSettings(settings)
     let animation = try LottieAnimation.from(data: json)
     let overlay = try await LottieScreenObject(animation: animation)
     overlay.size = .init(width: 240, height: 240)
@@ -34,6 +43,8 @@ Use `pause()` to keep the current position, `play()` to resume, `stop()` to retu
 to the first frame, and `seek(to:)` to select a position in seconds. These controls
 are isolated to `ScreenActor`. Remove the object with `mixer.screen.removeChild(overlay)`
 when it is no longer needed. `setAnimation(nil)` clears its image without removing it.
+The mixer must use `.offscreen` mode to composite screen objects. The example
+changes only that setting and preserves the existing main track and mute state.
 
 ## Images, layout, and timing
 
@@ -62,6 +73,8 @@ and overlay size.
 Create or load animations using Lottie's APIs; the screen object does not fetch
 remote URLs. Custom Lottie objects are not restored by the core scene snapshot
 factory. Add them programmatically after restoring a scene.
+If restoring a snapshot retained an invisible placeholder with the same ID, remove
+that placeholder before adding its replacement.
 
 ## iOS example
 

@@ -143,10 +143,8 @@ struct LottieScreenObjectTests {
     }
 
     @Test func bundledKotlinPumpkinProducesChangingTransparentFrames() async throws {
-        // Exercise the actual example asset without keeping a second copy in test resources.
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let animation = try LottieAnimation.from(data: Data(contentsOf: root.appendingPathComponent("Examples/pumpkin.json")))
+        let url = try #require(Bundle.module.url(forResource: "pumpkin", withExtension: "json"))
+        let animation = try LottieAnimation.from(data: Data(contentsOf: url))
         let object = try await LottieScreenObject(animation: animation)
         let size = CGSize(width: 240, height: 160)
         let first = try await render(object, at: 1, size: size)
@@ -166,5 +164,52 @@ struct LottieScreenObjectTests {
         #expect(alpha.contains(0))
         #expect(alpha.contains { $0 > 240 })
         #expect(start != later)
+    }
+
+    @Test(arguments: [1, 2])
+    func nestedAnimationUpdatesCompositedFrames(depth: Int) async throws {
+        let object = try await LottieScreenObject(animation: animation())
+        let screen = Screen()
+        screen.size = .init(width: 100, height: 100)
+        var group = ScreenObjectContainer()
+        try group.addChild(object)
+        for _ in 1..<depth {
+            let outer = ScreenObjectContainer()
+            try outer.addChild(group)
+            group = outer
+        }
+        try screen.addChild(group)
+        func frame(_ time: Double) throws -> CIImage {
+            let sample = try #require(screen.makeSampleBuffer(.init(timestamp: time, targetTimestamp: time + 0.03)))
+            return CIImage(cvPixelBuffer: try #require(sample.imageBuffer))
+        }
+        _ = try frame(1)
+        await object.waitForPendingFrame()
+        #expect(pixel(try frame(2), x: 15, y: 85)[0] > 200)
+        object.seek(to: 1)
+        _ = try frame(3)
+        await object.waitForPendingFrame()
+        let moved = try frame(4)
+        #expect(pixel(moved, x: 75, y: 85)[0] > 200)
+        #expect(pixel(moved, x: 15, y: 85)[0] < 20)
+        object.play()
+        _ = try frame(5)
+        await object.waitForPendingFrame()
+        _ = try frame(5.5)
+        #expect(object.currentTime == 1.5)
+        try await object.setAnimation(nil)
+        #expect(pixel(try frame(6), x: 75, y: 85)[0] < 20)
+    }
+
+    @Test func clearingIntrinsicAnimationDoesNotCaptureWholeScreenHitTests() async throws {
+        let object = try await LottieScreenObject(animation: animation())
+        let screen = Screen()
+        screen.size = .init(width: 400, height: 400)
+        try screen.addChild(object)
+        _ = screen.makeSampleBuffer(.init(timestamp: 1, targetTimestamp: 1.03))
+        try await object.setAnimation(nil)
+        _ = screen.makeSampleBuffer(.init(timestamp: 2, targetTimestamp: 2.03))
+        #expect(object.bounds.isEmpty)
+        #expect(ScreenObjectEditor(screen: screen).hitTest(CGPoint(x: 300, y: 300)) == nil)
     }
 }
