@@ -103,6 +103,13 @@ final class PublishViewModel: ObservableObject {
             guard let session else {
                 return
             }
+            do {
+                try await preference.prepareSoftwareVideoForPublishing(session.stream, dynamicRange: mixer.dynamicRangeMode)
+            } catch {
+                self.error = error
+                return
+            }
+
             stats.removeAll()
 
             let recorder = StreamRecorder()

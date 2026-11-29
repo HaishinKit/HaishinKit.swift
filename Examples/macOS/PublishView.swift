@@ -110,7 +110,7 @@ struct PublishView: View {
                             }
                             Stepper(String(localized: "Video: \(model.videoBitRate / 1000) kbps"), value: $model.videoBitRate, in: 100_000...20_000_000, step: 100_000)
                             Stepper(String(localized: "Audio: \(model.audioBitRate / 1000) kbps"), value: $model.audioBitRate, in: 32_000...320_000, step: 16_000)
-                            Toggle(String(localized: "Hardware encoding"), isOn: $model.useHardwareEncoder).disabled(model.outputCodec.softwareCodec != .system)
+                            Toggle(String(localized: "Hardware encoding"), isOn: Binding(get: { model.outputCodec.softwareCodec == .system && model.useHardwareEncoder }, set: { model.useHardwareEncoder = $0 })).disabled(model.outputCodec.softwareCodec != .system)
                         }.disabled(locked)
                         VQMetrixPanel(publisher: model)
                         if let issue = model.captureIssue {

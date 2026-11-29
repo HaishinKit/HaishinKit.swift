@@ -1,5 +1,6 @@
 import AOMHaishinKit
 import HaishinKit
+import RTMPHaishinKit
 import SwiftUI
 import VPXHaishinKit
 
@@ -60,6 +61,12 @@ nonisolated enum SampleSoftwareVideoCodec: String, CaseIterable, Identifiable {
         case .vp9: return .vp9
         }
     }
+    func validatePublishing(stream: any StreamConvertible, dynamicRange: DynamicRangeMode) throws {
+        guard self != .system else { return }
+        guard stream is RTMPStream else { throw SampleCodecError.rtmpRequired }
+        guard dynamicRange == .sdr else { throw SampleCodecError.sdrRequired }
+    }
+
     func apply(to settings: inout VideoCodecSettings) {
         settings.codec = codec
         settings.codecFactoryIdentifier = self == .system ? nil : (self == .av1 ? "aom" : "vpx")
@@ -81,4 +88,15 @@ struct SampleSoftwareCodecPicker: View {
         Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport"))
             .font(.caption).foregroundStyle(.secondary)
     }
+}
+
+nonisolated enum SampleCodecError: LocalizedError, CustomStringConvertible, Equatable {
+    case rtmpRequired, sdrRequired
+    var errorDescription: String? {
+        switch self {
+        case .rtmpRequired: return String(localized: "AV1/VP8/VP9 publishing requires an RTMP or RTMPS connection.", table: "CodecSupport")
+        case .sdrRequired: return String(localized: "AOM/VPX publishing requires SDR. Disable HDR before publishing.", table: "CodecSupport")
+        }
+    }
+    var description: String { errorDescription ?? "" }
 }

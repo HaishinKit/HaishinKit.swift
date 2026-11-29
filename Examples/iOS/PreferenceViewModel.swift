@@ -155,6 +155,14 @@ final class PreferenceViewModel: ObservableObject {
         return newSettings
     }
 
+    /// Revalidate immediately before connect so rejected software settings cannot publish defaults.
+    func prepareSoftwareVideoForPublishing(_ stream: any StreamConvertible, dynamicRange: DynamicRangeMode) async throws {
+        let current = await stream.videoSettings
+        guard softwareVideoCodec != .system || current.codec != nil else { return }
+        try softwareVideoCodec.validatePublishing(stream: stream, dynamicRange: dynamicRange)
+        try await stream.setVideoSettings(makeVideoCodecSettings(current))
+    }
+
     func makeAudioCodecSettings(_ settings: AudioCodecSettings) -> AudioCodecSettings {
         var newSettings = settings
         newSettings.format = audioFormat

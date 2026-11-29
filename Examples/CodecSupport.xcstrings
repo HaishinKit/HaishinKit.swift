@@ -688,6 +688,38 @@
           }
         }
       }
+    },
+    "AV1/VP8/VP9 publishing requires an RTMP or RTMPS connection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AV1/VP8/VP9 publishing requires an RTMP or RTMPS connection."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AV1／VP8／VP9の配信にはRTMPまたはRTMPS接続が必要です。"
+          }
+        }
+      }
+    },
+    "AOM/VPX publishing requires SDR. Disable HDR before publishing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AOM/VPX publishing requires SDR. Disable HDR before publishing."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AOM／VPXの配信にはSDRが必要です。配信前にHDRを無効にしてください。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

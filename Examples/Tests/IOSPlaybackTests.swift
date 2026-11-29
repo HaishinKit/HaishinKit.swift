@@ -1,6 +1,7 @@
 import AVKit
 import HaishinKit
 import Logboard
+import RTMPHaishinKit
 import Testing
 
 let logger = LBLogger.with("com.haishinkit.PlaybackTests")
@@ -143,6 +144,39 @@ struct IOSPlaybackTests {
             #expect(restored.audioCaptureMode == .audioSourceWithStereo)
             #expect(!restored.isDualCameraEnabled)
             #expect(restored.isHDREnabled)
+        }
+    }
+
+    @Test func softwarePublishingPreflightRejectsFallbackAndHDR() async throws {
+        let keys = ["pref_hdr_enabled", "pref_low_latency", "pref_bitrate_mode"]
+        let defaults = UserDefaults.standard
+        let original = keys.reduce(into: [String: Any]()) { $0[$1] = defaults.object(forKey: $1) }
+        defer {
+            for key in keys {
+                if let value = original[key] { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+        }
+        try await SampleCodecs.ready.value
+        let preferences = PreferenceViewModel()
+        for selection in [SampleSoftwareVideoCodec.av1, .vp8, .vp9] {
+            preferences.softwareVideoCodec = selection
+            let unsupported = PlaybackTestStream()
+            await #expect(throws: SampleCodecError.rtmpRequired) {
+                try await preferences.prepareSoftwareVideoForPublishing(unsupported, dynamicRange: .sdr)
+            }
+            #expect(await unsupported.videoSettings.codec == nil)
+            let rtmp = RTMPStream(connection: RTMPConnection())
+            await #expect(throws: SampleCodecError.sdrRequired) {
+                try await preferences.prepareSoftwareVideoForPublishing(rtmp, dynamicRange: .hdr)
+            }
+            #expect(await rtmp.videoSettings.codec == nil)
+            try await preferences.prepareSoftwareVideoForPublishing(rtmp, dynamicRange: .sdr)
+            #expect(await rtmp.videoSettings.codec == selection.codec)
+            #expect(await rtmp.videoSettings.isHardwareAcceleratedEnabled == false)
+            preferences.softwareVideoCodec = .system
+            try await preferences.prepareSoftwareVideoForPublishing(rtmp, dynamicRange: .sdr)
+            #expect(await rtmp.videoSettings.codec == nil)
         }
     }
 

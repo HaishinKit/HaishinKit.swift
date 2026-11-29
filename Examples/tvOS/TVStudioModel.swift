@@ -49,6 +49,7 @@ final class TVStudioModel: ObservableObject {
     @Published private(set) var muted = false
     let discovery = TVBonjourDiscovery()
     let mixer = MediaMixer()
+    var videoCodecLabel: String { softwareVideoCodec == .system ? "H.264" : softwareVideoCodec.label }
     var canConfigure: Bool { phase == .idle && !isPreparing }
     var canStart: Bool { canConfigure && (direction == .receive || source == .test || cameraName != nil) }
     var requiredRole: TVBonjourDiscovery.Role { direction == .send ? .receiver : .source }
@@ -450,7 +451,7 @@ final class TVStudioModel: ObservableObject {
                             let info = await rtmp.info
                             networkSummary = String(format: "RTMP RX %.2f Mbps", Double(info.currentBytesPerSecond) * 8 / 1_000_000)
                         } else {
-                            networkSummary = transport == .rtmp ? "RTMP connected · H.264 / AAC" : "WebRTC connected · H.264 / Opus"
+                            networkSummary = transport == .rtmp ? "RTMP connected · \(videoCodecLabel) / AAC" : "WebRTC connected · H.264 / Opus"
                         }
                         try? await Task.sleep(for: .seconds(1))
                     }

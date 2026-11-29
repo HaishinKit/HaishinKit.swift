@@ -57,6 +57,13 @@ final class UVCViewModel: ObservableObject {
                 return
             }
             do {
+                try await preference.prepareSoftwareVideoForPublishing(session.stream, dynamicRange: mixer.dynamicRangeMode)
+            } catch {
+                self.error = error
+                return
+            }
+
+            do {
                 try await session.connect {
                     Task { @MainActor in
                         self.isShowError = true

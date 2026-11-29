@@ -72,7 +72,7 @@ struct ContentView: View {
                                 }
                                 Text(
                                     studio.direction == .send
-                                        ? "H.264 · 1280 × 720 · 30 fps\n\(studio.transport == .webRTC ? "Opus" : "AAC") · 48 kHz · 128 kbps"
+                                        ? "\(studio.videoCodecLabel) · 1280 × 720 · 30 fps\n\(studio.transport == .webRTC ? "Opus" : "AAC") · 48 kHz · 128 kbps"
                                         : "Video and audio are decoded together. Use the signal panel to verify media delivery."
                                 )
                                 .font(.caption).foregroundStyle(.secondary)

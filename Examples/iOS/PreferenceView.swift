@@ -76,7 +76,9 @@ struct PreferenceView: View {
                 Text("AAC is widely supported. Opus offers better quality at low bitrates.")
             }
             Section {
+                #if !os(tvOS)
                 SampleSoftwareCodecPicker(selection: $model.softwareVideoCodec)
+                #endif
                 Toggle(isOn: $model.isHDREnabled) {
                     Text("HDR Video")
                 }.disabled(model.softwareVideoCodec != .system)
