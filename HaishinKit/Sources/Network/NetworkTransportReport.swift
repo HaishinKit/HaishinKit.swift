@@ -1,13 +1,14 @@
 import Foundation
 
-/// A structure that represents a network transport bitRate statics.
+/// Cumulative transport counters and their monotonic observation time.
 package struct NetworkTransportReport: Sendable {
-    /// The statistics of outgoing queue bytes per second.
+    /// The source monotonic observation time.
     package let timestampNanos: Int64
+    /// Bytes currently queued for transmission.
     package let queueBytesOut: Int
-    /// The statistics of incoming bytes per second.
+    /// Total received transport bytes.
     package let totalBytesIn: Int
-    /// The statistics of outgoing bytes per second.
+    /// Total sent transport bytes.
     package let totalBytesOut: Int
 
     /// Creates a new instance.

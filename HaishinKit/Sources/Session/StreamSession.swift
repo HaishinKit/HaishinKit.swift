@@ -59,7 +59,7 @@ extension StreamSessionStatisticsProvider {
 }
 
 extension StreamSession {
-    /// Takes a fresh snapshot without changing legacy automatic monitoring.
+    /// Takes a fresh snapshot without driving a legacy bitrate strategy.
     /// Unsupported custom sessions return nil without adding conformance requirements.
     public func getStatistics(resetInterval: Bool = true) async -> StreamSessionStatistics? {
         await (self as? any StreamSessionStatisticsProvider)?.sampleStatistics(resetInterval: resetInterval)
