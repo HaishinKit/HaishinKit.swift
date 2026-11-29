@@ -41,8 +41,13 @@ a bounded software-rendered buffer pool so rotation does not require background 
 work. Under load, queued video frames can be dropped. This example does not add
 camera overlays, local recording, automatic reconnection, or HDR capture.
 
+This example supports outbound SRT caller mode only; listener and rendezvous
+connections are rejected. A canceled handshake can finish later; its output is
+detached immediately and its own session is closed when it settles. Each new
+publishing attempt gets a fresh session, and each sharing run gets a fresh mixer.
+
 The existing camera and ReplayKit examples remain available on older supported OS
-versions. The new tab appears only on iOS/iPadOS 27 and later.
+versions and can still build with an older SDK. The new tab appears only on iOS/iPadOS 27 and later.
 
 See Apple's [Capturing screen content on iOS](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios)
 for the system picker and provisioning setup.

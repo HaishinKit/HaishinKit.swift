@@ -91,16 +91,6 @@
         }
       }
     },
-    "App audio is included when available. Choose microphone access in the system picker. Watch the stream on the receiving device.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取得可能なアプリ音声を含みます。マイクはシステムの選択画面で設定してください。配信映像は受信側で確認できます。"
-          }
-        }
-      }
-    },
     "Start publishing": {
       "localizations": {
         "ja": {
@@ -181,22 +171,52 @@
         }
       }
     },
-    "Screen capture requires a supported iOS 27 device.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "画面共有には対応するiOS 27の実機が必要です。"
-          }
-        }
-      }
-    },
     "Error": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "エラー"
+          }
+        }
+      }
+    },
+    "Screen capture requires Xcode 27 and a supported iOS 27 device.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面共有にはXcode 27と対応するiOS 27の実機が必要です。"
+          }
+        }
+      }
+    },
+    "The publishing connection closed. You can start publishing again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信接続が切断されました。もう一度配信を開始できます。"
+          }
+        }
+      }
+    },
+    "This screen-sharing example supports SRT caller mode only.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この画面共有サンプルで利用できるSRT接続はcallerモードのみです。"
+          }
+        }
+      }
+    },
+    "App audio is included when available. Choose microphone access in the system picker. Watch the stream on the receiving device. SRT uses caller mode in this example.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得可能なアプリ音声を含みます。マイクはシステムの選択画面で設定してください。配信映像は受信側で確認できます。 このサンプルのSRT接続はcallerモードです。"
           }
         }
       }

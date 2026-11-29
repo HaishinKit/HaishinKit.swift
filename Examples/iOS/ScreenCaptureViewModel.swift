@@ -1,4 +1,4 @@
-#if !targetEnvironment(simulator)
+#if canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
 import AVFoundation
 import HaishinKit
 import ImageIO
@@ -17,13 +17,11 @@ final class ScreenCaptureViewModel: NSObject, ObservableObject {
     @Published private(set) var errorMessage: String?
     var isAvailable: Bool { SCContentSharingPicker.shared.isAvailable }
 
-    private let mixer = MediaMixer(captureSessionMode: .manual, multiTrackAudioMixingEnabled: true)
+    private var mixer = MediaMixer(captureSessionMode: .manual, multiTrackAudioMixingEnabled: true)
     private var stream: SCStream?
     private var output: IOSScreenCaptureOutput?
     private var consumers: [Task<Void, Never>] = []
-    private var session: (any StreamSession)?
-    private var sessionObserver: Task<Void, Never>?
-    private var connection: Task<Void, Never>?
+    private var publishing: ScreenCapturePublishingAttempt?
     private var operation: Task<Void, Never>?
     private var generation = 0
     private var observing = false
@@ -33,7 +31,7 @@ final class ScreenCaptureViewModel: NSObject, ObservableObject {
         guard !isBusy, !isPicking, !isSharing else { return }
         errorMessage = nil
         guard isAvailable else {
-            errorMessage = String(localized: "Screen capture requires a supported iOS 27 device.", table: "ScreenCapture")
+            errorMessage = String(localized: "Screen capture requires Xcode 27 and a supported iOS 27 device.", table: "ScreenCapture")
             return
         }
         self.preference = preference
@@ -49,34 +47,75 @@ final class ScreenCaptureViewModel: NSObject, ObservableObject {
     }
 
     func startPublishing() {
-        guard isSharing, !isBusy, readyState == .closed, connection == nil, let session else { return }
-        let revision = generation
+        guard isSharing, !isBusy, publishing == nil, let preference else { return }
+        let attempt = ScreenCapturePublishingAttempt()
+        publishing = attempt
         readyState = .connecting
         errorMessage = nil
-        connection = Task { [weak self] in
-            defer { if self?.generation == revision { self?.connection = nil } }
-            do { try await session.connect { } }
-            catch {
-                guard let self, self.generation == revision, !Task.isCancelled else { return }
-                self.errorMessage = error.localizedDescription
-                self.readyState = .closed
-            }
+        let mixer = mixer
+        attempt.onDisconnect = { [weak self, weak attempt] in
+            guard let attempt else { return }
+            self?.publishingDidDisconnect(attempt)
         }
+        attempt.run({ [weak self] attempt in
+            guard let url = preference.makeURL() else { throw URLError(.badURL) }
+            try ScreenCaptureEndpoint.validate(url)
+            guard let session = try await StreamSessionBuilderFactory.shared.make(url).setMode(.publish).build() else {
+                throw URLError(.unsupportedURL)
+            }
+            attempt.setCleanup(detach: { await mixer.removeOutput(session.stream) }, close: {
+                do { try await session.close() }
+                catch { logger.warn(error) }
+            })
+            guard attempt.isActive else { return }
+            var video = preference.makeVideoCodecSettings(await session.stream.videoSettings)
+            video.videoSize = .init(width: 720, height: 1280)
+            video.scalingMode = .letterbox
+            try await session.stream.setVideoSettings(video)
+            try await session.stream.setAudioSettings(preference.makeAudioCodecSettings(await session.stream.audioSettings))
+            await session.stream.setVideoInputBufferCounts(3)
+            await mixer.addOutput(session.stream)
+            guard attempt.isActive else { return }
+            attempt.observer = Task { [weak self, weak attempt] in
+                for await state in await session.readyState {
+                    guard let self, let attempt, attempt.isActive, self.publishing === attempt else { break }
+                    // Each session initially emits .closed before connect has started.
+                    if state == .closed && self.readyState == .connecting { continue }
+                    if state == .closed {
+                        attempt.didDisconnect()
+                        break
+                    }
+                    self.readyState = state
+                }
+            }
+            try await session.connect { [weak attempt] in
+                Task { @MainActor in
+                    guard let attempt else { return }
+                    attempt.didDisconnect()
+                }
+            }
+        }, failed: { [weak self, weak attempt] error in
+            guard let self, let attempt, self.publishing === attempt else { return }
+            self.errorMessage = error.localizedDescription
+            self.stopPublishing()
+        })
     }
 
     func stopPublishing() {
-        guard !isBusy, let session else { return }
-        isBusy = true
-        let revision = generation
-        operation = Task { [weak self] in
-            self?.connection?.cancel()
-            do { try await session.close() }
-            catch { if self?.generation == revision { self?.errorMessage = error.localizedDescription } }
-            guard let self, self.generation == revision else { return }
-            await self.connection?.value
-            self.connection = nil
-            self.isBusy = false
-        }
+        _ = detachPublishing()
+    }
+
+    private func publishingDidDisconnect(_ attempt: ScreenCapturePublishingAttempt) {
+        guard attempt.isActive, publishing === attempt else { return }
+        errorMessage = String(localized: "The publishing connection closed. You can start publishing again.", table: "ScreenCapture")
+        stopPublishing()
+    }
+
+    private func detachPublishing() -> Task<Void, Never>? {
+        let previous = publishing
+        publishing = nil
+        readyState = .closed
+        return previous?.stop()
     }
 
     /// Also used when leaving the tab; invalidates pending picker/start callbacks immediately.
@@ -97,7 +136,7 @@ final class ScreenCaptureViewModel: NSObject, ObservableObject {
     }
 
     private func begin(_ filter: SCContentFilter) {
-        guard isPicking, !isBusy, let preference else { return }
+        guard isPicking, !isBusy, preference != nil else { return }
         isPicking = false
         isBusy = true
         let revision = generation
@@ -108,28 +147,12 @@ final class ScreenCaptureViewModel: NSObject, ObservableObject {
                 let audioSession = AVAudioSession.sharedInstance()
                 try audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetoothHFP])
                 try audioSession.setActive(true)
+                self.mixer = MediaMixer(captureSessionMode: .manual, multiTrackAudioMixingEnabled: true)
                 var videoMix = await self.mixer.videoMixerSettings
                 videoMix.mode = .passthrough
                 await self.mixer.setVideoMixerSettings(videoMix)
                 await self.mixer.setAudioMixerSettings(.init(sampleRate: 48_000, channels: 2, mainTrack: filter.isMicrophoneEnabled ? 1 : 0, tracks: [0: .default, 1: .default]))
                 await self.mixer.setMonitoringEnabled(false)
-                guard let session = try await StreamSessionBuilderFactory.shared.make(preference.makeURL()).setMode(.publish).build() else {
-                    throw URLError(.unsupportedURL)
-                }
-                self.session = session
-                var video = preference.makeVideoCodecSettings(await session.stream.videoSettings)
-                video.videoSize = .init(width: 720, height: 1280)
-                video.scalingMode = .letterbox
-                try await session.stream.setVideoSettings(video)
-                try await session.stream.setAudioSettings(preference.makeAudioCodecSettings(await session.stream.audioSettings))
-                await session.stream.setVideoInputBufferCounts(3)
-                await self.mixer.addOutput(session.stream)
-                self.sessionObserver = Task { [weak self] in
-                    for await state in await session.readyState {
-                        guard let self, self.generation == revision else { break }
-                        self.readyState = state
-                    }
-                }
                 guard self.generation == revision else { return }
                 let config = SCStreamConfiguration()
                 config.width = 720
@@ -205,15 +228,7 @@ final class ScreenCaptureViewModel: NSObject, ObservableObject {
         for task in consumers { await task.value }
         consumers.removeAll()
         output = nil
-        connection?.cancel()
-        do { try await session?.close() }
-        catch { if errorMessage == nil { errorMessage = error.localizedDescription } }
-        await connection?.value
-        connection = nil
-        sessionObserver?.cancel()
-        sessionObserver = nil
-        if let session { await mixer.removeOutput(session.stream) }
-        session = nil
+        await detachPublishing()?.value
         await mixer.stopRunning()
         isSharing = false
         microphoneEnabled = false

@@ -4,16 +4,16 @@ import SwiftUI
 @available(iOS 27.0, *)
 struct ScreenCaptureView: View {
     @EnvironmentObject private var preference: PreferenceViewModel
-    #if !targetEnvironment(simulator)
+    #if canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
     @StateObject private var model = ScreenCaptureViewModel()
 
     #endif
 
     var body: some View {
-        #if targetEnvironment(simulator)
+        #if !canImport(ScreenCaptureKit) || targetEnvironment(simulator)
         NavigationStack {
             Form {
-                Label(String(localized: "Screen capture requires a supported iOS 27 device.", table: "ScreenCapture"), systemImage: "info.circle")
+                Label(String(localized: "Screen capture requires Xcode 27 and a supported iOS 27 device.", table: "ScreenCapture"), systemImage: "info.circle")
             }
             .navigationTitle(String(localized: "Screen sharing", table: "ScreenCapture"))
         }
@@ -41,7 +41,7 @@ struct ScreenCaptureView: View {
                             ? String(localized: "On", table: "ScreenCapture") : String(localized: "Off", table: "ScreenCapture"))
                     }
                 } header: { Text(String(localized: "Capture", table: "ScreenCapture")) }
-                footer: { Text(String(localized: "App audio is included when available. Choose microphone access in the system picker. Watch the stream on the receiving device.", table: "ScreenCapture")) }
+                footer: { Text(String(localized: "App audio is included when available. Choose microphone access in the system picker. Watch the stream on the receiving device. SRT uses caller mode in this example.", table: "ScreenCapture")) }
                 .disabled(model.isBusy || model.isPicking || !model.isAvailable)
 
                 if model.isSharing {
@@ -74,7 +74,7 @@ struct ScreenCaptureView: View {
                 }
                 if !model.isAvailable {
                     Section {
-                        Label(String(localized: "Screen capture requires a supported iOS 27 device.", table: "ScreenCapture"), systemImage: "info.circle")
+                        Label(String(localized: "Screen capture requires Xcode 27 and a supported iOS 27 device.", table: "ScreenCapture"), systemImage: "info.circle")
                     }
                 }
                 if let error = model.errorMessage {
