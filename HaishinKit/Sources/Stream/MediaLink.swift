@@ -49,10 +49,31 @@ final actor MediaLink {
     }
 
     private func getCurrentTime(_ timestamp: TimeInterval) async -> TimeInterval {
+        // The video-only clock is relative to the first decoded frame. Startup
+        // time must not make later B frames overdue before their references arrive.
+        guard audioPlayer != nil || presentationTimeStampOrigin.isValid else { return 0 }
         defer {
             duration += timestamp
         }
         return await audioPlayer?.currentTime ?? duration
+    }
+
+    // One display tick, kept separate from the platform display-link driver.
+    func advanceFrame(_ elapsed: TimeInterval) async {
+        guard isRunning, let storage else { return }
+        let currentTime = await getCurrentTime(elapsed)
+        var frameCount = 0
+        while !storage.isEmpty {
+            guard let first = storage.head else { break }
+            if first.presentationTimeStamp.seconds - presentationTimeStampOrigin.seconds <= currentTime {
+                continutation?.yield(first)
+                frameCount += 1
+                _ = storage.dequeue()
+            } else {
+                if 2 < frameCount { logger.info("Multiple video frames delivered in one display tick: \(frameCount).") }
+                break
+            }
+        }
     }
 }
 
@@ -67,26 +88,7 @@ extension MediaLink: AsyncRunner {
         displayLink.startRunning()
         Task {
             for await currentTime in displayLink.updateFrames {
-                guard let storage else {
-                    continue
-                }
-                let currentTime = await getCurrentTime(currentTime.targetTimestamp - currentTime.timestamp)
-                var frameCount = 0
-                while !storage.isEmpty {
-                    guard let first = storage.head else {
-                        break
-                    }
-                    if first.presentationTimeStamp.seconds - presentationTimeStampOrigin.seconds <= currentTime {
-                        continutation?.yield(first)
-                        frameCount += 1
-                        _ = storage.dequeue()
-                    } else {
-                        if 2 < frameCount {
-                            logger.info("droppedFrame: \(frameCount)")
-                        }
-                        break
-                    }
-                }
+                await advanceFrame(currentTime.targetTimestamp - currentTime.timestamp)
             }
         }
     }
