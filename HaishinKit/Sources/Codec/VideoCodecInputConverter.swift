@@ -9,6 +9,12 @@ public final class VideoCodecInputConverter {
     private let pool: CVPixelBufferPool
     private let size: CGSize
 
+    /// Prepares an I420 pixel pool and a pixel-transfer implementation when the OS provides one.
+    /// - Parameters:
+    ///   - videoSize: Positive, even integer dimensions, at most 65,535 per axis and 16,777,216 pixels in total.
+    ///   - scalingMode: How conversion fits the input; defaults to trim.
+    /// - Throws: `VideoCodecError.invalidConfiguration` for invalid dimensions or failed native setup.
+    /// On iOS/tvOS 15, only matching caller-prepared I420 input can be returned; automatic conversion requires 16+.
     public init(videoSize: CGSize, scalingMode: VideoCodecSettings.ScalingMode = .trim) throws {
         guard videoSize.width.isFinite, videoSize.height.isFinite,
               videoSize.width >= 2, videoSize.height >= 2,
@@ -28,6 +34,11 @@ public final class VideoCodecInputConverter {
         pool = result
     }
 
+    /// Converts or scales an 8-bit SDR image into video-range I420 while retaining its timing.
+    /// - Parameter sample: I420, NV12 or BGRA input with a video format description. HDR is rejected.
+    /// - Returns: The original sample for matching I420, or a sample owning the converted pixel buffer.
+    /// - Throws: `VideoCodecError.invalidInput` for unsupported input, unavailable pixel transfer, or conversion failure.
+    /// Calls on this instance must be serialized. No HDR tone mapping or high-bit-depth conversion is performed.
     public func convert(_ sample: CMSampleBuffer) throws -> CMSampleBuffer {
         guard let source = sample.imageBuffer, let description = sample.formatDescription, !description.isHDR else { throw VideoCodecError.invalidInput }
         let format = CVPixelBufferGetPixelFormatType(source)

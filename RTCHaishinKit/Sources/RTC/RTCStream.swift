@@ -135,6 +135,10 @@ extension RTCStream: _Stream {
     ///
     /// - Parameter videoSettings: Settings that select H.264 encoding.
     /// - Throws: An error if the selected codec is not H.264.
+    /// Applies video settings after validating RTC's publishing formats and codec strategy setup.
+    /// - Parameter videoSettings: Replacement settings; current RTC publishing supports H.264.
+    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
+    /// Registering another codec does not extend RTC packet formats or negotiation.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
         if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264]).contains(codec) {
             throw Error.unsupportedCodec

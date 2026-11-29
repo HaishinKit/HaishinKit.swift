@@ -53,7 +53,7 @@ an additional filter. Existing H.264/HEVC behavior and standalone AOM/VPX use re
 
 ## The common interface
 
-`VideoCodec` is the processing strategy interface. The previous internal VideoToolbox implementation
+`VideoCodecConvertible` is the processing strategy interface. The internal `VideoCodec` selects and owns the strategy. The previous internal VideoToolbox implementation
 is named `VideoToolboxCodec`. `VideoToolboxCodecFactory`, `AOMVideoCodecFactory` and
 `VPXVideoCodecFactory` all create that same interface. A custom Sendable factory supplies a stable
 identifier and encoding/decoding capabilities, and creates a fresh non-Sendable native strategy.
@@ -104,3 +104,19 @@ other native settings require a new instance. Input timing and keyframe attachme
 Encoded color metadata is limited to the existing native codec implementation; no new HDR or
 end-to-end colorimetry guarantee is introduced. Size, bit depth and actual server compatibility
 still need validation for the intended application.
+
+## Common output measurements
+
+The internal `VideoCodec` controller owns `totalBytes` and `totalOutputBuffers`; concrete
+`VideoCodecConvertible` implementations only deliver samples to a thread-safe output receiver.
+The common controller counts nonempty compressed video buffers once, before muxing and network
+submission. Decoded image buffers and unsuccessful input submissions are not counted as encoder output.
+These are internal measurements for library statistics integration, not a new transport statistics API.
+
+An active output context exposes an atomic snapshot of both cumulative values. No measurement is
+reported before the first input, during decoding, or after stopping. Bitrate/frame-rate updates retain
+the context; strategy replacement or structural settings changes start a new context. Native session
+recreation inside the same strategy need not reset cumulative counters. An internal identity prevents
+subtracting snapshots across a reset. Callbacks capture their original counter storage, so late output
+from an invalidated context cannot increase current totals or enter the replacement output sequence.
+There is no measurement timer in this processing layer.

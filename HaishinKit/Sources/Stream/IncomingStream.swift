@@ -12,7 +12,7 @@ package final actor IncomingStream {
     }
     private lazy var mediaLink = MediaLink()
     private lazy var audioCodec = AudioCodec()
-    private lazy var videoCodec = VideoCodecProcessor()
+    private lazy var videoCodec = VideoCodec()
     private weak var stream: (any _Stream)?
     private var audioPlayerNode: AudioPlayerNode?
 

@@ -3,11 +3,15 @@ import Foundation
 /// Register once at application startup, before creating/configuring streams.
 /// Factories are Sendable; each lookup constructs a fresh, caller-confined strategy.
 public actor VideoCodecRegistry {
+    /// Application-wide registry used by the library's normal codec processing paths.
     public static let shared = VideoCodecRegistry()
     private nonisolated let storage = CodecFactoryStorage()
+    /// Creates an isolated registry for explicit low-level use; normal streams continue to use `shared`.
     public init() {}
 
+    /// Explicit factory registrations in priority order, excluding the implicit VideoToolbox fallback.
     public var factories: [VideoCodecFactoryInfo] { storage.snapshot.map(\.info) }
+    /// Union of registered and built-in formats; this does not advertise transport support or guarantee native setup.
     public var capabilities: VideoCodecCapabilities { availableCapabilities }
     package nonisolated var availableCapabilities: VideoCodecCapabilities {
         var encoding = VideoToolboxCodecFactory().capabilities.encoding
@@ -19,10 +23,22 @@ public actor VideoCodecRegistry {
         return .init(encoding: encoding, decoding: decoding)
     }
 
-    /// Duplicate identifiers throw. For overlapping codecs the first registration wins;
-    /// factoryIdentifier can explicitly select another implementation.
+    /// Registers a factory for subsequent instance creation without replacing already-created strategies.
+    /// For overlapping formats the first registration wins; an explicit factory identifier can override that choice.
+    /// - Parameter factory: A Sendable factory with a stable identifier and nonempty capabilities.
+    /// - Throws: `VideoCodecError.invalidFactory` for invalid metadata, or
+    ///   `VideoCodecError.duplicateFactory` when the identifier is already explicitly registered.
     public func register(_ factory: some VideoCodecFactory) throws { try storage.register(factory) }
 
+    /// Creates an independent actor-owned codec handle using the first matching factory or VideoToolbox fallback.
+    /// Native implementations may defer allocation until the first input sample.
+    /// - Parameters:
+    ///   - codec: The compressed bitstream format.
+    ///   - operation: Whether the instance encodes images or decodes packets.
+    ///   - configuration: Initial common encoder controls; ignored for decoding by built-in factories.
+    ///   - factoryIdentifier: An optional exact identifier; nil uses registration priority and then the fallback.
+    /// - Returns: A new codec handle with an independent strategy and output sequence.
+    /// - Throws: `VideoCodecError.notRegistered` if no factory matches, or a factory-specific setup/configuration error.
     public func make(_ codec: VideoCodecType, operation: VideoCodecOperation,
                      configuration: VideoCodecConfiguration = .init(), factoryIdentifier: String? = nil) async throws -> VideoCodecSession {
         let factory = try resolve(codec, operation: operation, identifier: factoryIdentifier)

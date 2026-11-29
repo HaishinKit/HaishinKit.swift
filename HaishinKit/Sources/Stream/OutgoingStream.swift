@@ -35,6 +35,10 @@ package final class OutgoingStream {
         }
     }
 
+    /// Atomic compressed-output counters for the active common video encoding context.
+    /// Nil indicates no active measurement; counters stop before muxing and transport submission.
+    package var videoEncodingStatistics: VideoCodecOutputStatistics? { videoCodec.encodingStatistics }
+
     package func setVideoSettings(_ settings: VideoCodecSettings) throws { try videoCodec.configure(settings) }
 
     /// Specifies the video buffering count.
@@ -57,7 +61,7 @@ package final class OutgoingStream {
     package private(set) var videoInputFormat: CMFormatDescription?
 
     private var audioCodec = AudioCodec()
-    private var videoCodec = VideoCodecProcessor()
+    private var videoCodec = VideoCodec()
     private var videoInputContinuation: AsyncStream<CMSampleBuffer>.Continuation? {
         didSet {
             oldValue?.finish()

@@ -32,3 +32,9 @@
 - Check existing README statements against the current implementation and build configuration. Update or remove obsolete version assumptions, unsupported claims, and stale instructions when editing the document.
 - Prefer representative screenshots of actual example applications, labeled accurately. Keep sample UI details out of the library feature list.
 - Apply this same policy across KaiwaKit and the HaishinKit Swift, Kotlin, and Dart repositories.
+
+# Public API documentation
+
+- Every public API must have DocC documentation, including types, initializers, properties, methods, enum cases, and public protocol requirements.
+- Document parameters, return values, errors, units, valid ranges, availability, ownership, concurrency, and lifecycle constraints where applicable. Keep codec-layer capabilities distinct from transport support and runtime guarantees.
+- When adding or changing public APIs, check documentation coverage and generate the affected DocC references. Update existing descriptions when the implementation or supported behavior changes.

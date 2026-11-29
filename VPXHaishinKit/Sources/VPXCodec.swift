@@ -1,7 +1,7 @@
 import CoreMedia
 import HaishinKit
 
-final class VPXCodec: VideoCodec {
+final class VPXCodec: VideoCodecConvertible {
     private let format: VPXVideoCodecSettings.Format
     private let converter: VideoCodecInputConverter?
     private let scalingMode: VideoCodecSettings.ScalingMode
@@ -14,18 +14,18 @@ final class VPXCodec: VideoCodec {
         encoder = operation == .encode ? try VPXVideoEncoder(settings: configuration.vpxSettings(format)) : nil
         decoder = operation == .decode ? try VPXVideoDecoder(format: format) : nil
     }
-    func convert(_ sampleBuffer: CMSampleBuffer, output: AsyncStream<CMSampleBuffer>.Continuation) throws {
+    func convert(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {
         let input = try converter?.convert(sampleBuffer) ?? sampleBuffer
         let samples = try encoder?.encode(input) ?? decoder?.decode(input) ?? []
-        for sample in samples { output.yield(sample) }
+        for sample in samples { output(sample) }
     }
     func update(_ configuration: VideoCodecConfiguration) throws {
         guard let encoder else { throw VideoCodecError.invalidState }
         guard configuration.scalingMode == scalingMode else { throw VideoCodecError.invalidConfiguration }
         try encoder.update(configuration.vpxSettings(format))
     }
-    func finish(output: AsyncStream<CMSampleBuffer>.Continuation) throws {
-        for sample in try encoder?.finish() ?? [] { output.yield(sample) }
+    func finish(output: VideoCodecOutputHandler) throws {
+        for sample in try encoder?.finish() ?? [] { output(sample) }
     }
     func invalidate() { encoder?.invalidate(); decoder?.invalidate() }
 }

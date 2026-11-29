@@ -175,9 +175,13 @@ import VPXHaishinKit
             let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
             outgoing.startRunning()
             for index in 0..<4 { outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true)) }
+            let statistics = try #require(outgoing.videoEncodingStatistics)
             outgoing.stopRunning()
             let packets = await read.value
             #expect(packets.count == 4)
+            #expect(statistics.totalBytes == packets.reduce(Int64(0)) { $0 + Int64($1.totalSampleSize) })
+            #expect(statistics.totalOutputBuffers == Int64(packets.count))
+            #expect(outgoing.videoEncodingStatistics == nil)
             #expect(packets.allSatisfy { $0.formatDescription.map { CMFormatDescriptionGetMediaSubType($0) == codec.rawValue } == true })
             let decoder = try await VideoCodecRegistry.shared.make(codec, operation: .decode)
             let decoded = await decoder.outputStream

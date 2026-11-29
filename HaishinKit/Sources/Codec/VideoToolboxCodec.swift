@@ -31,6 +31,7 @@ final class VideoToolboxCodec {
     }
     var frameInterval = VideoToolboxCodec.frameInterval
     private var startedAt: CMTime = .zero
+    private var externalOutput: VideoCodecOutputHandler?
     private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
     private var invalidateSession = true
     private var presentationTimeStamp: CMTime = .zero
@@ -52,7 +53,7 @@ final class VideoToolboxCodec {
     }
     private(set) var outputFormat: CMFormatDescription?
 
-    func setOutput(_ output: AsyncStream<CMSampleBuffer>.Continuation) { continuation = output }
+    func setOutput(_ output: @escaping VideoCodecOutputHandler) { externalOutput = output }
 
     func append(_ sampleBuffer: CMSampleBuffer) {
         guard isRunning else {
@@ -67,20 +68,26 @@ final class VideoToolboxCodec {
                     session = try VTSessionMode.compression.makeSession(self)
                 }
             }
-            guard let session, let continuation else {
+            guard let session, let output = currentOutput else {
                 return
             }
             if sampleBuffer.formatDescription?.isCompressed == true {
-                try session.convert(sampleBuffer, continuation: continuation)
+                try session.convert(sampleBuffer, output: output)
             } else {
                 if useFrame(sampleBuffer.presentationTimeStamp) {
-                    try session.convert(sampleBuffer, continuation: continuation)
+                    try session.convert(sampleBuffer, output: output)
                     presentationTimeStamp = sampleBuffer.presentationTimeStamp
                 }
             }
         } catch {
             logger.warn(error)
         }
+    }
+
+    private var currentOutput: VideoCodecOutputHandler? {
+        if let externalOutput { return externalOutput }
+        guard let continuation else { return nil }
+        return { continuation.yield($0) }
     }
 
     func makeImageBufferAttributes(_ mode: VTSessionMode) -> [NSString: AnyObject]? {
@@ -190,6 +197,7 @@ extension VideoToolboxCodec: Runner {
         inputFormat = nil
         outputFormat = nil
         presentationTimeStamp = .zero
+        externalOutput = nil
         continuation?.finish()
         startedAt = .zero
         #if os(iOS) || os(tvOS) || os(visionOS)
@@ -199,7 +207,7 @@ extension VideoToolboxCodec: Runner {
     }
 }
 
-extension VideoToolboxCodec: VideoCodec {
+extension VideoToolboxCodec: VideoCodecConvertible {
     convenience init(codec: VideoCodecType, operation: VideoCodecOperation, configuration: VideoCodecConfiguration) throws {
         self.init()
         registeredCodec = codec
@@ -235,7 +243,7 @@ extension VideoToolboxCodec: VideoCodec {
         settings = next
     }
 
-    func convert(_ sampleBuffer: CMSampleBuffer, output: AsyncStream<CMSampleBuffer>.Continuation) throws {
+    func convert(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {
         guard let registeredCodec, let registeredOperation, let format = sampleBuffer.formatDescription,
               format.mediaType == .video else { throw VideoCodecError.invalidInput }
         if registeredOperation == .decode {
@@ -247,10 +255,10 @@ extension VideoToolboxCodec: VideoCodec {
             session = try (registeredOperation == .encode ? VTSessionMode.compression : .decompression).makeSession(self)
         }
         guard let session else { throw VideoCodecError.invalidState }
-        try session.convert(sampleBuffer, continuation: output)
+        try session.convert(sampleBuffer, output: output)
     }
 
-    func finish(output: AsyncStream<CMSampleBuffer>.Continuation) throws {
+    func finish(output: VideoCodecOutputHandler) throws {
         let status = session?.completeFrames() ?? noErr
         if status != noErr { throw VTSessionError.failedToConvert(status: status) }
     }
