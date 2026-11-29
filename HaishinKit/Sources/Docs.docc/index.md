@@ -95,6 +95,10 @@ try session.connect {
 
 ## Topics
 
+### Compatibility reports
+
+- <doc:streaming-compatibility>
+
 ### Codec capabilities
 
 - <doc:av1-playback>
