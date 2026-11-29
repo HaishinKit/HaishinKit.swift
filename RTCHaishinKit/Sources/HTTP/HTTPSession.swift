@@ -117,7 +117,7 @@ actor HTTPSession: StreamSession {
         case .publish:
             let audioSettings = await _stream.audioSettings
             try peerConnection.addTrack(AudioStreamTrack(audioSettings), stream: _stream)
-            let videoSettings = await _stream.videoSettings
+            let videoSettings = await _stream.videoSettingsForNegotiation()
             try peerConnection.addTrack(VideoStreamTrack(videoSettings), stream: _stream)
         case .playback:
             await _stream.setDirection(.recvonly)

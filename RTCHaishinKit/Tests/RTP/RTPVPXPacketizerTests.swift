@@ -110,6 +110,81 @@ import VPXHaishinKit
         }
     }
 
+    @Test func vp8ReservedPartitionBitIsIgnored() {
+        let output = Output()
+        let receiver = RTPVPXPacketizer<Output>(codec: .vp8, ssrc: 9, payloadType: 96)
+        receiver.delegate = output
+        receiver.append(packet(Data([0x18]) + keyframe(.vp8), sequence: 0))
+        #expect(output.video.count == 1)
+    }
+
+    @Test(arguments: RTPVPXPacketizer<Output>.Codec.allCases)
+    func timestampsRemainContinuousAcrossRtpWrap(codec: RTPVPXPacketizer<Output>.Codec) {
+        let output = Output()
+        let receiver = RTPVPXPacketizer<Output>(codec: codec, ssrc: 9, payloadType: 96)
+        receiver.delegate = output
+        let header = Data([codec == .vp8 ? 0x10 : 0x0c])
+        receiver.append(packet(header + keyframe(codec), sequence: 0, timestamp: 0xfffff000))
+        receiver.append(packet(header + keyframe(codec), sequence: 1, timestamp: 0x1000))
+        #expect(output.video.count == 2)
+        if output.video.count == 2 {
+            #expect(output.video[1].presentationTimeStamp - output.video[0].presentationTimeStamp == CMTime(value: 8192, timescale: 90000))
+        }
+    }
+
+    @Test(arguments: RTPVPXPacketizer<Output>.Codec.allCases)
+    func oversizedKeyframesRearmTheKeyframeGate(codec: RTPVPXPacketizer<Output>.Codec) {
+        let output = Output()
+        let receiver = RTPVPXPacketizer<Output>(codec: codec, ssrc: 9, payloadType: 96)
+        receiver.delegate = output
+        let header = Data([codec == .vp8 ? 0x10 : 0x0c])
+        receiver.append(packet(header + keyframe(codec), sequence: 0))
+        let huge = codec == .vp8 ? Data([0x10, 0, 0, 0x9d, 1, 0x2a, 0xff, 0x3f, 0xff, 0x3f]) : vp9Keyframe(width: 65536, height: 65536)
+        receiver.append(packet(header + huge, sequence: 1))
+        receiver.append(packet(header + (codec == .vp8 ? Data([1, 0, 0]) : Data([0x86])), sequence: 2))
+        #expect(output.video.count == 1)
+        receiver.append(packet(header + keyframe(codec), sequence: 3))
+        #expect(output.video.count == 2)
+    }
+
+    @Test func incompatibleVp9ProfilesAndMalformedKeyframesAreRejectedInBothDirections() throws {
+        var profile2 = keyframe(.vp9)
+        profile2[0] = 0x92
+        let sender = RTPVPXPacketizer<Output>(codec: .vp9, ssrc: 9, payloadType: 96)
+        var sent: [RTPPacket] = []
+        sender.append(try sample(profile2, codec: .vp9, time: .zero)) { sent.append($0) }
+        sender.append(try sample(Data([0x96]), codec: .vp9, time: .zero, delta: true)) { sent.append($0) }
+        #expect(sent.isEmpty)
+        sender.append(try sample(Data([0x86]), codec: .vp9, time: .zero)) { sent.append($0) }
+        #expect(sent.first?.payload.first.map { $0 & 0x40 != 0 } == true)
+        let output = Output()
+        let receiver = RTPVPXPacketizer<Output>(codec: .vp9, ssrc: 9, payloadType: 96)
+        receiver.delegate = output
+        receiver.append(packet(Data([0x0c]) + keyframe(.vp9), sequence: 0))
+        receiver.append(packet(Data([0x0c]) + profile2, sequence: 1))
+        receiver.append(packet(Data([0x4c, 0x86]), sequence: 2))
+        #expect(output.video.count == 1)
+        receiver.append(packet(Data([0x0c]) + keyframe(.vp9), sequence: 3))
+        receiver.append(packet(Data([0x0c, 0x82]), sequence: 4))
+        receiver.append(packet(Data([0x4c, 0x86]), sequence: 5))
+        #expect(output.video.count == 2)
+    }
+
+    private func packet(_ payload: Data, sequence: UInt16, timestamp: UInt32 = 90000) -> RTPPacket {
+        .init(version: 2, padding: false, extension: false, cc: 0, marker: true, payloadType: 96,
+              sequenceNumber: sequence, timestamp: timestamp, ssrc: 9, payload: payload)
+    }
+
+    private func vp9Keyframe(width: Int, height: Int) -> Data {
+        var bits: [UInt8] = []
+        for (value, count) in [(0x82, 8), (0x498342, 24), (2, 4), (width - 1, 16), (height - 1, 16)] {
+            for shift in (0..<count).reversed() { bits.append(UInt8((value >> shift) & 1)) }
+        }
+        var bytes = Data(repeating: 0, count: (bits.count + 7) / 8)
+        for (index, bit) in bits.enumerated() { bytes[index / 8] |= bit << (7 - index % 8) }
+        return bytes
+    }
+
     private func keyframe(_ codec: RTPVPXPacketizer<Output>.Codec) -> Data {
         if codec == .vp8 { return Data([0x10, 0, 0, 0x9d, 1, 0x2a, 64, 0, 64, 0]) }
         // Profile 0 keyframe, 8-bit BT.601, 64x64.

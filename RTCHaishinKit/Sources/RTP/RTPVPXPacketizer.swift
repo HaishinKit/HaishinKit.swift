@@ -17,7 +17,8 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     var formatParameter = RTPFormatParameter()
     private var sequenceNumber: UInt16 = 0
     private var pictureID: UInt16 = 0
-    private var timestamp = RTPTimestamp(90000)
+    private var lastReceivedTimestamp: UInt32?
+    private var extendedTimestamp: Int64 = 0
     private var sendOrigin: CMTime?
     private var frame = Data()
     private var frameTimestamp: UInt32?
@@ -58,8 +59,14 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         let origin = sendOrigin ?? sample.presentationTimeStamp
         let elapsed = CMTimeConvertScale(CMTimeSubtract(sample.presentationTimeStamp, origin), timescale: 90000, method: .default)
         guard elapsed.isNumeric, elapsed.value >= 0 else { return }
+        let header = frameHeader(bytes)
+        if case .invalid = header { return }
         sendOrigin = origin
-        let time = UInt32(truncatingIfNeeded: elapsed.value)
+        send(bytes, keyframe: header.isKeyframe, time: UInt32(truncatingIfNeeded: elapsed.value), lambda: lambda)
+    }
+
+    private func send(_ bytes: Data, keyframe: Bool, time: UInt32, lambda: (RTPPacket) -> Void) {
+        let count = bytes.count
         let headerSize = codec == .vp8 ? 1 : 3
         var offset = 0
         while offset < count {
@@ -71,7 +78,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
             case .vp8:
                 payload = Data([first ? 0x10 : 0x00]) // S=1, partition 0 starts the frame.
             case .vp9:
-                let flags: UInt8 = 0x80 | (sample.isNotSync ? 0x40 : 0) | (first ? 0x08 : 0) | (last ? 0x04 : 0)
+                let flags: UInt8 = 0x80 | (keyframe ? 0 : 0x40) | (first ? 0x08 : 0) | (last ? 0x04 : 0)
                 payload = Data([flags, 0x80 | UInt8(pictureID >> 8), UInt8(pictureID & 0xff)])
             }
             payload.append(bytes[offset..<(offset + length)])
@@ -116,22 +123,31 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         frame.append(packet.payload.dropFirst(descriptor.offset))
         guard codec == .vp8 ? packet.marker : descriptor.end else { return }
         defer { resetFrame() }
-        let dimensions = keyframeDimensions(frame)
-        if let dimensions {
+        let header = frameHeader(frame)
+        switch header {
+        case .invalid:
+            needsKeyframe = true
+            return
+        case .keyframe(let width, let height):
             var description: CMFormatDescription?
             guard CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: codec.codecType,
-                width: dimensions.0, height: dimensions.1, extensions: nil, formatDescriptionOut: &description) == noErr else { return }
+                width: width, height: height, extensions: nil, formatDescriptionOut: &description) == noErr else {
+                needsKeyframe = true
+                return
+            }
             formatDescription = description
             needsKeyframe = false
+        case .delta:
+            break
         }
         guard !needsKeyframe, let formatDescription, let block = frame.makeBlockBuffer() else { return }
         var size = frame.count
-        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: timestamp.convert(packet.timestamp), decodeTimeStamp: .invalid)
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: presentationTime(packet.timestamp), decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: formatDescription,
             sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1,
             sampleSizeArray: &size, sampleBufferOut: &sample) == noErr, let sample else { return }
-        sample.isNotSync = dimensions == nil
+        sample.isNotSync = !header.isKeyframe
         delegate?.packetizer(self, didOutput: sample)
     }
 
@@ -157,7 +173,6 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         }
         switch codec {
         case .vp8:
-            guard header & 0x0f <= 8 else { return nil }
             if header & 0x80 != 0 {
                 guard let flags = read() else { return nil }
                 if flags & 0x80 != 0 {
@@ -168,7 +183,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
                 if flags & 0x30 != 0, read() == nil { return nil }
             }
             guard offset < data.count else { return nil }
-            return Descriptor(offset: offset, start: header & 0x10 != 0 && header & 0x0f == 0, end: false, spatialLayer: 0)
+            return Descriptor(offset: offset, start: header & 0x10 != 0 && header & 0x07 == 0, end: false, spatialLayer: 0)
         case .vp9:
             let flexible = header & 0x10 != 0
             guard !flexible || header & 0x80 != 0 else { return nil }
@@ -211,13 +226,37 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         }
     }
 
-    private func keyframeDimensions(_ bytes: Data) -> (Int32, Int32)? {
+    private enum FrameHeader {
+        case invalid
+        case delta
+        case keyframe(Int32, Int32)
+        var isKeyframe: Bool { if case .keyframe = self { return true }; return false }
+    }
+
+    private func presentationTime(_ value: UInt32) -> CMTime {
+        if let previous = lastReceivedTimestamp {
+            extendedTimestamp += Int64(Int32(bitPattern: value &- previous))
+        } else {
+            extendedTimestamp = Int64(value)
+        }
+        lastReceivedTimestamp = value
+        return CMTime(value: extendedTimestamp, timescale: 90000)
+    }
+
+    private func frameHeader(_ bytes: Data) -> FrameHeader {
+        func dimensions(_ width: Int32, _ height: Int32) -> FrameHeader {
+            // Match the software encoder's supported pixel budget. This bounds
+            // keyframe admission, not all possible VP9 inter-frame resizes.
+            guard width > 0, height > 0, Int64(width) * Int64(height) <= 16_777_216 else { return .invalid }
+            return .keyframe(width, height)
+        }
         switch codec {
         case .vp8:
-            guard bytes.count >= 10, bytes[0] & 1 == 0, bytes[3..<6] == Data([0x9d, 0x01, 0x2a]) else { return nil }
-            let width = Int32(bytes[6]) | Int32(bytes[7] & 0x3f) << 8
-            let height = Int32(bytes[8]) | Int32(bytes[9] & 0x3f) << 8
-            return width > 0 && height > 0 ? (width, height) : nil
+            guard bytes.count >= 3 else { return .invalid }
+            if bytes[0] & 1 != 0 { return .delta }
+            guard bytes.count >= 10, bytes[3..<6] == Data([0x9d, 0x01, 0x2a]) else { return .invalid }
+            return dimensions(Int32(bytes[6]) | Int32(bytes[7] & 0x3f) << 8,
+                              Int32(bytes[8]) | Int32(bytes[9] & 0x3f) << 8)
         case .vp9:
             var bit = 0
             func read(_ count: Int) -> Int? {
@@ -226,14 +265,16 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
                 for _ in 0..<count { value = (value << 1) | Int((bytes[bit / 8] >> (7 - bit % 8)) & 1); bit += 1 }
                 return value
             }
-            guard read(2) == 2, read(2) == 0, // frame marker and profile 0.
-                  read(1) == 0, read(1) == 0, // no show-existing-frame, keyframe.
-                  read(1) != nil, read(1) != nil, read(24) == 0x498342,
-                  let space = read(3), space != 7, read(1) != nil,
-                  let width = read(16), let height = read(16) else { return nil }
-            return (Int32(width + 1), Int32(height + 1))
+            guard read(2) == 2, read(2) == 0, let showExisting = read(1) else { return .invalid }
+            if showExisting == 1 { return read(3) == nil ? .invalid : .delta }
+            guard let frameType = read(1), read(1) != nil, read(1) != nil else { return .invalid }
+            if frameType == 1 { return .delta }
+            guard read(24) == 0x498342, let space = read(3), space != 7, read(1) != nil,
+                  let width = read(16), let height = read(16) else { return .invalid }
+            return dimensions(Int32(width + 1), Int32(height + 1))
         }
     }
+
 }
 
 extension RTPVPXPacketizer: RTPJitterBufferDelegate {

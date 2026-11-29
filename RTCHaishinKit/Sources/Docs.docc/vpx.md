@@ -28,6 +28,12 @@ if let session = await builder.build() {
 }
 ```
 
+Choose the codec before connecting, or before adding manual peer tracks. WHIP
+negotiation and sending lock that codec until `RTCStream.close()`; attempting to
+change it throws without replacing the current settings. Bitrate and other
+same-codec controls can still be updated. To change codec, close the session and
+create a new offer with matching tracks.
+
 For WHEP, register the factory and select `.playback`. The receive offer includes
 VP8/VP9 only when a decoder for that format is registered; the peer selects a
 compatible codec. Sending and receiving use the common codec pipeline. Software

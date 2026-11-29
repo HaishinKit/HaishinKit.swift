@@ -5,6 +5,32 @@ import VPXHaishinKit
 @testable import RTCHaishinKit
 
 @Suite struct RTCStreamTests {
+    @Test func negotiationAndSendingKeepTheCodecUntilClose() async throws {
+        let factory = RTCVPXTestFactory()
+        try await VideoCodecRegistry.shared.register(factory)
+        for negotiate in [true, false] {
+            let stream = RTCStream()
+            var settings = VideoCodecSettings(videoSize: CGSize(width: 64, height: 64), codec: .vp8, codecFactoryIdentifier: factory.identifier)
+            try await stream.setVideoSettings(settings)
+            if negotiate {
+                #expect(await stream.videoSettingsForNegotiation().codec == .vp8)
+            } else {
+                await stream.setDirection(.sendonly)
+            }
+            await #expect(throws: (any Error).self) {
+                try await stream.setVideoSettings(VideoCodecSettings(videoSize: CGSize(width: 64, height: 64), codec: .vp9, codecFactoryIdentifier: factory.identifier))
+            }
+            #expect(await stream.videoSettings.codec == .vp8)
+            settings.bitRate = 500_000
+            try await stream.setVideoSettings(settings)
+            #expect(await stream.videoSettings.bitRate == 500_000)
+            await stream.close()
+            settings.codec = .vp9
+            try await stream.setVideoSettings(settings)
+            #expect(await stream.videoSettings.codec == .vp9)
+            await stream.close()
+        }
+    }
     @Test func receivedRtpSelectsThePayloadInsteadOfTheFirstOfferedCodec() async throws {
         try await VideoCodecRegistry.shared.register(RTCVPXTestFactory())
         let peer = try RTCPeerConnection(RTCConfiguration(isAutoNegotionEnabled: false))

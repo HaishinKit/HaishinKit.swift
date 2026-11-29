@@ -31,6 +31,7 @@ public actor RTCStream {
     package var outputs: [any StreamOutput] = []
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private var direction: RTCDirection = .inactive
+    private var negotiatedVideoCodec: VideoCodecType?
     private var sendingTasks: [Task<Void, Never>] = []
 
     /// Creates a WebRTC media stream with default encoding settings.
@@ -43,6 +44,7 @@ public actor RTCStream {
         self.direction = direction
         switch direction {
         case .sendonly, .sendrecv:
+            negotiatedVideoCodec = negotiatedVideoCodec ?? effectiveVideoCodec(outgoing.videoSettings)
             startSending()
         default:
             stopSending()
@@ -62,6 +64,7 @@ public actor RTCStream {
         for track in tracks {
             await track.detach(from: self)
         }
+        negotiatedVideoCodec = nil
     }
 
     private func startSending() {
@@ -107,6 +110,17 @@ public actor RTCStream {
     func removeTrack(_ track: RTCMediaTrack) {
         tracks.removeAll { $0 === track }
     }
+
+    // Capture codec and settings in one actor turn, before WHIP creates its offer.
+    func videoSettingsForNegotiation() -> VideoCodecSettings {
+        let settings = outgoing.videoSettings
+        negotiatedVideoCodec = effectiveVideoCodec(settings)
+        return settings
+    }
+
+    private func effectiveVideoCodec(_ settings: VideoCodecSettings) -> VideoCodecType {
+        settings.codec ?? (settings.format == .hevc ? .hevc : .h264)
+    }
 }
 
 extension RTCStream: _Stream {
@@ -135,11 +149,17 @@ extension RTCStream: _Stream {
     /// - Parameter videoSettings: Replacement settings; select `.vp8` or `.vp9` with a registered codec factory, or H.264.
     /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
     /// Register VPXHaishinKit's factory before selecting VP8/VP9. VP9 uses 8-bit profile 0.
+    /// Select the codec before connecting or creating manual peer tracks. Once WHIP
+    /// negotiation or sending begins, changing codecs requires closing the stream
+    /// and creating matching tracks again. Same-codec controls remain configurable.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
         if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .vp8, .vp9]).contains(codec) {
             throw Error.unsupportedCodec
         }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
+            throw Error.unsupportedCodec
+        }
+        if let negotiatedVideoCodec, effectiveVideoCodec(videoSettings) != negotiatedVideoCodec {
             throw Error.unsupportedCodec
         }
         try outgoing.setVideoSettings(videoSettings)

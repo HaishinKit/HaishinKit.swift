@@ -46,12 +46,12 @@ settings.codec = .av1
 settings.codecFactoryIdentifier = "aom" // Optional when only one factory matches.
 ```
 
-**Transport integration is a separate step.** This change establishes registration, instance
-creation and internal processing; it does not add E-RTMP packet formats, connection advertisements,
-SRT elementary stream types or RTC negotiation. Current RTMP/SRT/RTC setters continue to reject
-publishing formats they cannot carry. Registering AV1 or VP8/VP9 therefore does not enable their
-publishing through those transports. Codec capability menus should apply transport support as
-an additional filter. Existing H.264/HEVC behavior and standalone AOM/VPX use remain available.
+**Transport support is separate from codec registration.** RTCHaishinKit supports VP8/VP9
+publishing and receiving after registration; VP9 uses 8-bit profile 0. See the RTC reference
+for WHIP/WHEP setup and limitations. RTMP and SRT continue to reject publishing formats they
+cannot carry; registration alone does not add their framing or negotiation.
+Codec capability menus should apply transport support as an additional filter. Existing
+H.264/HEVC behavior and standalone AOM/VPX use remain available.
 
 ## The common interface
 
