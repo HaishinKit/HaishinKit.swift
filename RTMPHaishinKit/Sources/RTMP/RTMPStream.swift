@@ -667,7 +667,7 @@ public actor RTMPStream {
 
     private func append(_ message: RTMPAudioMessage, type: RTMPChunkType) {
         audioTimestamp.update(message, chunkType: type)
-        guard message.codec.isSupported else {
+        guard message.codec.isSupported, message.payload.count >= message.codec.headerSize else {
             return
         }
         switch message.payload[1] {
@@ -677,9 +677,13 @@ public actor RTMPStream {
             if audioFormat == nil {
                 audioFormat = message.makeAudioFormat()
             }
-            if let audioBuffer {
-                message.copyMemory(audioBuffer)
-                Task { await incoming.append(audioBuffer, when: audioTimestamp.value) }
+            if let audioBuffer, message.payload.count > message.codec.headerSize {
+                // Keep bytes and time stable until the asynchronous decoder consumes them.
+                let packet = AVAudioCompressedBuffer(format: audioBuffer.format, packetCapacity: 1,
+                    maximumPacketSize: message.payload.count - message.codec.headerSize)
+                message.copyMemory(packet)
+                let timestamp = audioTimestamp.value
+                Task { await incoming.append(packet, when: timestamp) }
             }
         default:
             break
