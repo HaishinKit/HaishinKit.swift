@@ -2,7 +2,7 @@
 
 **検証日：2026年11月30日（日本時間）** · <doc:streaming-compatibility>
 
-**対象：2.3.3候補版（検証時点では未リリース）。** H.264の6経路とAV1／VP8／VP9の対応経路で映像・ステレオ音声の復号を確認しました。既存の音声・映像再生の不具合も見つかり、修正後に再試験しています。
+**対象：2.3.3候補版（検証時点では未リリース）。** Main＋Bフレームの出力順序は未解決です。 H.264の6経路とAV1／VP8／VP9の対応経路で映像・ステレオ音声の復号を確認しました。音声パケットの保持と再生開始時計を修正して再試験しました。Bフレームの完全な並べ替えは別の対応です。
 
 ## このレポートの必要性
 
@@ -28,9 +28,9 @@
 
 | 経路 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms |
 |---|---|---:|---:|---:|---:|
-| MediaMTX RTMP → RTMP | 復号を確認 | 544 | 110.2 | 114.1 | 116.8 |
-| MediaMTX SRT → SRT | 復号を確認 | 544 | 373.4 | 378.3 | 391.4 |
-| MediaMTX WHIP → WHEP | 復号を確認 | 565 | 105.4 | 108.9 | 166.2 |
+| MediaMTX RTMP → RTMP | 復号を確認 | 544 | 109.1 | 113.0 | 116.5 |
+| MediaMTX SRT → SRT | 復号を確認 | 544 | 386.5 | 391.2 | 395.3 |
+| MediaMTX WHIP → WHEP | 復号を確認 | 547 | 89.6 | 93.6 | 98.0 |
 
 ### Cloudflare Stream
 
@@ -38,7 +38,7 @@
 |---|---|---:|---:|---:|---:|
 | Cloudflare RTMPS → HLS | 復号を確認 | 270 | 25011.4 | 31574.0 | 32001.2 |
 | Cloudflare SRT → HLS | 復号を確認 | 329 | 9575.5 | 12913.2 | 13437.0 |
-| Cloudflare WHIP → WHEP | 復号を確認 | 544 | 113.0 | 117.3 | 122.7 |
+| Cloudflare WHIP → WHEP | 復号を確認 | 544 | 112.0 | 116.7 | 124.2 |
 
 ![H.264経路ごとの遅延中央値とp95。各パネルで軸と単位が異なります。](streaming-local-hosted-latency.png)
 
@@ -48,10 +48,10 @@
 
 | 経路 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms |
 |---|---|---:|---:|---:|---:|
-| MediaMTX AV1 / Enhanced RTMP | 復号を確認 | 546 | 40.0 | 43.7 | 45.2 |
-| MediaMTX VP9 / Enhanced RTMP | 復号を確認 | 547 | 18.3 | 21.7 | 23.7 |
-| MediaMTX VP8 / WHIP → WHEP | 復号を確認 | 574 | 19.6 | 22.9 | 168.0 |
-| MediaMTX VP9 / WHIP → WHEP | 復号を確認 | 572 | 15.9 | 19.4 | 135.4 |
+| MediaMTX AV1 / Enhanced RTMP | 復号を確認 | 544 | 37.4 | 41.7 | 42.7 |
+| MediaMTX VP9 / Enhanced RTMP | 復号を確認 | 550 | 19.1 | 22.3 | 65.0 |
+| MediaMTX VP8 / WHIP → WHEP | 復号を確認 | 574 | 13.7 | 16.3 | 18.1 |
+| MediaMTX VP9 / WHIP → WHEP | 復号を確認 | 550 | 16.8 | 20.8 | 42.2 |
 
 ![追加コーデックの確認済み経路における遅延。](streaming-codec-latency.png)
 
@@ -59,16 +59,16 @@ RTMPのVP8も試しましたが、MediaMTX 1.21.4がfourCC `vp08`を拒否しま
 
 ## Mainプロファイルと再生順序
 
-MediaMTXのRTMP読み出しを独立に観測し、実際のMain・Level 3.1・1280×720を確認しました。Bフレーム無効時はB=0、有効時は180フレーム中B=132。PTS/DTSとcomposition offsetも確認しています。
+MediaMTXのRTMP読み出しを独立に観測し、実際のMain・Level 3.1・1280×720を確認しました。Bフレーム無効時はB=0、有効時は180フレーム中B=132。PTS/DTSとcomposition offsetは`73a09ab4`で確認しています。後続の`36711adf`はSDK映像受信だけの変更で、配信側は同じです。
 
 ### MediaMTX
 
 | 経路 | 並べ替え許可 | 有効マーカー | 逆戻り | 測定ソース |
 |---|---|---:|---:|---|
-| MediaMTX RTMP → RTMP | false | 867 | 0 | `73a09ab4` |
-| MediaMTX RTMP → RTMP | true | 867 | 0 | `73a09ab4` |
+| MediaMTX RTMP → RTMP | false | 844 | 0 | `36711adf` |
+| MediaMTX RTMP → RTMP | true | 864 | 191 | `36711adf` |
 
-修正前は30秒の受信でソース番号が399回逆戻りしました。映像だけの再生では、最初のフレームまで再生時計を進めず、最後に渡した時刻より古いフレームを除外する修正後、867個の有効マーカーで番号・PTSの逆戻りは0回でした。これは遅延フレームの除外を含み、全フレームを無欠落で復号したという意味ではありません。
+時計修正前は30秒の受信でソース番号が399回逆戻りしました。時計だけを修正した今回の測定では、有効マーカー864個で番号・PTSの逆戻りが191回残りました。映像・音声の復号は確認できましたが、このMain＋Bフレームの経路は出力順序の判定に不合格です。過去のPTSを持つフレームの除外は行わず、シーク・時刻の一周を考慮した並べ替えの完全対応は別PRに分離します。旧案の逆戻り0回という結果は撤回した処理によるもので、現在の候補版の結果としては使用していません。
 
 ![H.264 MainのBフレームを含む映像について、修正前後の出力順序を比較。](streaming-main-frame-order.png)
 
@@ -89,7 +89,7 @@ Mainを要求したHLS受信は両設定とも2回目で成功しました。初
 |---|---:|---:|---|
 | Cloudflare RTMPS → HLS | 20.780 | 20.790 | PCM file write |
 | Cloudflare SRT → HLS | 5.145 | 5.154 | PCM file write |
-| Cloudflare WHIP → WHEP | 3.306 | 1.249 | Decoded callback |
+| Cloudflare WHIP → WHEP | 3.383 | 1.371 | Decoded callback |
 
 受信要求からの時間です。HLS音声は初回PCMファイル書き込み、WHEPは復号コールバックです。RTMPSのHLSは初回起動に失敗して再試行しました。表は成功した要求からの時間で、失敗を含む総時間ではありません。
 
@@ -103,7 +103,7 @@ HLSの追い付き復号は除外しました。軸の範囲は経路ごとに�
 
 - [#2031](https://github.com/HaishinKit/HaishinKit.swift/pull/2031)：2.3.2の`VideoCodecSettings.init`を関数参照で利用するコードのソース互換性を復元。
 - [#2032](https://github.com/HaishinKit/HaishinKit.swift/pull/2032)：RTMP受信のAACパケットと時刻を非同期処理前に保持。修正前にAV1／VP9経路で失敗した音声トーン判定は修正後に通過。
-- [#2033](https://github.com/HaishinKit/HaishinKit.swift/pull/2033)：上記の映像だけの再生時計と出力順序。AudioPlayerがある場合の時計は変更していません。
+- [#2033](https://github.com/HaishinKit/HaishinKit.swift/pull/2033)：映像だけの再生開始時計。フレーム除外は撤回し、AudioPlayerがある場合の時計と過去のPTSの受け入れを維持します。
 
 ## 計測の定義と限界
 
@@ -115,8 +115,8 @@ HLSの追い付き復号は除外しました。軸の範囲は経路ごとに�
 
 ## 再現と測定ソース
 
-- 成功したSDK受信経路：[`73a09ab4`](https://github.com/HaishinKit/HaishinKit.swift/commit/73a09ab412a9f58344ae9f99dcfafe75c0adde7c)（#2031〜#2033を含む）。Cloudflare RTMPS/SRTのHLS結果は[`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86)。Cloudflare MainのHLS試験は`c1fb6dc0`。後続の変更はSDK映像受信に限定され、このHLS受信と配信には影響しません。
-- VP8/RTMPの拒否を確認した試行は`c1fb6dc0`です。`73a09ab4`では再試験しておらず、成功した受信経路には含めません。
+- 再測定したSDK受信経路：[`36711adf`](https://github.com/HaishinKit/HaishinKit.swift/commit/36711adf8b03b2f2df14fb964cdb4b3edcd94dae)（#2031〜#2033を含む）。Cloudflare RTMPS/SRTのHLS結果は[`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86)。Cloudflare MainのHLS試験は`c1fb6dc0`。後続の変更はSDK映像受信に限定され、このHLS受信と配信には影響しません。
+- VP8/RTMPの拒否を確認した試行は`c1fb6dc0`です。`36711adf`では再試験しておらず、成功した受信経路には含めません。
 - 素材の生成元：`578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c`。SHA-256：`9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`。今回も同じ確認済み素材を再利用しました。
 - [機密情報を除いた測定値](https://github.com/HaishinKit/HaishinKit.swift/blob/39c6bf4f/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json)。
 - ソース固定、素材ハッシュ確認、逐次送受信、PTS/マーカー順序・PCM判定・再試行の記録を行います。機密情報を除いた数値をグラフ化しています。URL・認証情報・録画は掲載しません。
