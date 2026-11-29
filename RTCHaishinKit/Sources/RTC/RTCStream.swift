@@ -9,6 +9,7 @@ import libdatachannel
 public actor RTCStream {
     enum Error: Swift.Error {
         case unsupportedCodec
+        case remoteVideoLimitExceeded(String)
     }
 
     static let supportedAudioCodecs: [AudioCodecSettings.Format] = [.opus]
@@ -31,6 +32,7 @@ public actor RTCStream {
     package var outputs: [any StreamOutput] = []
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private var direction: RTCDirection = .inactive
+    nonisolated let videoSendState = RTCVideoSendState()
     private var negotiatedVideoCodec: VideoCodecType?
     private var sendingTasks: [Task<Void, Never>] = []
 
@@ -149,6 +151,9 @@ extension RTCStream: _Stream {
     /// - Parameter videoSettings: Replacement settings; select `.vp8` or `.vp9` with a registered codec factory, or H.264.
     /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection or
     ///   changing a negotiated codec, or a registered factory's setup/update error.
+    /// VP8/VP9 settings exceeding an applied peer's `max-fs` or `max-fr` throw
+    /// without replacing the current settings. `expectedFrameRate` defaults to 30;
+    /// it is a caller-supplied encoding hint, not input-rate measurement.
     /// Register VPXHaishinKit's factory before selecting VP8/VP9. VP9 uses 8-bit profile 0.
     /// Select the codec before connecting or creating manual peer tracks. Once WHIP
     /// negotiation or sending begins, changing codecs requires closing the stream
@@ -163,14 +168,19 @@ extension RTCStream: _Stream {
         if let negotiatedVideoCodec, effectiveVideoCodec(videoSettings) != negotiatedVideoCodec {
             throw Error.unsupportedCodec
         }
-        try outgoing.setVideoSettings(videoSettings)
+        try videoSendState.apply(videoSettings) {
+            try outgoing.setVideoSettings(videoSettings)
+        }
     }
 
     /// Processes an audio or video sample buffer.
     ///
     /// Uncompressed buffers are queued for encoding. Compressed video is sent to
     /// associated tracks, while compressed audio is passed to incoming media processing.
-    /// Uncompressed video is also delivered to stream outputs.
+    /// Uncompressed video is also delivered to stream outputs. VP9 compressed input
+    /// must contain one raw frame per sample; multi-frame superframes are discarded.
+    /// For VP8/VP9 publishing, supply input at the configured `expectedFrameRate`
+    /// (30 fps when nil); remote frame-rate limits validate this hint, not sample cadence.
     ///
     /// - Parameter sampleBuffer: The sample buffer to process.
     public func append(_ sampleBuffer: CMSampleBuffer) {

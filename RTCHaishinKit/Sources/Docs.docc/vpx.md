@@ -34,6 +34,16 @@ change it throws without replacing the current settings. Bitrate and other
 same-codec controls can still be updated. To change codec, close the session and
 create a new offer with matching tracks.
 
+When applying a VP8/VP9 answer, the peer validates the current stream settings
+against the remote `max-fs` (16×16 macroblocks, including per-dimension bounds)
+and `max-fr` (frames per second). An excessive setting throws before applying
+the answer. Later settings updates use the same limits and leave the previous
+settings intact on rejection. This applies to WHIP and manually added outgoing
+video tracks. Closing the peer removes its limits. No automatic resizing or
+frame-rate adjustment takes place. Set `expectedFrameRate` to the actual input
+cadence; nil is checked as 30 fps. This is configuration validation, not a
+measurement or throttle of externally supplied compressed samples.
+
 For WHEP, register the factory and select `.playback`. The receive offer includes
 VP8/VP9 only when a decoder for that format is registered; the peer selects a
 compatible codec. Sending and receiving use the common codec pipeline. Software
