@@ -52,13 +52,12 @@ private struct PreferenceGuideList: View {
             }
             Section("Video Settings") {
                 GuideRow(title: "HDR Video", description: "Captures wider color/brightness range. Requires HDR-capable camera.")
-                GuideRow(title: "Low Latency", description: "Reduces stream delay to ~2-3 seconds. May slightly reduce quality.")
+                GuideRow(title: "Low Latency", description: "Requests lower encoding latency on supported encoders. Image quality may change.")
                 GuideRow(title: "BitRate Mode", description: "Average: Consistent file size\nConstant: Stable quality\nVariable: Best quality")
             }
             Section("Capture Settings") {
-                GuideRow(title: "Preview Type", description: "Metal: Fast GPU-based preview.\nSystem PiP: Enables background streaming. When you switch apps, receive a phone call, or go to home screen, your stream continues in a floating window instead of dying.")
+                GuideRow(title: "Preview Type", description: "Metal: Fast GPU-based preview.\nSystem PiP: Picture-in-picture preview on supported devices.")
                 GuideRow(title: "Audio Capture", description: "AudioEngine: Most stable\nAudioSource: Direct capture\nStereo: For external mics")
-                GuideRow(title: "GPU Rendering", description: "Uses GPU for video effects. Disable if experiencing issues.")
             }
             Section("Debug") {
                 GuideRow(title: "Memory Release Test", description: "Opens PublishView in a sheet to verify memory is properly released when dismissed to help detect memory leaks.")

@@ -469,17 +469,6 @@
         }
       }
     },
-    "GPU Rendering": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GPU描画"
-          }
-        }
-      }
-    },
     "Go Live with Recording": {
       "extractionState": "manual",
       "localizations": {
@@ -683,13 +672,13 @@
         }
       }
     },
-    "Metal: Fast GPU-based preview.\nSystem PiP: Enables background streaming. When you switch apps, receive a phone call, or go to home screen, your stream continues in a floating window instead of dying.": {
+    "Metal: Fast GPU-based preview.\nSystem PiP: Picture-in-picture preview on supported devices.": {
       "extractionState": "manual",
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Metal：GPUによる高速なプレビュー。\nシステムPiP：バックグラウンド配信に対応。アプリの切り替え、着信、ホーム画面への移動時も、小さなウインドウで配信を継続します。"
+            "value": "Metal：GPUによる高速なプレビュー。\nシステムPiP：対応端末でピクチャ・イン・ピクチャのプレビューを表示します。"
           }
         }
       }
@@ -881,13 +870,13 @@
         }
       }
     },
-    "Reduces stream delay to ~2-3 seconds. May slightly reduce quality.": {
+    "Requests lower encoding latency on supported encoders. Image quality may change.": {
       "extractionState": "manual",
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "配信の遅延を約2〜3秒に抑えます。画質がやや低下する場合があります。"
+            "value": "対応するエンコーダーに低遅延化を要求します。画質が変わる場合があります。"
           }
         }
       }
@@ -1207,17 +1196,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "送信速度"
-          }
-        }
-      }
-    },
-    "Uses GPU for video effects. Disable if experiencing issues.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "映像エフェクトにGPUを使用します。問題がある場合は無効にしてください。"
           }
         }
       }
