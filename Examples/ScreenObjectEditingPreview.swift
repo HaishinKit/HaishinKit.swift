@@ -279,6 +279,13 @@ private final class PreviewSceneEditor {
         let screen = await mixer.screen
         guard let object = screen.findById(id) else { return }
         (object as? AssetScreenObject)?.cancelReading()
+        #if canImport(WebKit) && !os(tvOS)
+        func stopWebPages(_ node: ScreenObjectSnapshot) {
+            (object.findById(node.id) as? WebViewScreenObject)?.stop()
+            for child in node.children { stopWebPages(child) }
+        }
+        stopWebPages(ScreenObjectSnapshotFactory().make(object))
+        #endif
         screen.removeChild(object)
     }
 
