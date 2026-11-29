@@ -52,26 +52,39 @@ boundary after the active source has sent no media for at least one second. The
 receiver clears the old reassembly state, waits for a valid keyframe, and maps the
 new timestamp origin onto its existing timeline using the elapsed inactivity.
 This does not combine concurrently active sources or enable simulcast.
+VP9 frame headers must indicate profile 0. Keyframe admission is limited to
+16,777,216 pixels; this check applies to keyframes, not every possible decoder resize.
 
 ## Development verification
 
-This is a development check, not release verification. Tested on 2026-11-29 with
-code revision `0fe28fb811345084504ba2b9616a3e7c5d4746ee`, macOS 27.2.1 (26B131),
+This is a development check, not release verification. Tested on 2026-11-30 with
+code revision `756a8e6929dbc88d47d659f3fa2c7a3a7b28b196`, macOS 27.2.1 (26B131),
 arm64, Xcode 27.2, and localhost MediaMTX 1.21.4. A live Swift test signal used
 1280×720, 30 fps, a 3 Mbps target, two-second keyframes, and stereo Opus at 48 kHz.
 
-Swift WHIP publishing and Swift WHEP receiving were tested together. Each codec
-was stopped and republished; the table records the final 20-second receive window.
+Swift WHIP publishing and Swift WHEP receiving were tested together, using optimized
+Release SDK and probe builds. Both codecs were republished after earlier Debug trials.
+The table records a nominal 20-second receive window, including queued output
+delivered while closing the session. Changing codec after connection was rejected
+without interrupting publishing.
 
 | Codec | Decoded video | Decoded audio frames per channel | First decoded video | Callback latency p50 / p95 |
 | --- | --- | --- | --- | --- |
-| VP8 | 604 frames, 1280×720 | 1,041,408 | 257 ms | 42 / 450 ms |
-| VP9 profile 0 | 544 frames, 1280×720 | 1,031,168 | 2,115 ms | 41 / 68 ms |
+| VP8 | 603 frames, 1280×720 | 1,053,696 | 575 ms | 10 / 27 ms |
+| VP9 profile 0 | 598 frames, 1280×720 | 1,078,272 | 1,206 ms | 8 / 13 ms |
 
 Both audio captures passed the left 440 Hz / right 880 Hz tone check on a central
 one-second window, with channel RMS near 0.056. No decoded-frame callback gap
 exceeded 500 ms in either final window. These are short-run observations, not
 long-term throughput or display-freeze guarantees.
+
+Debug trials showed long callback gaps and filled the existing playback queue.
+A simultaneous same-source comparison reproduced this in both the original and
+reviewed implementations. Sampling identified substantial time in the existing
+unoptimized pixel-conversion loop. These Debug results are a performance limitation,
+not successful real-time measurements; the table above reports Release results.
+The probe reads marker cells directly from decoded luminance, avoiding synchronous
+GPU rendering in the stream callback.
 
 Latency measures the publisher's runtime timestamp overlay to the decoded-frame
 callback, on the same Mac wall clock. The overlay has 1 ms resolution; wall-clock

@@ -147,7 +147,8 @@ extension RTCStream: _Stream {
 
     /// Applies video settings after validating RTC's publishing formats and codec strategy setup.
     /// - Parameter videoSettings: Replacement settings; select `.vp8` or `.vp9` with a registered codec factory, or H.264.
-    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
+    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection or
+    ///   changing a negotiated codec, or a registered factory's setup/update error.
     /// Register VPXHaishinKit's factory before selecting VP8/VP9. VP9 uses 8-bit profile 0.
     /// Select the codec before connecting or creating manual peer tracks. Once WHIP
     /// negotiation or sending begins, changing codecs requires closing the stream
