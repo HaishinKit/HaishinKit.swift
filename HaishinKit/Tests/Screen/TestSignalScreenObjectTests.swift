@@ -62,6 +62,15 @@ import Testing
         #expect(restored.elements == ["frameRate": "60"])
     }
 
+    @Test func sharedBinarySceneFixture() throws {
+        let url = try #require(Bundle.module.url(forResource: "test_signal", withExtension: "scene"))
+        let file = try SceneFile(data: Data(contentsOf: url))
+        let signal = try #require(ScreenObjectFactory().make(file.snapshot)?.findById("signal") as? TestSignalScreenObject)
+        #expect(signal.frameRate == 60)
+        #expect(signal.size == CGSize(width: 640, height: 360))
+        #expect(file.resources.isEmpty)
+    }
+
     @Test func sharedSceneFixture() throws {
         let url = try #require(Bundle.module.url(forResource: "test_signal_scene", withExtension: "json"))
         let file = try SceneFile(data: Data(contentsOf: url))
