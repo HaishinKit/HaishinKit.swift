@@ -32,7 +32,9 @@ preview. Audio availability depends on the selected app and protected content.
 app-audio, and optional microphone buffers to separate bounded queues. A manual
 `MediaMixer` receives video on track 0, app audio on audio track 0, and microphone
 audio on track 1. When enabled, the microphone drives audio mixing; otherwise app
-audio does. Monitoring is disabled to avoid local audio feedback.
+audio does. The audio session mixes with other apps and uses a recording category
+only when the microphone is enabled. Monitoring is disabled to avoid local audio
+feedback.
 
 The mixer uses passthrough video, so it does not depend on the foreground preview
 render loop. The sample requests 720 × 1280 capture and encodes a fixed portrait

@@ -145,7 +145,12 @@ final class ScreenCaptureViewModel: NSObject, ObservableObject {
             defer { if self.generation == revision { self.isBusy = false } }
             do {
                 let audioSession = AVAudioSession.sharedInstance()
-                try audioSession.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetoothHFP])
+                if filter.isMicrophoneEnabled {
+                    try audioSession.setCategory(.playAndRecord, mode: .videoRecording,
+                                                 options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothHFP])
+                } else {
+                    try audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                }
                 try audioSession.setActive(true)
                 self.mixer = MediaMixer(captureSessionMode: .manual, multiTrackAudioMixingEnabled: true)
                 var videoMix = await self.mixer.videoMixerSettings
@@ -262,7 +267,12 @@ extension ScreenCaptureViewModel: SCContentSharingPickerObserver, SCStreamDelega
         let identifier = ObjectIdentifier(stream)
         Task { @MainActor [weak self] in
             guard let self, let current = self.stream, ObjectIdentifier(current) == identifier else { return }
-            self.errorMessage = error.localizedDescription
+            // The delegate confirms this stream has already stopped. Do not stop it again.
+            self.stream = nil
+            let reason = error as NSError
+            if reason.domain != SCStreamErrorDomain || reason.code != SCStreamError.Code.userStopped.rawValue {
+                self.errorMessage = error.localizedDescription
+            }
             self.stopSharing()
         }
     }

@@ -91,10 +91,10 @@ struct ScreenCapturePublishingTests {
     }
 
     private static func validateSRTModes() {
-        for text in ["srt://example.com:8890", "srt://example.com?mode=caller", "srt://example.com?mode=client&adapter=0.0.0.0", "https://example.com/whip"] {
+        for text in ["srt://example.com:8890", "srt://example.com?mode=caller", "srt://example.com?mode=client&adapter=0.0.0.0", "https://example.com/whip", "srt://example.com?streamid=#!::u=sample&mode=caller"] {
             precondition((try? ScreenCaptureEndpoint.validate(URL(string: text)!)) != nil)
         }
-        for text in ["srt://:8890", "srt://example.com?mode=listener", "srt://example.com?mode=server", "srt://example.com?mode=rendezvous", "srt://example.com?adapter=0.0.0.0"] {
+        for text in ["srt://:8890", "srt://example.com?mode=listener", "srt://example.com?mode=server", "srt://example.com?mode=rendezvous", "srt://example.com?adapter=0.0.0.0", "srt://example.com?mode=listener&mode", "srt://example.com?mode=listener&mode=", "srt://example.com?streamid=#!::u=sample&mode=listener", "srt://example.com?mode=%63aller&adapter=0.0.0.0", "srt://example.com?"] {
             do { try ScreenCaptureEndpoint.validate(URL(string: text)!); preconditionFailure("Must reject non-caller SRT") }
             catch { }
         }
