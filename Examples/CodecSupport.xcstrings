@@ -720,6 +720,38 @@
           }
         }
       }
+    },
+    "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソフトウェア配信には固定ビットレートを使用します。VideoToolboxの低遅延レート制御は無効です。"
+          }
+        }
+      }
+    },
+    "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソフトウェア配信には平均ビットレートを使用します（VariableもAverageとして扱います）。VideoToolboxの低遅延レート制御は無効です。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

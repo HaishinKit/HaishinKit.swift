@@ -103,6 +103,10 @@ struct PublishView: View {
                             }
                             if model.outputCodec.softwareCodec != .system {
                                 Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
+                                Text(preference.bitRateMode == .constant
+                                    ? String(localized: "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.", table: "CodecSupport")
+                                    : String(localized: "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off.", table: "CodecSupport"))
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                             if model.outputCodec == .hevcMain10 {
                                 Text(String(localized: "10-bit HLG over Enhanced RTMP requires a compatible server and player."))
