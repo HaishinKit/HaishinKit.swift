@@ -56,6 +56,11 @@ extension VTDecompressionSession: VTSessionConvertible {
         }
     }
 
+    func completeFrames() -> OSStatus {
+        let status = VTDecompressionSessionFinishDelayedFrames(self)
+        return status == noErr ? VTDecompressionSessionWaitForAsynchronousFrames(self) : status
+    }
+
     func invalidate() {
         VTDecompressionSessionInvalidate(self)
     }

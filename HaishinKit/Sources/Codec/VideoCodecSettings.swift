@@ -60,7 +60,7 @@ public struct VideoCodecSettings: Codable, Sendable {
         case trim = "Trim"
     }
 
-    /// The type of the VideoCodec supports format.
+    /// The type of the VideoToolboxCodec supports format.
     package enum Format: Codable, Sendable, CaseIterable {
         case h264
         case hevc
@@ -89,6 +89,11 @@ public struct VideoCodecSettings: Codable, Sendable {
             }
         }
     }
+
+    /// Explicit bitstream selection. Nil preserves profileLevel-based VideoToolbox behavior.
+    public var codec: VideoCodecType?
+    /// Optional strategy identifier when multiple factories support the same codec.
+    public var codecFactoryIdentifier: String?
 
     /// Specifies the video size of encoding video.
     public var videoSize: CGSize
@@ -146,8 +151,12 @@ public struct VideoCodecSettings: Codable, Sendable {
         dataRateLimits: [Double]? = [0.0, 0.0],
         isLowLatencyRateControlEnabled: Bool = false,
         isHardwareAcceleratedEnabled: Bool = true,
-        expectedFrameRate: Double? = nil
+        expectedFrameRate: Double? = nil,
+        codec: VideoCodecType? = nil,
+        codecFactoryIdentifier: String? = nil
     ) {
+        self.codec = codec
+        self.codecFactoryIdentifier = codecFactoryIdentifier
         self.videoSize = videoSize
         self.bitRate = bitRate
         self.profileLevel = profileLevel
@@ -177,7 +186,7 @@ public struct VideoCodecSettings: Codable, Sendable {
         )
     }
 
-    func apply(_ codec: VideoCodec, rhs: VideoCodecSettings) {
+    func apply(_ codec: VideoToolboxCodec, rhs: VideoCodecSettings) {
         if bitRate != rhs.bitRate {
             logger.info("bitRate change from ", rhs.bitRate, " to ", bitRate)
             let option = VTSessionOption(key: bitRateMode.key, value: NSNumber(value: bitRate))

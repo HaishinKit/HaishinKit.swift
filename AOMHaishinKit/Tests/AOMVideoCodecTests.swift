@@ -2,6 +2,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import Testing
+import HaishinKit
 import AOMHaishinKit
 
 @Suite struct AOMVideoCodecTests {
@@ -125,6 +126,42 @@ import AOMHaishinKit
         let status = data.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
         #expect(status == noErr)
         return data
+    }
+
+    @Test
+    func registeredStrategiesRoundTripThroughTheCommonInterface() async throws {
+        let registry = VideoCodecRegistry()
+        try await registry.register(AOMVideoCodecFactory())
+        for type: VideoCodecType in [.av1] {
+            var configuration = VideoCodecConfiguration(videoSize: .init(width: 64, height: 48), bitRate: 300_000)
+            let encoder = try await registry.make(type, operation: .encode, configuration: configuration)
+            let output = await encoder.outputStream
+            let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
+            for index in 0..<4 {
+                if index == 2 { configuration.bitRate = 500_000; try await encoder.update(configuration) }
+                try await encoder.append(frame(index: index))
+            }
+            try await encoder.finish()
+            let packets = await read.value
+            #expect(packets.count == 4)
+            #expect(packets.allSatisfy { $0.formatDescription.map { CMFormatDescriptionGetMediaSubType($0) == type.rawValue } == true })
+            let decoder = try await registry.make(type, operation: .decode)
+            let decoded = await decoder.outputStream
+            let decodedRead = Task { var frames: [CMSampleBuffer] = []; for await sample in decoded { frames.append(sample) }; return frames }
+            for packet in packets { try await decoder.append(packet) }
+            try await decoder.finish()
+            let frames = await decodedRead.value
+            #expect(frames.count == 4)
+            for (index, sample) in frames.enumerated() {
+                #expect(sample.presentationTimeStamp == packets[index].presentationTimeStamp)
+                let image = try #require(sample.imageBuffer)
+                #expect(CVPixelBufferGetWidth(image) == 64)
+                #expect(CVPixelBufferGetHeight(image) == 48)
+            }
+            let separate = try await registry.make(type, operation: .encode, configuration: configuration)
+            try await separate.append(frame(index: 0))
+            await separate.invalidate()
+        }
     }
 
     private func frame(index: Int, width: Int = 64, height: Int = 48, bgra: Bool = false, pixelFormat: OSType = kCVPixelFormatType_420YpCbCr8Planar) throws -> CMSampleBuffer {

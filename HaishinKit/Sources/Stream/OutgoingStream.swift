@@ -34,9 +34,11 @@ package final class OutgoingStream {
             videoCodec.settings
         }
         set {
-            videoCodec.settings = newValue
+            try? videoCodec.configure(newValue)
         }
     }
+
+    package func setVideoSettings(_ settings: VideoCodecSettings) throws { try videoCodec.configure(settings) }
 
     /// Specifies the video buffering count.
     package var videoInputBufferCounts = -1
@@ -58,7 +60,7 @@ package final class OutgoingStream {
     package private(set) var videoInputFormat: CMFormatDescription?
 
     private var audioCodec = AudioCodec()
-    private var videoCodec = VideoCodec()
+    private var videoCodec = VideoCodecProcessor()
     private var videoInputContinuation: AsyncStream<CMSampleBuffer>.Continuation? {
         didSet {
             oldValue?.finish()

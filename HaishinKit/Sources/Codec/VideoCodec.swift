@@ -1,193 +1,81 @@
-import AVFoundation
-import CoreFoundation
-import VideoToolbox
-#if canImport(UIKit)
-import UIKit
-#endif
+import CoreMedia
+import Foundation
 
-final class VideoCodec {
-    static let frameInterval: Double = 0.0
-
-    var settings: VideoCodecSettings = .default {
-        didSet {
-            let invalidateSession = settings.invalidateSession(oldValue)
-            if invalidateSession {
-                self.invalidateSession = invalidateSession
-            } else {
-                settings.apply(self, rhs: oldValue)
-            }
-        }
-    }
-    var passthrough = true
-    var outputStream: AsyncStream<CMSampleBuffer> {
-        AsyncStream { continuation in
-            self.continuation = continuation
-        }
-    }
-    var frameInterval = VideoCodec.frameInterval
-    private var startedAt: CMTime = .zero
-    private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
-    private var invalidateSession = true
-    private var presentationTimeStamp: CMTime = .zero
-    private(set) var isRunning = false
-    private(set) var inputFormat: CMFormatDescription? {
-        didSet {
-            guard inputFormat != oldValue else {
-                return
-            }
-            invalidateSession = true
-            outputFormat = nil
-        }
-    }
-    private(set) var session: (any VTSessionConvertible)? {
-        didSet {
-            oldValue?.invalidate()
-            invalidateSession = false
-        }
-    }
-    private(set) var outputFormat: CMFormatDescription?
-
-    func append(_ sampleBuffer: CMSampleBuffer) {
-        guard isRunning else {
-            return
-        }
-        do {
-            inputFormat = sampleBuffer.formatDescription
-            if invalidateSession {
-                if sampleBuffer.formatDescription?.isCompressed == true {
-                    session = try VTSessionMode.decompression.makeSession(self)
-                } else {
-                    session = try VTSessionMode.compression.makeSession(self)
-                }
-            }
-            guard let session, let continuation else {
-                return
-            }
-            if sampleBuffer.formatDescription?.isCompressed == true {
-                try session.convert(sampleBuffer, continuation: continuation)
-            } else {
-                if useFrame(sampleBuffer.presentationTimeStamp) {
-                    try session.convert(sampleBuffer, continuation: continuation)
-                    presentationTimeStamp = sampleBuffer.presentationTimeStamp
-                }
-            }
-        } catch {
-            logger.warn(error)
-        }
-    }
-
-    func makeImageBufferAttributes(_ mode: VTSessionMode) -> [NSString: AnyObject]? {
-        switch mode {
-        case .compression:
-            var attributes: [NSString: AnyObject] = [:]
-            if let inputFormat {
-                // Specify the pixel format of the uncompressed video.
-                attributes[kCVPixelBufferPixelFormatTypeKey] = inputFormat.mediaSubType.rawValue as CFNumber
-            }
-            return attributes.isEmpty ? nil : attributes
-        case .decompression:
-            var attributes: [NSString: AnyObject] = [
-                kCVPixelBufferIOSurfacePropertiesKey: NSDictionary(),
-                kCVPixelBufferMetalCompatibilityKey: kCFBooleanTrue
-            ]
-            if inputFormat?.isHDR == true {
-                attributes[kCVPixelBufferPixelFormatTypeKey] = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange as CFNumber
-            }
-            return attributes
-        }
-    }
-
-    func makeCompressionOptions() -> Set<VTSessionOption> {
-        var options = settings.makeOptions()
-        // Preserve the source colorimetry in the encoded bitstream and format description.
-        for (extensionKey, optionKey) in [
-            (kCMFormatDescriptionExtension_ColorPrimaries, VTSessionOptionKey.colorPrimaries),
-            (kCMFormatDescriptionExtension_TransferFunction, VTSessionOptionKey.transferFunction),
-            (kCMFormatDescriptionExtension_YCbCrMatrix, VTSessionOptionKey.YCbCrMatrix)
-        ] {
-            if let inputFormat, let value = CMFormatDescriptionGetExtension(inputFormat, extensionKey: extensionKey) {
-                options.insert(.init(key: optionKey, value: value))
-            }
-        }
-        return options
-    }
-
-    private func useFrame(_ presentationTimeStamp: CMTime) -> Bool {
-        guard startedAt <= presentationTimeStamp else {
-            return false
-        }
-        guard self.presentationTimeStamp < presentationTimeStamp else {
-            return false
-        }
-        guard Self.frameInterval < frameInterval else {
-            return true
-        }
-        return frameInterval <= presentationTimeStamp.seconds - self.presentationTimeStamp.seconds
-    }
-
-    #if os(iOS) || os(tvOS) || os(visionOS)
-    @objc
-    private func applicationWillEnterForeground(_ notification: Notification) {
-        invalidateSession = true
-    }
-
-    @objc
-    private func didAudioSessionInterruption(_ notification: Notification) {
-        guard
-            let userInfo: [AnyHashable: Any] = notification.userInfo,
-            let value: NSNumber = userInfo[AVAudioSessionInterruptionTypeKey] as? NSNumber,
-            let type = AVAudioSession.InterruptionType(rawValue: value.uintValue) else {
-            return
-        }
-        switch type {
-        case .ended:
-            invalidateSession = true
-        default:
-            break
-        }
-    }
-    #endif
+/// A video bitstream identifier, independent of a codec implementation.
+public struct VideoCodecType: RawRepresentable, Hashable, Codable, Sendable {
+    public let rawValue: CMVideoCodecType
+    public init(rawValue: CMVideoCodecType) { self.rawValue = rawValue }
+    public static let h264 = Self(rawValue: kCMVideoCodecType_H264)
+    public static let hevc = Self(rawValue: kCMVideoCodecType_HEVC)
+    public static let av1 = Self(rawValue: kCMVideoCodecType_AV1)
+    public static let vp8 = Self(rawValue: 0x76703038)
+    public static let vp9 = Self(rawValue: kCMVideoCodecType_VP9)
 }
 
-extension VideoCodec: Runner {
-    // MARK: Running
-    func startRunning() {
-        guard !isRunning else {
-            return
-        }
-        #if os(iOS) || os(tvOS) || os(visionOS)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(self.didAudioSessionInterruption),
-            name: AVAudioSession.interruptionNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(self.applicationWillEnterForeground),
-            name: UIApplication.willEnterForegroundNotification,
-            object: nil
-        )
-        #endif
-        startedAt = passthrough ? .zero : CMClockGetTime(CMClockGetHostTimeClock())
-        isRunning = true
-    }
+public enum VideoCodecOperation: String, Codable, Sendable { case encode, decode }
 
-    func stopRunning() {
-        guard isRunning else {
-            return
-        }
-        isRunning = false
-        session = nil
-        invalidateSession = true
-        inputFormat = nil
-        outputFormat = nil
-        presentationTimeStamp = .zero
-        continuation?.finish()
-        startedAt = .zero
-        #if os(iOS) || os(tvOS) || os(visionOS)
-        NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
-        NotificationCenter.default.removeObserver(self, name: UIApplication.willEnterForegroundNotification, object: nil)
-        #endif
+/// Shared encoder controls. Implementation-specific settings remain on standalone codecs.
+public struct VideoCodecConfiguration: Codable, Sendable, Equatable {
+    public enum BitRateMode: String, Codable, Sendable { case average, constant }
+    public var videoSize: CGSize
+    public var bitRate: Int
+    public var expectedFrameRate: Double
+    public var maxKeyFrameIntervalDuration: Int32
+    public var bitRateMode: BitRateMode
+
+    public init(videoSize: CGSize = .init(width: 640, height: 480), bitRate: Int = 1_000_000,
+                expectedFrameRate: Double = 30, maxKeyFrameIntervalDuration: Int32 = 2,
+                bitRateMode: BitRateMode = .average) {
+        self.videoSize = videoSize
+        self.bitRate = bitRate
+        self.expectedFrameRate = expectedFrameRate
+        self.maxKeyFrameIntervalDuration = maxKeyFrameIntervalDuration
+        self.bitRateMode = bitRateMode
     }
+}
+
+/// Interchangeable video processing strategy. Calls on one instance must be serialized.
+/// Native instances stay inside VideoCodecSession; they need not be Sendable.
+public protocol VideoCodec: AnyObject {
+    /// Converts input, emitting zero or more owned samples. Asynchronous output is allowed.
+    /// Input pixel formats and bit-depth limits are implementation-specific.
+    func convert(_ sampleBuffer: CMSampleBuffer, output: AsyncStream<CMSampleBuffer>.Continuation) throws
+    /// Updates encoder controls. Unsupported changes must throw without accepting the new configuration.
+    func update(_ configuration: VideoCodecConfiguration) throws
+    /// Emits pending output before returning. No new input follows a successful finish.
+    func finish(output: AsyncStream<CMSampleBuffer>.Continuation) throws
+    /// Stops processing and releases native resources. Repeated calls must be safe.
+    func invalidate()
+}
+
+public struct VideoCodecCapabilities: Sendable, Equatable {
+    public let encoding: Set<VideoCodecType>
+    public let decoding: Set<VideoCodecType>
+    public init(encoding: Set<VideoCodecType> = [], decoding: Set<VideoCodecType> = []) {
+        self.encoding = encoding
+        self.decoding = decoding
+    }
+    public func supports(_ codec: VideoCodecType, operation: VideoCodecOperation) -> Bool {
+        (operation == .encode ? encoding : decoding).contains(codec)
+    }
+}
+
+/// A factory creates fresh strategies, never shared mutable native codec instances.
+public protocol VideoCodecFactory: Sendable {
+    var identifier: String { get }
+    var capabilities: VideoCodecCapabilities { get }
+    func make(_ codec: VideoCodecType, operation: VideoCodecOperation,
+              configuration: VideoCodecConfiguration) throws -> any VideoCodec
+}
+
+public enum VideoCodecError: Swift.Error, Equatable {
+    case invalidFactory
+    case duplicateFactory(String)
+    case notRegistered
+    case ambiguousFactory
+    case unsupportedCodec
+    case unsupportedSession
+    case invalidConfiguration
+    case invalidInput
+    case invalidState
 }

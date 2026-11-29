@@ -763,10 +763,13 @@ extension RTMPStream: _Stream {
     }
 
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
+        if let codec = videoSettings.codec, codec.rawValue != videoSettings.format.codecType {
+            throw Error.unsupportedCodec
+        }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
             throw Error.unsupportedCodec
         }
-        outgoing.videoSettings = videoSettings
+        try outgoing.setVideoSettings(videoSettings)
     }
 
     public func append(_ sampleBuffer: CMSampleBuffer) {
