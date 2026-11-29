@@ -44,7 +44,7 @@ maintenance and streaming compatibility testing.
 |2.2.x|26.0+|6.0+|
 |2.1.x|16.4+|6.0+|
 
-The package declares Swift tools version 6.0. CI uses Xcode 26.6 for testing and documentation builds.
+The package declares Swift tools version 6.0. The review and release workflows on `main` use the repository’s [pinned Xcode version](https://github.com/HaishinKit/HaishinKit.swift/blob/main/.xcode-version).
 
 ### OS
 
