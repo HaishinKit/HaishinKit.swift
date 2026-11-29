@@ -109,6 +109,7 @@ try session.connect {
 
 - <doc:macOS-debug-app>
 - <doc:ios-screen-sharing>
+- <doc:ios-example-language>
 - <doc:codec-support>
 - <doc:visionos-studio>
 

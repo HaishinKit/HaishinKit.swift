@@ -9,7 +9,8 @@ Standalone software VP8 and VP9 encoding and decoding.
 This optional product retains its standalone encoder/decoder API and adds
 ``VPXVideoCodecFactory`` for application-wide registration with the common `VideoCodecConvertible` interface.
 The optional product depends on HaishinKit; the core target does not depend on the native codec.
-Register the factory for [Enhanced RTMP publishing and playback](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/vpx-streaming). SRT and RTC support is unchanged.
+Register the factory for [Enhanced RTMP publishing and playback](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/vpx-streaming).
+RTCHaishinKit also supports VP8/VP9 over RTP for WHIP/WHEP after factory registration. SRT support is unchanged.
 See [video codec registration](https://docs.haishinkit.com/swift/latest/documentation/haishinkit/video-codec-registration)
 for lifecycle, internal selection and input conversion.
 
@@ -90,7 +91,7 @@ read/write MP4, IVF, or WebM files, nor add RTP/TS framing. RTMPHaishinKit suppl
 Recognized SDR colorimetry is retained as described below; other container metadata remains the caller’s responsibility.
 
 Encoding and decoding follow the package's existing platform minimums; this module
-does not require VideoToolbox pixel transfer for standalone encoders or matching I420 input. Registered adapters use pixel transfer for conversion and scaling on iOS/tvOS 16 and later and macOS 12 and later; iOS/tvOS 15 require matching I420 input. The libvpx 1.17.0 artifact supports arm64, including Apple silicon
+does not require VideoToolbox pixel transfer for standalone encoders or matching I420 input. Registered adapters use pixel transfer for conversion and scaling on iOS/tvOS 16 and later and macOS 12 and later; iOS/tvOS 15 require matching I420 input. The libvpx artifact supports arm64, including Apple silicon
 simulators; it does not include Intel slices. Preserve the libvpx LICENSE and PATENTS
 notices from libvpx-xcframework when distributing an app.
 

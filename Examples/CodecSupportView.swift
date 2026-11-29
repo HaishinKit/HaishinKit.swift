@@ -5,7 +5,7 @@ import AppKit
 import UIKit
 #endif
 
-/// Shared by all four sample applications; only public OS capability queries are used.
+/// Shared OS capability queries and optional factory registration status for all samples.
 struct CodecSupportView: View {
     var showsDismissButton = true
     @Environment(\.dismiss) private var dismiss
@@ -51,6 +51,27 @@ struct CodecSupportView: View {
                     #if targetEnvironment(simulator)
                     Text(localized("Simulator results do not describe a physical device.")).foregroundStyle(.secondary)
                     #endif
+                    if !audio {
+                        Section(localized("Optional video modules")) {
+                            Text(
+                                localized(
+                                    "Optional modules add software codecs beyond VideoToolbox. Using them through VideoCodecRegistry requires factory registration; direct encoder/decoder use does not. Registration does not guarantee protocol, profile or runtime support."
+                                )
+                            )
+                            .foregroundStyle(.secondary)
+                            ForEach(report.modules) { module in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(module.id).font(.headline)
+                                    Text(localized(module.linked ? "Module included" : "Module not included"))
+                                    Text(localized(module.factory != nil ? "Factory registered" : "Factory not registered"))
+                                    if let factory = module.factory {
+                                        Text("\(localized("Encode")): \(CodecSupportReport.formats(factory.capabilities.encoding))")
+                                        Text("\(localized("Decode")): \(CodecSupportReport.formats(factory.capabilities.decoding))")
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if audio {
                         ForEach(report.audio) { codec in
                             CodecSupportRow(name: codec.name, code: codec.id, values: [
@@ -61,8 +82,8 @@ struct CodecSupportView: View {
                     } else {
                         ForEach(report.video) { codec in
                             CodecSupportRow(name: codec.name, code: codec.id, values: [
-                                (localized("Encode"), encoderAvailability(codec)),
-                                (localized("Hardware decode"), localized(codec.hardwareDecode ? "Available" : "Not reported"))
+                                (localized("VideoToolbox encode"), encoderAvailability(codec)),
+                                (localized("VideoToolbox hardware decode"), localized(codec.hardwareDecode ? "Available" : "Not reported"))
                             ], details: codec.encoders.map { encoder in
                                 let kind: String
                                 switch encoder.acceleration {
@@ -110,7 +131,7 @@ struct CodecSupportView: View {
         #endif
         .task(id: reload) {
             isReading = true
-            let value = await Task.detached(priority: .utility) { CodecSupportCatalog.read() }.value
+            let value = await Task.detached(priority: .utility) { await CodecSupportCatalog.read() }.value
             guard !Task.isCancelled else { return }
             report = value
             isReading = false

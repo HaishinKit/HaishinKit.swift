@@ -5,10 +5,11 @@ import libdatachannel
 /// Encodes outgoing media and processes incoming media for a WebRTC stream.
 ///
 /// Use `RTCPeerConnection` to associate media tracks with the stream. Outgoing
-/// audio uses Opus, and outgoing video uses H.264.
+/// audio uses Opus; video supports H.264 and registered VP8/VP9 codec strategies.
 public actor RTCStream {
     enum Error: Swift.Error {
         case unsupportedCodec
+        case remoteVideoLimitExceeded(String)
     }
 
     static let supportedAudioCodecs: [AudioCodecSettings.Format] = [.opus]
@@ -31,6 +32,8 @@ public actor RTCStream {
     package var outputs: [any StreamOutput] = []
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private var direction: RTCDirection = .inactive
+    nonisolated let videoSendState = RTCVideoSendState()
+    private var negotiatedVideoCodec: VideoCodecType?
     private var sendingTasks: [Task<Void, Never>] = []
 
     /// Creates a WebRTC media stream with default encoding settings.
@@ -43,6 +46,7 @@ public actor RTCStream {
         self.direction = direction
         switch direction {
         case .sendonly, .sendrecv:
+            negotiatedVideoCodec = negotiatedVideoCodec ?? effectiveVideoCodec(outgoing.videoSettings)
             startSending()
         default:
             stopSending()
@@ -62,6 +66,7 @@ public actor RTCStream {
         for track in tracks {
             await track.detach(from: self)
         }
+        negotiatedVideoCodec = nil
     }
 
     private func startSending() {
@@ -107,6 +112,17 @@ public actor RTCStream {
     func removeTrack(_ track: RTCMediaTrack) {
         tracks.removeAll { $0 === track }
     }
+
+    // Capture codec and settings in one actor turn, before WHIP creates its offer.
+    func videoSettingsForNegotiation() -> VideoCodecSettings {
+        let settings = outgoing.videoSettings
+        negotiatedVideoCodec = effectiveVideoCodec(settings)
+        return settings
+    }
+
+    private func effectiveVideoCodec(_ settings: VideoCodecSettings) -> VideoCodecType {
+        settings.codec ?? (settings.format == .hevc ? .hevc : .h264)
+    }
 }
 
 extension RTCStream: _Stream {
@@ -132,24 +148,39 @@ extension RTCStream: _Stream {
     }
 
     /// Applies video settings after validating RTC's publishing formats and codec strategy setup.
-    /// - Parameter videoSettings: Replacement settings; current RTC publishing supports H.264.
-    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
-    /// Registering another codec does not extend RTC packet formats or negotiation.
+    /// - Parameter videoSettings: Replacement settings; select `.vp8` or `.vp9` with a registered codec factory, or H.264.
+    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection or
+    ///   changing a negotiated codec, or a registered factory's setup/update error.
+    /// VP8/VP9 settings exceeding an applied peer's `max-fs` or `max-fr` throw
+    /// without replacing the current settings. `expectedFrameRate` defaults to 30;
+    /// it is a caller-supplied encoding hint, not input-rate measurement.
+    /// Register VPXHaishinKit's factory before selecting VP8/VP9. VP9 uses 8-bit profile 0.
+    /// Select the codec before connecting or creating manual peer tracks. Once WHIP
+    /// negotiation or sending begins, changing codecs requires closing the stream
+    /// and creating matching tracks again. Same-codec controls remain configurable.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
-        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264]).contains(codec) {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .vp8, .vp9]).contains(codec) {
             throw Error.unsupportedCodec
         }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
             throw Error.unsupportedCodec
         }
-        try outgoing.setVideoSettings(videoSettings)
+        if let negotiatedVideoCodec, effectiveVideoCodec(videoSettings) != negotiatedVideoCodec {
+            throw Error.unsupportedCodec
+        }
+        try videoSendState.apply(videoSettings) {
+            try outgoing.setVideoSettings(videoSettings)
+        }
     }
 
     /// Processes an audio or video sample buffer.
     ///
     /// Uncompressed buffers are queued for encoding. Compressed video is sent to
     /// associated tracks, while compressed audio is passed to incoming media processing.
-    /// Uncompressed video is also delivered to stream outputs.
+    /// Uncompressed video is also delivered to stream outputs. VP9 compressed input
+    /// must contain one raw frame per sample; multi-frame superframes are discarded.
+    /// For VP8/VP9 publishing, supply input at the configured `expectedFrameRate`
+    /// (30 fps when nil); remote frame-rate limits validate this hint, not sample cadence.
     ///
     /// - Parameter sampleBuffer: The sample buffer to process.
     public func append(_ sampleBuffer: CMSampleBuffer) {

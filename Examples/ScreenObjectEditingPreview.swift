@@ -235,7 +235,7 @@ private final class PreviewSceneEditor {
         switch kind {
         case .text:
             let text = TextScreenObject(id: id)
-            text.string = "New text"
+            text.string = String(localized: "New text")
             object = text
         case .image:
             let image = ImageScreenObject(id: id)
@@ -412,7 +412,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         }
         .confirmationDialog("Add object", isPresented: $showAddMenu, titleVisibility: .visible) {
             ForEach(OverlayKind.allCases) { kind in
-                Button(kind.rawValue) {
+                Button(LocalizedStringKey(kind.rawValue)) {
                     guard let position = insertionPoint else { return }
                     enqueue {
                         do {

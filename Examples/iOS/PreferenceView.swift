@@ -18,11 +18,27 @@ struct InfoRow: View {
 
 struct PreferenceView: View {
     @EnvironmentObject var model: PreferenceViewModel
+    #if os(iOS)
+    @Environment(\.openURL) private var openURL
+    #endif
     @State private var showingInfo = false
     @State private var showingCodecs = false
 
     var body: some View {
         Form {
+            #if os(iOS)
+            Section {
+                Button {
+                    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                    openURL(url)
+                } label: {
+                    Label("App language", systemImage: "globe")
+                        .frame(minHeight: 44)
+                }
+            } footer: {
+                Text("Choose Japanese or English in this app’s iPhone or iPad Settings.")
+            }
+            #endif
             Section { SampleLicenseButton() }
             Section {
                 HStack {
@@ -68,7 +84,7 @@ struct PreferenceView: View {
                 }
                 Picker("BitRate Mode", selection: $model.bitRateMode) {
                     ForEach(model.bitRateModes, id: \.description) { index in
-                        Text(index.description).tag(index)
+                        Text(LocalizedStringKey(index.description)).tag(index)
                     }
                 }
             } header: {
@@ -79,12 +95,12 @@ struct PreferenceView: View {
             Section {
                 Picker("Preview Type", selection: $model.viewType) {
                     ForEach(ViewType.allCases, id: \.self) { type in
-                        Text(type.displayName).tag(type)
+                        Text(LocalizedStringKey(type.displayName)).tag(type)
                     }
                 }
                 Picker("Audio Capture", selection: $model.audioCaptureMode) {
                     ForEach(AudioSourceServiceMode.allCases, id: \.self) { view in
-                        Text(String(describing: view)).tag(view)
+                        Text(LocalizedStringKey(view.rawValue)).tag(view)
                     }
                 }
             } header: {

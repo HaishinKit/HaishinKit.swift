@@ -72,7 +72,7 @@ extension RTPPacket {
         return data
     }
 
-    init(_ data: Data) throws {
+    init(_ data: Data, allowPaddingOnly: Bool = false) throws {
         guard RTPPacket.headerSize < data.count else {
             throw Error.bufferUnderrun
         }
@@ -100,7 +100,7 @@ extension RTPPacket {
             guard let count = data.last, count > 0, Int(count) <= end - offset else { throw Error.bufferUnderrun }
             end -= Int(count)
         }
-        guard offset < end else { throw Error.bufferUnderrun }
+        guard offset < end || (allowPaddingOnly && padding && offset == end) else { throw Error.bufferUnderrun }
         payload = Data(data[offset..<end])
         wireData = data
 

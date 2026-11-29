@@ -1,0 +1,1353 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "%@: %d": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "%lld": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "...": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "720p": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "8-bit Cat": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8ビットの猫"
+          }
+        }
+      }
+    },
+    "8-bit Cat · Yaamin Mohamed": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "AAC is widely supported. Opus offers better quality at low bitrates.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AACは多くの配信先で利用できます。Opusは低ビットレートでも高い音質を保てます。"
+          }
+        }
+      }
+    },
+    "AAC: Universal compatibility\nOpus: Better quality at low bitrates": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AAC：幅広い互換性\nOpus：低ビットレートでも高音質"
+          }
+        }
+      }
+    },
+    "Add object": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オブジェクトを追加"
+          }
+        }
+      }
+    },
+    "App language": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリの言語"
+          }
+        }
+      }
+    },
+    "Audio Capture": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力"
+          }
+        }
+      }
+    },
+    "Audio Codec Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声コーデック設定"
+          }
+        }
+      }
+    },
+    "Audio Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声設定"
+          }
+        }
+      }
+    },
+    "AudioEngine: Audio engine capture\nAudioSource: Direct capture\nStereo: Requests stereo from a supported built-in microphone": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AudioEngine：オーディオエンジン経由の入力\nAudioSource：直接入力\nステレオ：対応する内蔵マイクでステレオ入力を要求します"
+          }
+        }
+      }
+    },
+    "AudioSource": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力"
+          }
+        }
+      }
+    },
+    "Average: Targets an average bitrate\nConstant: Targets a constant bitrate\nVariable: Allows bitrate to vary": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平均：平均ビットレートを指定\n固定：固定ビットレートを指定\n可変：ビットレートの変動を許可"
+          }
+        }
+      }
+    },
+    "AverageBitRate": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平均ビットレート"
+          }
+        }
+      }
+    },
+    "B&W": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "白黒"
+          }
+        }
+      }
+    },
+    "BitRate Mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビットレート方式"
+          }
+        }
+      }
+    },
+    "Bitrate (kbps)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビットレート（kbps）"
+          }
+        }
+      }
+    },
+    "Can't connect to stream": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信に接続できません"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャンセル"
+          }
+        }
+      }
+    },
+    "Capture Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力設定"
+          }
+        }
+      }
+    },
+    "Captures wider color/brightness range. Requires HDR-capable camera.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "広い色域と明るさの範囲で撮影します。HDR対応カメラが必要です。"
+          }
+        }
+      }
+    },
+    "Choose Japanese or English in this app’s iPhone or iPad Settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhoneまたはiPadの「設定」で、このアプリの言語を日本語・英語から選べます。"
+          }
+        }
+      }
+    },
+    "Connection timed out. The server may be offline or the stream URL might be incorrect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続がタイムアウトしました。サーバーが停止しているか、配信URLが正しくない可能性があります。"
+          }
+        }
+      }
+    },
+    "ConstantBitRate": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定ビットレート"
+          }
+        }
+      }
+    },
+    "Controls": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作"
+          }
+        }
+      }
+    },
+    "Cool": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正常"
+          }
+        }
+      }
+    },
+    "Could not add object": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オブジェクトを追加できません"
+          }
+        }
+      }
+    },
+    "Couldn't reach the server. Check your internet connection and verify the stream URL in Preferences.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーに接続できませんでした。インターネット接続と設定画面の配信URLを確認してください。"
+          }
+        }
+      }
+    },
+    "Critical": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "危険な高温"
+          }
+        }
+      }
+    },
+    "Current upload rate in KB/s. The graph shows last 60 seconds.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の送信速度（KB/s）です。グラフには直近60秒の履歴を表示します。"
+          }
+        }
+      }
+    },
+    "Debug": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバッグ"
+          }
+        }
+      }
+    },
+    "Delete object": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オブジェクトを削除"
+          }
+        }
+      }
+    },
+    "Device thermal state. Lower FPS/bitrate if too hot.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末の温度状態です。高温の場合はFPSやビットレートを下げてください。"
+          }
+        }
+      }
+    },
+    "Done": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了"
+          }
+        }
+      }
+    },
+    "Dual Camera": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デュアルカメラ"
+          }
+        }
+      }
+    },
+    "END": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了"
+          }
+        }
+      }
+    },
+    "Edit text": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テキストを編集"
+          }
+        }
+      }
+    },
+    "Error": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エラー"
+          }
+        }
+      }
+    },
+    "FPS": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "Flip Camera": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラ切り替え"
+          }
+        }
+      }
+    },
+    "Format": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "形式"
+          }
+        }
+      }
+    },
+    "Frames per second. 15 saves battery, 30 is standard, 60 is ultra-smooth.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1秒あたりのフレーム数です。15は省電力、30は標準、60は滑らかな映像になります。"
+          }
+        }
+      }
+    },
+    "GO LIVE": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信開始"
+          }
+        }
+      }
+    },
+    "Go Live with Recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画して配信開始"
+          }
+        }
+      }
+    },
+    "Go Live without Recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画せずに配信開始"
+          }
+        }
+      }
+    },
+    "HD": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HD"
+          }
+        }
+      }
+    },
+    "HDR": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "HDR Video": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HDR映像"
+          }
+        }
+      }
+    },
+    "HDR captures wider color range. Low latency reduces delay but may affect quality. Average bitrate is recommended for most streams.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HDRは広い色域で撮影します。低遅延モードは遅延を減らしますが、画質に影響する場合があります。通常は平均ビットレートを推奨します。"
+          }
+        }
+      }
+    },
+    "HaishinKit": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "Help": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ヘルプ"
+          }
+        }
+      }
+    },
+    "High": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高画質"
+          }
+        }
+      }
+    },
+    "Hot": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高温"
+          }
+        }
+      }
+    },
+    "KB/s": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "Live Stats": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信状況"
+          }
+        }
+      }
+    },
+    "Loading Camera...": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラを準備中…"
+          }
+        }
+      }
+    },
+    "LottieFiles": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "Low": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低画質"
+          }
+        }
+      }
+    },
+    "Low Latency": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低遅延"
+          }
+        }
+      }
+    },
+    "Low Latency Mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低遅延モード"
+          }
+        }
+      }
+    },
+    "MUTED": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミュート中"
+          }
+        }
+      }
+    },
+    "Memory Release Test": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メモリ解放テスト"
+          }
+        }
+      }
+    },
+    "Memory release test for PublishView": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信画面のメモリ解放テスト"
+          }
+        }
+      }
+    },
+    "Metal preview is faster. AudioEngine mode is recommended for stability.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metalは高速にプレビューできます。安定した音声入力にはAudioEngineを推奨します。"
+          }
+        }
+      }
+    },
+    "Metal: Fast GPU-based preview.\nSystem PiP: Picture-in-picture preview on supported devices.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metal：GPUによる高速なプレビュー。\nシステムPiP：対応端末でピクチャ・イン・ピクチャのプレビューを表示します。"
+          }
+        }
+      }
+    },
+    "Mono": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モノラル"
+          }
+        }
+      }
+    },
+    "Mute": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミュート"
+          }
+        }
+      }
+    },
+    "Mute/unmute microphone. Red when muted.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクのミュートを切り替えます。ミュート中は赤く表示されます。"
+          }
+        }
+      }
+    },
+    "Name": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前"
+          }
+        }
+      }
+    },
+    "New text": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいテキスト"
+          }
+        }
+      }
+    },
+    "Normal": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "標準"
+          }
+        }
+      }
+    },
+    "OK": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "Opens PublishView in a sheet to verify memory is properly released when dismissed to help detect memory leaks.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信画面をシートで開きます。閉じたときにメモリが解放されるかを確認し、メモリリークを調べます。"
+          }
+        }
+      }
+    },
+    "Overlay text": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重ねるテキスト"
+          }
+        }
+      }
+    },
+    "Overlay the other camera in your stream. Viewers see both cameras.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう一方のカメラを配信映像に重ねます。視聴者は両方の映像を見られます。"
+          }
+        }
+      }
+    },
+    "Playback": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再生"
+          }
+        }
+      }
+    },
+    "Preference": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定"
+          }
+        }
+      }
+    },
+    "Preview Type": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレビュー方式"
+          }
+        }
+      }
+    },
+    "Publish": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信"
+          }
+        }
+      }
+    },
+    "RTMP server address (e.g., rtmp://your-server.com/live)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMPサーバーのアドレス（例：rtmp://your-server.com/live）"
+          }
+        }
+      }
+    },
+    "Ready to Go Live?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信を開始しますか？"
+          }
+        }
+      }
+    },
+    "Record": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画"
+          }
+        }
+      }
+    },
+    "Recording saves the captured video and audio to Photos.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撮影した映像と音声を写真ライブラリに保存します。"
+          }
+        }
+      }
+    },
+    "Requests lower encoding latency on supported encoders. Image quality may change.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応するエンコーダーに低遅延化を要求します。画質が変わる場合があります。"
+          }
+        }
+      }
+    },
+    "SD": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SD"
+          }
+        }
+      }
+    },
+    "Sample image": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サンプル画像"
+          }
+        }
+      }
+    },
+    "Sample video": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サンプル動画"
+          }
+        }
+      }
+    },
+    "Save": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        }
+      }
+    },
+    "Save a local copy to Photos. Only available while streaming.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中の映像を写真ライブラリに保存します。配信中のみ利用できます。"
+          }
+        }
+      }
+    },
+    "Something went wrong. Please check your connection and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "問題が発生しました。接続を確認して、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "Stereo": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステレオ"
+          }
+        }
+      }
+    },
+    "Stream": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先"
+          }
+        }
+      }
+    },
+    "Stream Name": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ストリーム名"
+          }
+        }
+      }
+    },
+    "Stream Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信設定"
+          }
+        }
+      }
+    },
+    "Swipe to change filter": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スワイプでフィルターを変更"
+          }
+        }
+      }
+    },
+    "Switch between front and back cameras.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前面カメラと背面カメラを切り替えます。"
+          }
+        }
+      }
+    },
+    "System PiP": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムPiP"
+          }
+        }
+      }
+    },
+    "TORCH": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライト"
+          }
+        }
+      }
+    },
+    "Temperature": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "温度"
+          }
+        }
+      }
+    },
+    "Text": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テキスト"
+          }
+        }
+      }
+    },
+    "Thermal state: warm": {
+      "comment": "Device temperature, not the warm video filter.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warm"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "やや高温"
+          }
+        }
+      }
+    },
+    "This server doesn't support watching streams directly. Most streaming servers (like Owncast) require you to watch via a web browser instead.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサーバーは直接再生に対応していません。Owncastなどの配信サーバーでは、Webブラウザーで視聴する必要があります。"
+          }
+        }
+      }
+    },
+    "Toggle flashlight. Only works with back camera.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライトを切り替えます。背面カメラでのみ利用できます。"
+          }
+        }
+      }
+    },
+    "Torch": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライト"
+          }
+        }
+      }
+    },
+    "Try Again": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう一度試す"
+          }
+        }
+      }
+    },
+    "URL": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "UVC Camera": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UVCカメラ"
+          }
+        }
+      }
+    },
+    "Ultra": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最高画質"
+          }
+        }
+      }
+    },
+    "Unable to connect. Please check that a stream is currently live.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続できません。配信が行われているか確認してください。"
+          }
+        }
+      }
+    },
+    "Unable to play this stream. The server may not support direct playback, or no stream is currently live.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この配信を再生できません。サーバーが直接再生に対応していないか、配信が行われていない可能性があります。"
+          }
+        }
+      }
+    },
+    "Unique stream key provided by your streaming platform": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信サービスから発行されたストリームキー"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不明"
+          }
+        }
+      }
+    },
+    "Upload Speed": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信速度"
+          }
+        }
+      }
+    },
+    "VariableBitRate": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可変ビットレート"
+          }
+        }
+      }
+    },
+    "Video Codec Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像コーデック設定"
+          }
+        }
+      }
+    },
+    "Video Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像設定"
+          }
+        }
+      }
+    },
+    "Video quality. Higher = better but more data. 1500-2500 recommended.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像の品質を指定します。高い値ほど高画質ですが、通信量も増えます。1500〜2500を推奨します。"
+          }
+        }
+      }
+    },
+    "Video resolution (1280×720). Good balance of quality and performance.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像の解像度（1280×720）です。画質と処理負荷のバランスに優れます。"
+          }
+        }
+      }
+    },
+    "Vivid": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鮮やか"
+          }
+        }
+      }
+    },
+    "Volume up causes echo": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音量を上げるとエコーが発生します"
+          }
+        }
+      }
+    },
+    "Warm": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暖色"
+          }
+        }
+      }
+    },
+    "audioEngine": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AudioEngine"
+          }
+        }
+      }
+    },
+    "audioSource": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AudioSource"
+          }
+        }
+      }
+    },
+    "audioSourceWithStereo": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AudioSource（ステレオ）"
+          }
+        }
+      }
+    },
+    "bytes": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "kbps": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "time": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    },
+    "•": {
+      "extractionState": "manual",
+      "shouldTranslate": false
+    }
+  },
+  "version": "1.0"
+}

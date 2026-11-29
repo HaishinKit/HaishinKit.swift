@@ -11,9 +11,13 @@ RTCHaishinKit implements the WHIP and WHEP protocols. It internally uses a libra
 
 ## 🎨 Features
 - Publish(WHIP)
-  - H264 and OPUS support.
+  - H.264, VP8, VP9, and Opus.
 - Playback(WHEP)
-  - H264 and OPUS support.
+  - H.264, VP8, VP9, and Opus.
+
+VP8/VP9 require a registered codec implementation, such as the optional
+VPXHaishinKit product. VP9 uses 8-bit profile 0. RTP carries one spatial layer;
+simulcast and sending scalable video layers are not supported.
 
 ## 📓 Usage
 ### Logging
@@ -25,8 +29,17 @@ await RTCLogger.shared.setLevel(.debug)
 ### Session
 Currently designed to work with the Session API.
 ```swift
+import HaishinKit
 import RTCHaishinKit
 
-await SessionBuilderFactory.shared.register(HTTPSessionFactory())
+await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
 ```
 
+### VP8 and VP9
+
+See <doc:vpx> for setup, supported profiles, and verification.
+
+## Topics
+
+### Video codecs
+- <doc:vpx>

@@ -149,7 +149,7 @@ let package = Package(
         ),
         .testTarget(
             name: "RTCHaishinKitTests",
-            dependencies: ["RTCHaishinKit"],
+            dependencies: ["RTCHaishinKit", "VPXHaishinKit"],
             path: "RTCHaishinKit/Tests",
             swiftSettings: swiftSettings
         )

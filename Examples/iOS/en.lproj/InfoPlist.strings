@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Camera access is requested for live streaming.";
+"NSMicrophoneUsageDescription" = "Microphone access is requested for live streaming.";
+"NSPhotoLibraryUsageDescription" = "Save the captured video and audio content.";
+"NSScreenCaptureUsageDescription" = "Share selected screen content in a live stream.";
