@@ -80,7 +80,7 @@ import Testing
         }
         let publishing = Task {
             try await stream.publish("av1", metadata: { generated in
-                if registered { #expect(generated["videocodecid"] as? String == "av01") }
+                if registered { #expect(generated["videocodecid"] as? Int == Int(RTMPVideoFourCC.av1.rawValue)) }
                 return nil
             })
         }

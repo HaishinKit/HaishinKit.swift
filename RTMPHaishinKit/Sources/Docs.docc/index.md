@@ -12,9 +12,9 @@ RTMPHaishinKit implements the RTMP protocol.
 ## 🎨 Features
 - [x] FMLE-compatible Authentication
 - [x] Publish
-  - H264, HEVC, externally encoded AV1, AAC and OPUS support.
+  - H264, HEVC, AV1 (registered encoder or external compressed samples), AAC and OPUS support.
 - [x] Playback
-  - H264, HEVC, AV1 (VideoToolbox hardware decoding) and AAC support.
+  - H264, HEVC, AV1 (VideoToolbox hardware decoding or registered software fallback) and AAC support. AOM supports 8-bit SDR.
 - [ ] Action Message Format
   - [x] AMF0
   - [ ] AMF3

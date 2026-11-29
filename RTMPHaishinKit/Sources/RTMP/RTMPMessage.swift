@@ -545,7 +545,7 @@ struct RTMPVideoMessage: RTMPMessage {
             payload = buffer
         case let type where type.rawValue == kCMVideoCodecType_AV1:
             guard let configuration = formatDescription.configurationBox,
-                  AV1DecoderConfigurationRecord(data: configuration)?.makeFormatDescription() != nil else { return nil }
+                  AV1DecoderConfigurationRecord(data: configuration) != nil else { return nil }
             payload = Data([0x90, 0x61, 0x76, 0x30, 0x31]) + configuration
         default:
             return nil

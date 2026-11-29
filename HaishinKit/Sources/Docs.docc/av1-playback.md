@@ -62,7 +62,7 @@ Default connection capabilities advertise AV1 decoding when either native hardwa
 software decoder is available. Incoming processing retains native decoder priority on supported
 hardware and uses the registered implementation otherwise. Merely linking AOM does not register it.
 Existing connections retain their initialized advertisement. AOM currently decodes 8-bit SDR only;
-it rejects 10-bit/HDR input rather than tone-mapping or truncating it. Hardware support and a usable
+it rejects 10-bit output. HDR transfer characteristics are not validated or propagated by the software decoder, and HDR rendering and tone mapping are unsupported. Hardware support and a usable
 native session are distinct: native decoder allocation failure is not a signal to retry in software.
 
 Hardware availability does not guarantee that every AV1 profile, bit depth, resolution, or frame rate can be decoded. The actual format must also be accepted by `VTDecompressionSessionCreate`. Simulators may not expose the same decoder as the physical device.

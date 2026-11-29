@@ -55,6 +55,20 @@ import VideoToolbox
     @Test func configurationWithoutOBUsWaitsForInBandSequence() throws {
         let config = try #require(AV1DecoderConfigurationRecord(data: Data(sequence[5..<9])))
         #expect(config.makeFormatDescription() == nil)
+        var publishingFormat: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_AV1,
+            width: 64, height: 64,
+            extensions: [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["av1C": config.data]] as CFDictionary,
+            formatDescriptionOut: &publishingFormat)
+        #expect(status == noErr)
+        let header = try #require(RTMPVideoMessage(streamId: 1, timestamp: 0, formatDescription: publishingFormat))
+        #expect(Data(header.payload.dropFirst(5)) == config.data)
+        let sample = try #require(message(keyframe).makeSampleBuffer(.zero, formatDesciption: publishingFormat))
+        let coded = try #require(RTMPVideoMessage(streamId: 1, timestamp: 0, sampleBuffer: sample))
+        let receivedConfig = try #require(AV1DecoderConfigurationRecord(data: Data(header.payload.dropFirst(5))))
+        #expect(receivedConfig.makeFormatDescription() == nil)
+        let recovered = try #require(receivedConfig.makeFormatDescription(inBand: Data(coded.payload.dropFirst(5))))
+        #expect(CMVideoFormatDescriptionGetDimensions(recovered).width == 64)
         #expect(config.makeFormatDescription(inBand: Data(interframe.dropFirst(5))) == nil)
         let format = try #require(config.makeFormatDescription(inBand: Data(keyframe.dropFirst(5))))
         #expect(CMVideoFormatDescriptionGetDimensions(format).width == 64)

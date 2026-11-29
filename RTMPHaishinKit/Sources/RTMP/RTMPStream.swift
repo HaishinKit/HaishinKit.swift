@@ -736,7 +736,7 @@ public actor RTMPStream {
         if outgoing.videoInputFormat != nil {
             metadata["width"] = outgoing.videoSettings.videoSize.width
             metadata["height"] = outgoing.videoSettings.videoSize.height
-            metadata["videocodecid"] = outgoing.videoSettings.codec == .av1 ? RTMPVideoFourCC.av1.description : outgoing.videoSettings.format.codecid
+            metadata["videocodecid"] = outgoing.videoSettings.codec == .av1 ? Int(RTMPVideoFourCC.av1.rawValue) : outgoing.videoSettings.format.codecid
             metadata["videodatarate"] = outgoing.videoSettings.bitRate / 1000
             if let expectedFrameRate = outgoing.videoSettings.expectedFrameRate {
                 metadata["framerate"] = expectedFrameRate

@@ -40,7 +40,7 @@ playback when AV1 hardware decoding is unavailable. Native decoding retains prio
 
 The encoder provides an `av1C` configuration in its sample descriptions. RTMP sends SequenceStart
 followed by CodedFrames, preserving OBUs and keyframe flags. AV1 timestamps use PTS without a HEVC
-composition-time field; an initial PTS of zero is accepted. Generated metadata uses `av01` for AV1.
+composition-time field; an initial PTS of zero is accepted. Generated metadata uses the numeric `av01` FourCC value for AV1. External encoders may provide a four-byte `av1C` record without configuration OBUs when their first sync sample supplies the sequence header.
 
 ## Input requirements
 
