@@ -14,7 +14,7 @@ struct InfoGuideView: View {
             VStack(spacing: 0) {
                 Picker("", selection: $selectedTab) {
                     ForEach(InfoTab.allCases, id: \.self) { tab in
-                        Text(tab.rawValue).tag(tab)
+                        Text(LocalizedStringKey(tab.rawValue)).tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -101,8 +101,8 @@ private struct PublishGuideList: View {
 }
 
 private struct GuideRow: View {
-    let title: String
-    let description: String
+    let title: LocalizedStringKey
+    let description: LocalizedStringKey
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -118,8 +118,8 @@ private struct GuideRow: View {
 private struct GuideRowWithIcon: View {
     let icon: String
     var isText: Bool = false
-    let title: String
-    let description: String
+    let title: LocalizedStringKey
+    let description: LocalizedStringKey
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

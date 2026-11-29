@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "ライブ配信の映像を撮影するためにカメラを使用します。";
+"NSMicrophoneUsageDescription" = "ライブ配信の音声を録音するためにマイクを使用します。";
+"NSPhotoLibraryUsageDescription" = "撮影した映像と音声を写真ライブラリに保存します。";
+"NSScreenCaptureUsageDescription" = "選択した画面の内容をライブ配信で共有します。";

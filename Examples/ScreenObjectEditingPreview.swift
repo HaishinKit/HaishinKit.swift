@@ -412,7 +412,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         }
         .confirmationDialog("Add object", isPresented: $showAddMenu, titleVisibility: .visible) {
             ForEach(OverlayKind.allCases) { kind in
-                Button(kind.rawValue) {
+                Button(LocalizedStringKey(kind.rawValue)) {
                     guard let position = insertionPoint else { return }
                     enqueue {
                         do {

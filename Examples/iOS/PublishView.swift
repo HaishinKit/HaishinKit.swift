@@ -24,11 +24,11 @@ enum FPS: String, CaseIterable, Identifiable {
 
 private func bitrateQuality(_ kbps: Double) -> String {
     switch kbps {
-    case ..<1000: return "Low"
-    case 1000..<1500: return "SD"
-    case 1500..<2500: return "HD"
-    case 2500..<3500: return "High"
-    default: return "Ultra"
+    case ..<1000: return String(localized: "Low")
+    case 1000..<1500: return String(localized: "SD")
+    case 1500..<2500: return String(localized: "HD")
+    case 2500..<3500: return String(localized: "High")
+    default: return String(localized: "Ultra")
     }
 }
 
@@ -42,10 +42,10 @@ enum VideoEffectItem: String, CaseIterable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .none: return "Normal"
-        case .monochrome: return "B&W"
-        case .warm: return "Warm"
-        case .vivid: return "Vivid"
+        case .none: return String(localized: "Normal")
+        case .monochrome: return String(localized: "B&W")
+        case .warm: return String(localized: "Warm")
+        case .vivid: return String(localized: "Vivid")
         }
     }
 
@@ -211,11 +211,11 @@ private func formatDuration(_ duration: TimeInterval) -> String {
 
 private func thermalStateText(_ state: ProcessInfo.ThermalState) -> String {
     switch state {
-    case .nominal: return "Cool"
-    case .fair: return "Warm"
-    case .serious: return "Hot"
-    case .critical: return "Critical"
-    @unknown default: return "Unknown"
+    case .nominal: return String(localized: "Cool")
+    case .fair: return String(localized: "Thermal state: warm", defaultValue: "Warm", comment: "Device temperature, not the warm video filter.")
+    case .serious: return String(localized: "Hot")
+    case .critical: return String(localized: "Critical")
+    @unknown default: return String(localized: "Unknown")
     }
 }
 
