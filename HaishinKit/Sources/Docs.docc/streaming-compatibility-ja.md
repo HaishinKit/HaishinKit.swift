@@ -1,10 +1,8 @@
 # HaishinKit for Swift：配信サービス接続検証レポート
 
-**検証日：2026年11月29日（日本時間）** · <doc:streaming-compatibility>
+**検証日：2026年11月30日（日本時間）** · <doc:streaming-compatibility>
 
-**対象リリースバージョン：** 未設定。今回は開発版の予備検証です。
-
-短時間の6ケースで、映像と非無音のステレオ音声の復号を確認しました。再試行と未検証項目は以下に記載します。
+**対象：2.3.3候補版（検証時点では未リリース）。** Main＋Bフレームの出力順序は未解決です。 H.264の6経路とAV1／VP8／VP9の対応経路で映像・ステレオ音声の復号を確認しました。音声パケットの保持と再生開始時計を修正して再試験しました。Bフレームの完全な並べ替えは別の対応です。
 
 ## このレポートの必要性
 
@@ -17,74 +15,111 @@
 
 ## 検証条件
 
-- **配信：** arm64 Mac、macOS 27.2.1 (26B131)。iOS実機は未検証。
-- **受信：** 配信と同じMac。MediaMTX/WHEPはSwift SDK、HLSはFFmpeg 9.0.2。
-- **入力：** Swiftで生成した共通の60秒動画に、配信時刻とフレーム番号を重畳。
-- **映像設定：** SDR H.264 Baseline 3.1、1280×720、30 fps、目標3 Mbps、keyframe間隔2秒、B frameなし。
-- **音声設定：** 48 kHz・2ch・128 kbps。RTMP/SRTはAAC-LC、WHIPはOpus。左440 Hz／右880 Hz。
+- arm64 Mac、macOS 27.2.1 (26B131)、Xcode 27.2。配信と受信は同じMacです。
+- MediaMTX 1.21.4、Cloudflare Stream。SDKで受信し、CloudflareのHLSのみFFmpeg 9.0.2で復号しました。
+- 共通の60秒動画に配信時刻・フレーム番号を重畳。SDR 1280×720、30 fps、目標3 Mbps、keyframe間隔2秒。
+- H.264は原則Baseline 3.1・Bフレームなし。Mainの追加試験は下記参照。AOM／VPXをアプリ全体に登録してAV1／VP8／VP9を選択しました。
+- 48 kHz・2ch・目標128 kbps。RTMP/SRTはAAC-LC、WHIPはOpus。左440 Hz／右880 Hz。
+- ローカル配信35〜50秒、受信20秒（Mainは30秒）。Cloudflareは50秒配信、HLSはメディア15秒、WHEPは20秒観測。方式は順番に実行しました。
 
-遅延は時刻重畳から映像復号までで、実表示は含みません。p95は有効マーカーの95%が収まる値です。同一Macの時計を使い、マーカーの分解能は1 msです。
+## H.264：ローカルと配信サービス
 
-## MediaMTXの接続試験
+### MediaMTX
 
-[MediaMTX v1.21.4](https://github.com/bluenviron/mediamtx/releases/tag/v1.21.4)を配信と同じMacで実行しました。配信は各15秒、受信は1回あたり最大8秒です。
+| 経路 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms |
+|---|---|---:|---:|---:|---:|
+| MediaMTX RTMP → RTMP | 復号を確認 | 544 | 109.1 | 113.0 | 116.5 |
+| MediaMTX SRT → SRT | 復号を確認 | 544 | 386.5 | 391.2 | 395.3 |
+| MediaMTX WHIP → WHEP | 復号を確認 | 547 | 89.6 | 93.6 | 98.0 |
 
-| 配信 → 受信 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms | 時計差補正の誤差 ms |
-|---|---|---:|---:|---:|---:|---|
-| RTMP → RTMP | 復号を確認 | 186 | 16.4 | 22.7 | 98.0 | 同一時計、マーカー分解能1 ms |
-| SRT → SRT | 復号を確認 | 186 | 298.4 | 306.3 | 391.1 | 同一時計、マーカー分解能1 ms |
-| WHIP → WHEP | 復号を確認 | 200 | 17.9 | 26.2 | 115.7 | 同一時計、マーカー分解能1 ms |
+### Cloudflare Stream
 
-**試験設定の調整**
+| 経路 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms |
+|---|---|---:|---:|---:|---:|
+| Cloudflare RTMPS → HLS | 復号を確認 | 270 | 25011.4 | 31574.0 | 32001.2 |
+| Cloudflare SRT → HLS | 復号を確認 | 329 | 9575.5 | 12913.2 | 13437.0 |
+| Cloudflare WHIP → WHEP | 復号を確認 | 544 | 112.0 | 116.7 | 124.2 |
 
-- RTMPはサーバーの準備完了を待つようにして再試験しました。
-- SRTは送信する音声・映像の明示と、試験対象SwiftのURL parserに合うstream ID形式への変更後に再試験しました。
+![H.264経路ごとの遅延中央値とp95。各パネルで軸と単位が異なります。](streaming-local-hosted-latency.png)
 
-## Cloudflare Streamの接続試験
+時刻重畳から復号映像までの遅延です。実表示は含みません。HLSはバッファリングと追い付き復号を含むため、SDKコールバックと性能を直接比較できません。各パネルの軸・単位を分けています。
 
-[Cloudflare Stream](https://www.cloudflare.com/products/stream/)へ、各方式を順番に50秒配信しました。HLSはメディア15秒、WHEPは20秒観測しました。
+## AV1／VP8／VP9
 
-| 配信 → 受信 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms | 時計差補正の誤差 ms |
-|---|---|---:|---:|---:|---:|---|
-| RTMPS → HLS | 復号を確認 | 270 | 27420.9 | 31681.7 | 32109.1 | 同一時計、マーカー分解能1 ms |
-| SRT → HLS | 復号を確認 | 448 | 20215.5 | 22456.4 | 22857.7 | 同一時計、マーカー分解能1 ms |
-| WHIP → WHEP | 復号を確認 | 607 | 23.6 | 32.0 | 118.7 | 同一時計、マーカー分解能1 ms |
+| 経路 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms |
+|---|---|---:|---:|---:|---:|
+| MediaMTX AV1 / Enhanced RTMP | 復号を確認 | 544 | 37.4 | 41.7 | 42.7 |
+| MediaMTX VP9 / Enhanced RTMP | 復号を確認 | 550 | 19.1 | 22.3 | 65.0 |
+| MediaMTX VP8 / WHIP → WHEP | 復号を確認 | 574 | 13.7 | 16.3 | 18.1 |
+| MediaMTX VP9 / WHIP → WHEP | 復号を確認 | 550 | 16.8 | 20.8 | 42.2 |
 
-HLSの値にはバッファリングとsegment到着の影響を含みます。HLSとWHEPを同条件の性能比較には使いません。
+![追加コーデックの確認済み経路における遅延。](streaming-codec-latency.png)
 
-**再試行・除外**
+RTMPのVP8も試しましたが、MediaMTX 1.21.4がfourCC `vp08`を拒否しました。これは未確認の経路であり、成功として数えていません。AV1／VP9のEnhanced RTMPとVP8／VP9のRTC経路は確認済みです。Cloudflareで追加コーデックの対応は検証していません。コーデック間の同一画質比較や処理能力の保証ではありません。
 
-- RTMPSのHLS受信は起動時に失敗し、2回目で成功しました。
-- SRTは送信するメディアの設定修正後に再試験しました。
+## Mainプロファイルと再生順序
 
-### 初回受信時間
+MediaMTXのRTMP読み出しを独立に観測し、実際のMain・Level 3.1・1280×720を確認しました。Bフレーム無効時はB=0、有効時は180フレーム中B=132。PTS/DTSとcomposition offsetは`73a09ab4`で確認しています。後続の`36711adf`はSDK映像受信だけの変更で、配信側は同じです。
 
-受信要求からの時間です。HLS音声はPCMファイルへの初回書き込み検出、WHEP音声は初回復号コールバックで、実音は未計測です。
+### MediaMTX
 
-| 経路 | 初回映像復号 秒 | 初回音声観測 秒 | 音声の観測点 |
+| 経路 | 並べ替え許可 | 有効マーカー | 逆戻り | 測定ソース |
+|---|---|---:|---:|---|
+| MediaMTX RTMP → RTMP | false | 844 | 0 | `36711adf` |
+| MediaMTX RTMP → RTMP | true | 864 | 191 | `36711adf` |
+
+時計修正前は30秒の受信でソース番号が399回逆戻りしました。時計だけを修正した今回の測定では、有効マーカー864個で番号・PTSの逆戻りが191回残りました。映像・音声の復号は確認できましたが、このMain＋Bフレームの経路は出力順序の判定に不合格です。過去のPTSを持つフレームの除外は行わず、シーク・時刻の一周を考慮した並べ替えの完全対応は別PRに分離します。旧案の逆戻り0回という結果は撤回した処理によるもので、現在の候補版の結果としては使用していません。
+
+![H.264 MainのBフレームを含む映像について、修正前後の出力順序を比較。](streaming-main-frame-order.png)
+
+### Cloudflare Stream
+
+Mainを要求したHLS受信は両設定とも2回目で成功しました。初回の受信起動失敗後の再試行です。Cloudflareの入力SPSは直接観測しておらず、受信HLSだけで入力プロファイルを証明していません。
+
+| 経路 | 並べ替え許可 | 有効マーカー | 逆戻り | 測定ソース |
+|---|---|---:|---:|---|
+| Cloudflare RTMPS → HLS | false | 270 | 0 | `c1fb6dc0` |
+| Cloudflare RTMPS → HLS | true | 222 | 0 | `c1fb6dc0` |
+
+## 再開始と初回受信
+
+ローカルのH.264 RTMP/SRT/WHIPは、同じサーバー・パスで停止後に新しいSessionを作り、各2回配信・受信して成功しました。強制的な回線断や同じSessionの自動再接続とは異なる試験です。
+
+| 経路 | 初回映像 秒 | 初回音声 秒 | 音声の観測点 |
 |---|---:|---:|---|
-| RTMPS → HLS | 21.233 | 21.246 | PCMファイルへの初回書き込み検出 |
-| SRT → HLS | 15.643 | 15.648 | PCMファイルへの初回書き込み検出 |
-| WHIP → WHEP | 1.366 | 1.171 | 初回音声復号コールバック |
+| Cloudflare RTMPS → HLS | 20.780 | 20.790 | PCM file write |
+| Cloudflare SRT → HLS | 5.145 | 5.154 | PCM file write |
+| Cloudflare WHIP → WHEP | 3.383 | 1.371 | Decoded callback |
 
-RTMPSは2回目の要求からの値です。初回失敗を含む総起動時間は未集計です。
+受信要求からの時間です。HLS音声は初回PCMファイル書き込み、WHEPは復号コールバックです。RTMPSのHLSは初回起動に失敗して再試行しました。表は成功した要求からの時間で、失敗を含む総時間ではありません。
 
-## 未検証・未計測
+## コールバック間隔
 
-- 長時間安定性、全区間の無欠落、切断・再接続、受信側の復帰時間。
-- 実表示・スピーカー出力、表示フリーズ、音声遅延、A/V同期。
-- 他の端末・回線、帯域・RTT・損失率、全ケースの受信映像形式・bitrate・実FPSの独立した照合。
+![単調時計で計測した映像復号コールバック間隔。破線は30 fpsの33.3 ms。](streaming-callback-intervals.png)
 
-配信完了と動画マーカーの進行を確認しました。音声はPCM量と中央1秒のRMS・左右の周波数で判定しました。結果は記載環境での観測であり、事業者の認定や本番動作の保証ではありません。検証条件と判定はHaishinKitが定めます。
+HLSの追い付き復号は除外しました。軸の範囲は経路ごとに異なります。これは実画面の滑らかさ、表示フリーズ、音声遅延、A/V同期の測定ではありません。
 
-## 計測の補足
+## 発見した不具合と修正
 
-- 測定ソース：[`578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c`](https://github.com/HaishinKit/HaishinKit.swift/commit/578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c)。
-- 素材SHA-256：`9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`。
-- percentileはnearest-rank法。有効マーカー数は全区間の欠落判定ではありません。定常トーンでは音声遅延・A/V同期は測れません。
-- 再現時はソースを固定し、共通素材の生成・ハッシュ確認、方式ごとの逐次送受信を行い、生時刻・PCM判定・再試行・時計差を保存します。
-- レポートと秘匿済みログはローカル保存済みです。公開証拠一式と関連Issueの添付は未完了です。Cloudflareの稼働ソフトウェアの版は未記録です。
+- [#2031](https://github.com/HaishinKit/HaishinKit.swift/pull/2031)：2.3.2の`VideoCodecSettings.init`を関数参照で利用するコードのソース互換性を復元。
+- [#2032](https://github.com/HaishinKit/HaishinKit.swift/pull/2032)：RTMP受信のAACパケットと時刻を非同期処理前に保持。修正前にAV1／VP9経路で失敗した音声トーン判定は修正後に通過。
+- [#2033](https://github.com/HaishinKit/HaishinKit.swift/pull/2033)：映像だけの再生開始時計。フレーム除外は撤回し、AudioPlayerがある場合の時計と過去のPTSの受け入れを維持します。
 
+## 計測の定義と限界
+
+- 同一Macの時計、時刻マーカー分解能1 ms。時計調整の不確かさは未計測。p95はnearest-rank法です。
+- 合格は配信完了、進む映像マーカー、逆戻りなし、PCM量・中央1秒のRMSと左右トーンの判定によります。全区間のフレーム・音声欠落の監査ではありません。
+- 2回のローカル試験のグラフは最後の受信窓を使い、試行を合算していません。新しい受信窓によるばらつきを含みます。
+- 実機、HDR／10 bit、AV1のハードウェア非対応端末での強制ソフトウェアfallback、実表示・スピーカー、A/V同期、長時間、回線損失は未検証です。AV1の受信デコーダー経路は独立に識別していません。
+- 結果は記載環境での観測であり、事業者の認定や本番動作の保証ではありません。Cloudflareの稼働版は未記録です。
+
+## 再現と測定ソース
+
+- 再測定したSDK受信経路：[`36711adf`](https://github.com/HaishinKit/HaishinKit.swift/commit/36711adf8b03b2f2df14fb964cdb4b3edcd94dae)（#2031〜#2033を含む）。Cloudflare RTMPS/SRTのHLS結果は[`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86)。Cloudflare MainのHLS試験は`c1fb6dc0`。後続の変更はSDK映像受信に限定され、このHLS受信と配信には影響しません。
+- VP8/RTMPの拒否を確認した試行は`c1fb6dc0`です。`36711adf`では再試験しておらず、成功した受信経路には含めません。
+- 素材の生成元：`578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c`。SHA-256：`9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`。今回も同じ確認済み素材を再利用しました。
+- [機密情報を除いた測定値](https://github.com/HaishinKit/HaishinKit.swift/blob/4f8e546cf8a1b9a75da4aa5fd68a7fab835fbef5/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json)。
+- ソース固定、素材ハッシュ確認、逐次送受信、PTS/マーカー順序・PCM判定・再試行の記録を行います。機密情報を除いた数値をグラフ化しています。URL・認証情報・録画は掲載しません。
 
 ## 継続への支援
 
