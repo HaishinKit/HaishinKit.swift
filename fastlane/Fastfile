@@ -82,7 +82,7 @@ lane :document do |options|
 
   version = options[:version]
   # Document public modules, not dependency wrappers such as RTC.
-  document_targets = %w[HaishinKit RTMPHaishinKit SRTHaishinKit MoQTHaishinKit RTCHaishinKit VPXHaishinKit AOMHaishinKit]
+  document_targets = %w[HaishinKit LottieHaishinKit RTMPHaishinKit SRTHaishinKit MoQTHaishinKit RTCHaishinKit VPXHaishinKit AOMHaishinKit]
                      .map { |target| "--target #{target}" }.join(' ')
 
   Dir.chdir('..') do

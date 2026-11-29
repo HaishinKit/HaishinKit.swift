@@ -23,6 +23,7 @@ struct PreferenceView: View {
 
     var body: some View {
         Form {
+            Section { SampleLicenseButton() }
             Section {
                 HStack {
                     Text("URL")

@@ -16,6 +16,9 @@ private enum OverlayKind: String, CaseIterable, Identifiable, Sendable {
     case text = "Text"
     case image = "Sample image"
     case video = "Sample video"
+    #if os(iOS)
+    case cat = "8-bit Cat"
+    #endif
 
     var id: String { rawValue }
 }
@@ -252,6 +255,10 @@ private final class PreviewSceneEditor {
             video.isLooping = true
             try video.startReading(AVURLAsset(url: url))
             object = video
+        #if os(iOS)
+        case .cat:
+            object = try await SampleLottie.makeCat(id: id)
+        #endif
         }
         try screen.addChild(object)
         ScreenObjectEditor(screen: screen).move(
