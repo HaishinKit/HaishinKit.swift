@@ -55,7 +55,7 @@ import Testing
         #expect(RTMPVideoMessage(streamId: 1, timestamp: 0, formatDescription: description) == nil)
     }
 
-    @Test(arguments: [false, true]) func streamAcceptsAV1StartingAtZero(registered: Bool) async throws {
+    @Test(arguments: [false, true], [0, 1, 2]) func streamAcceptsAV1StartingAtZero(registered: Bool, invalidConfiguration: Int) async throws {
         let encoder = try AOMVideoEncoder(settings: .init(videoSize: CGSize(width: 64, height: 48)))
         defer { encoder.invalidate() }
         let first = try #require(encoder.encode(frame(0)).first)
@@ -96,6 +96,26 @@ import Testing
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(await stream.info.byteCount == before)
+        if invalidConfiguration != 0 {
+            var invalidFormat: CMVideoFormatDescription?
+            let extensions: CFDictionary? = invalidConfiguration == 2 ?
+                [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["av1C": Data([0])]] as CFDictionary : nil
+            let formatStatus = CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_AV1,
+                width: 64, height: 48, extensions: extensions, formatDescriptionOut: &invalidFormat)
+            #expect(formatStatus == noErr)
+            var timing = CMSampleTimingInfo(duration: .init(value: 1, timescale: 30),
+                presentationTimeStamp: .init(value: 10, timescale: 30), decodeTimeStamp: .invalid)
+            var size = first.totalSampleSize
+            var invalidSample: CMSampleBuffer?
+            let sampleStatus = CMSampleBufferCreateReady(allocator: nil, dataBuffer: first.dataBuffer,
+                formatDescription: try #require(invalidFormat), sampleCount: 1, sampleTimingEntryCount: 1,
+                sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &invalidSample)
+            #expect(sampleStatus == noErr)
+            let invalid = try #require(invalidSample)
+            #expect(RTMPVideoMessage(streamId: 0, timestamp: 0, sampleBuffer: invalid) == nil)
+            await stream.append(invalid)
+            #expect(await stream.info.byteCount == before)
+        }
         await stream.append(registered ? try frame(0) : first)
         let configuration = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: first.formatDescription))
         let coded = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, sampleBuffer: first))
