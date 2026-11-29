@@ -7,9 +7,9 @@ import Testing
 @Suite struct VideoCodecRegistryTests {
     @Test func duplicateIdentifiersAreRejectedAndExplicitSelectionIsAvailable() async throws {
         let registry = VideoCodecRegistry()
-        try await registry.register(TestCodecFactory(identifier: "one"))
-        await #expect(throws: VideoCodecError.duplicateFactory("one")) { try await registry.register(TestCodecFactory(identifier: "one")) }
-        try await registry.register(TestCodecFactory(identifier: "two"))
+        try await registry.register(StubVideoCodecFactory(identifier: "one"))
+        await #expect(throws: VideoCodecError.duplicateFactory("one")) { try await registry.register(StubVideoCodecFactory(identifier: "one")) }
+        try await registry.register(StubVideoCodecFactory(identifier: "two"))
         let automatic = try await registry.make(.av1, operation: .encode)
         await automatic.invalidate()
         await #expect(throws: VideoCodecError.notRegistered) { _ = try await registry.make(.vp8, operation: .encode) }
@@ -19,9 +19,9 @@ import Testing
     }
 
     @Test func instancesOwnTheirStrategyAndDrainOutputBeforeClosing() async throws {
-        let lifetime = CodecLifetime()
+        let lifetime = VideoCodecTestLifetime()
         let registry = VideoCodecRegistry()
-        try await registry.register(TestCodecFactory(identifier: "test", lifetime: lifetime))
+        try await registry.register(StubVideoCodecFactory(identifier: "test", lifetime: lifetime))
         let first = try await registry.make(.av1, operation: .encode)
         let second = try await registry.make(.av1, operation: .encode)
         #expect(lifetime.created == 2)
@@ -77,35 +77,4 @@ import Testing
         #expect(CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image, formatDescription: try #require(format), sampleTiming: &timing, sampleBufferOut: &sample) == noErr)
         return try #require(sample)
     }
-}
-
-private final class CodecLifetime: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-    private var ends = 0
-    var created: Int { lock.withLock { count } }
-    var invalidated: Int { lock.withLock { ends } }
-    func create() { lock.withLock { count += 1 } }
-    func end() { lock.withLock { ends += 1 } }
-}
-private struct TestCodecFactory: VideoCodecFactory {
-    let identifier: String
-    var lifetime = CodecLifetime()
-    var capabilities: VideoCodecCapabilities { .init(encoding: [.av1], decoding: [.av1]) }
-    func make(_ codec: VideoCodecType, operation: VideoCodecOperation, configuration: VideoCodecConfiguration) throws -> any VideoCodec {
-        TestCodec(lifetime)
-    }
-}
-private final class TestCodec: VideoCodec {
-    private let lifetime: CodecLifetime
-    private var pending: CMSampleBuffer?
-    private var closed = false
-    init(_ lifetime: CodecLifetime) { self.lifetime = lifetime; lifetime.create() }
-    deinit { invalidate() }
-    func convert(_ sample: CMSampleBuffer, output: AsyncStream<CMSampleBuffer>.Continuation) throws { pending = sample; output.yield(sample) }
-    func update(_ configuration: VideoCodecConfiguration) throws {
-        if configuration.bitRate <= 0 { throw VideoCodecError.invalidConfiguration }
-    }
-    func finish(output: AsyncStream<CMSampleBuffer>.Continuation) throws { if let pending { output.yield(pending) }; pending = nil }
-    func invalidate() { if !closed { closed = true; pending = nil; lifetime.end() } }
 }
