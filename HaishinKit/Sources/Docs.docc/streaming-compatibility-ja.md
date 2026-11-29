@@ -24,11 +24,18 @@
 
 ## H.264：ローカルと配信サービス
 
+### MediaMTX
+
 | 経路 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms |
 |---|---|---:|---:|---:|---:|
 | MediaMTX RTMP → RTMP | 復号を確認 | 544 | 110.2 | 114.1 | 116.8 |
 | MediaMTX SRT → SRT | 復号を確認 | 544 | 373.4 | 378.3 | 391.4 |
 | MediaMTX WHIP → WHEP | 復号を確認 | 565 | 105.4 | 108.9 | 166.2 |
+
+### Cloudflare Stream
+
+| 経路 | 映像・音声 | 有効マーカー | 中央値 ms | p95 ms | 最大 ms |
+|---|---|---:|---:|---:|---:|
 | Cloudflare RTMPS → HLS | 復号を確認 | 270 | 25011.4 | 31574.0 | 32001.2 |
 | Cloudflare SRT → HLS | 復号を確認 | 329 | 9575.5 | 12913.2 | 13437.0 |
 | Cloudflare WHIP → WHEP | 復号を確認 | 544 | 113.0 | 117.3 | 122.7 |
@@ -52,18 +59,27 @@ RTMPのVP8も試しましたが、MediaMTX 1.21.4がfourCC `vp08`を拒否しま
 
 ## Mainプロファイルと再生順序
 
-MediaMTXのRTMP読み出しを独立に観測し、実際のMain・Level 3.1・1280×720を確認しました。Bフレーム無効時はB=0、有効時は180フレーム中B=132。PTS/DTSとcomposition offsetも確認しています。Cloudflareの入力SPSは直接観測しておらず、受信HLSだけで入力プロファイルを証明していません。
+MediaMTXのRTMP読み出しを独立に観測し、実際のMain・Level 3.1・1280×720を確認しました。Bフレーム無効時はB=0、有効時は180フレーム中B=132。PTS/DTSとcomposition offsetも確認しています。
+
+### MediaMTX
 
 | 経路 | 並べ替え許可 | 有効マーカー | 逆戻り | 測定ソース |
 |---|---|---:|---:|---|
 | MediaMTX RTMP → RTMP | false | 867 | 0 | `73a09ab4` |
 | MediaMTX RTMP → RTMP | true | 867 | 0 | `73a09ab4` |
-| Cloudflare RTMPS → HLS | false | 270 | 0 | `c1fb6dc0` |
-| Cloudflare RTMPS → HLS | true | 222 | 0 | `c1fb6dc0` |
 
 修正前は30秒の受信でソース番号が399回逆戻りしました。映像だけの再生では、最初のフレームまで再生時計を進めず、最後に渡した時刻より古いフレームを除外する修正後、867個の有効マーカーで番号・PTSの逆戻りは0回でした。これは遅延フレームの除外を含み、全フレームを無欠落で復号したという意味ではありません。
 
 ![H.264 MainのBフレームを含む映像について、修正前後の出力順序を比較。](streaming-main-frame-order.png)
+
+### Cloudflare Stream
+
+Mainを要求したHLS受信は両設定とも2回目で成功しました。初回の受信起動失敗後の再試行です。Cloudflareの入力SPSは直接観測しておらず、受信HLSだけで入力プロファイルを証明していません。
+
+| 経路 | 並べ替え許可 | 有効マーカー | 逆戻り | 測定ソース |
+|---|---|---:|---:|---|
+| Cloudflare RTMPS → HLS | false | 270 | 0 | `c1fb6dc0` |
+| Cloudflare RTMPS → HLS | true | 222 | 0 | `c1fb6dc0` |
 
 ## 再開始と初回受信
 
@@ -99,7 +115,8 @@ HLSの追い付き復号は除外しました。軸の範囲は経路ごとに�
 
 ## 再現と測定ソース
 
-- SDK受信経路：[`73a09ab4`](https://github.com/HaishinKit/HaishinKit.swift/commit/73a09ab412a9f58344ae9f99dcfafe75c0adde7c)（#2031〜#2033を含む）。Cloudflare RTMPS/SRTのHLS結果は[`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86)。Cloudflare MainのHLS試験は`c1fb6dc0`。後続の変更はSDK映像受信に限定され、このHLS受信と配信には影響しません。
+- 成功したSDK受信経路：[`73a09ab4`](https://github.com/HaishinKit/HaishinKit.swift/commit/73a09ab412a9f58344ae9f99dcfafe75c0adde7c)（#2031〜#2033を含む）。Cloudflare RTMPS/SRTのHLS結果は[`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86)。Cloudflare MainのHLS試験は`c1fb6dc0`。後続の変更はSDK映像受信に限定され、このHLS受信と配信には影響しません。
+- VP8/RTMPの拒否を確認した試行は`c1fb6dc0`です。`73a09ab4`では再試験しておらず、成功した受信経路には含めません。
 - 素材の生成元：`578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c`。SHA-256：`9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`。今回も同じ確認済み素材を再利用しました。
 - [機密情報を除いた測定値](https://github.com/HaishinKit/HaishinKit.swift/blob/39c6bf4f/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json)。
 - ソース固定、素材ハッシュ確認、逐次送受信、PTS/マーカー順序・PCM判定・再試行の記録を行います。機密情報を除いた数値をグラフ化しています。URL・認証情報・録画は掲載しません。

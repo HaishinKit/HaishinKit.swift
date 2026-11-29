@@ -24,11 +24,18 @@ These cases make tests against real streaming services necessary, including rece
 
 ## H.264: local and hosted services
 
+### MediaMTX
+
 | Route | Video / audio | Valid markers | Median ms | p95 ms | Max ms |
 |---|---|---:|---:|---:|---:|
 | MediaMTX RTMP → RTMP | Decoding verified | 544 | 110.2 | 114.1 | 116.8 |
 | MediaMTX SRT → SRT | Decoding verified | 544 | 373.4 | 378.3 | 391.4 |
 | MediaMTX WHIP → WHEP | Decoding verified | 565 | 105.4 | 108.9 | 166.2 |
+
+### Cloudflare Stream
+
+| Route | Video / audio | Valid markers | Median ms | p95 ms | Max ms |
+|---|---|---:|---:|---:|---:|
 | Cloudflare RTMPS → HLS | Decoding verified | 270 | 25011.4 | 31574.0 | 32001.2 |
 | Cloudflare SRT → HLS | Decoding verified | 329 | 9575.5 | 12913.2 | 13437.0 |
 | Cloudflare WHIP → WHEP | Decoding verified | 544 | 113.0 | 117.3 | 122.7 |
@@ -52,18 +59,27 @@ VP8 over RTMP was attempted, but MediaMTX 1.21.4 rejected fourCC `vp08`. That ro
 
 ## Main profile and presentation order
 
-Independent inspection of the MediaMTX RTMP read stream confirmed Main, Level 3.1, 1280×720. B-frame disabling yielded B=0; enabling yielded B=132 of 180 inspected frames. Packet PTS/DTS and composition offsets were inspected. Cloudflare ingress SPS was not observed; received HLS does not establish the ingress profile.
+Independent inspection of the MediaMTX RTMP read stream confirmed Main, Level 3.1, 1280×720. B-frame disabling yielded B=0; enabling yielded B=132 of 180 inspected frames. Packet PTS/DTS and composition offsets were inspected.
+
+### MediaMTX
 
 | Route | Reordering allowed | Valid markers | Backsteps | Measured source |
 |---|---|---:|---:|---|
 | MediaMTX RTMP → RTMP | false | 867 | 0 | `73a09ab4` |
 | MediaMTX RTMP → RTMP | true | 867 | 0 | `73a09ab4` |
-| Cloudflare RTMPS → HLS | false | 270 | 0 | `c1fb6dc0` |
-| Cloudflare RTMPS → HLS | true | 222 | 0 | `c1fb6dc0` |
 
 Before the fix, source frame numbers stepped backward 399 times in a 30-second receive window. Starting the video-only clock with the first frame and discarding frames older than the last delivered timestamp produced zero marker/PTS backsteps across 867 valid markers. This includes late-frame discards and does not imply lossless delivery of every decoded frame.
 
 ![Before and after presentation order for H.264 Main with B-frames.](streaming-main-frame-order.png)
+
+### Cloudflare Stream
+
+Both requested-Main HLS cases passed on the second receive attempt, after an initial receiver startup failure. Cloudflare ingress SPS was not observed; received HLS does not establish the ingress profile.
+
+| Route | Reordering allowed | Valid markers | Backsteps | Measured source |
+|---|---|---:|---:|---|
+| Cloudflare RTMPS → HLS | false | 270 | 0 | `c1fb6dc0` |
+| Cloudflare RTMPS → HLS | true | 222 | 0 | `c1fb6dc0` |
 
 ## Restart and initial reception
 
@@ -99,7 +115,8 @@ HLS catch-up decoding is excluded. Axis ranges may differ. Callback timing does 
 
 ## Reproduction and measured sources
 
-- SDK receive routes: [`73a09ab4`](https://github.com/HaishinKit/HaishinKit.swift/commit/73a09ab412a9f58344ae9f99dcfafe75c0adde7c), including #2031–#2033. Cloudflare RTMPS/SRT HLS observations use [`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86). Cloudflare Main/HLS observations use `c1fb6dc0`. The later SDK video-receive-only change does not affect those publications or HLS decoding.
+- Successful SDK receive routes: [`73a09ab4`](https://github.com/HaishinKit/HaishinKit.swift/commit/73a09ab412a9f58344ae9f99dcfafe75c0adde7c), including #2031–#2033. Cloudflare RTMPS/SRT HLS observations use [`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86). Cloudflare Main/HLS observations use `c1fb6dc0`. The later SDK video-receive-only change does not affect those publications or HLS decoding.
+- The rejected VP8/RTMP attempt used `c1fb6dc0`; it was not rerun on `73a09ab4` and is not a successful receive route.
 - Fixture generator: `578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c`; SHA-256 `9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`. The same verified fixture was reused.
 - [View sanitized measurements](https://github.com/HaishinKit/HaishinKit.swift/blob/39c6bf4f/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json).
 - Pin sources, verify the fixture hash, run routes sequentially, and retain PTS/marker order, PCM checks and retries. Graphs use sanitized numeric observations. Endpoints, credentials and recordings are excluded.
