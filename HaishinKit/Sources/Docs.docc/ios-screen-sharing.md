@@ -8,10 +8,11 @@ Build **Example iOS** with Xcode 27 or later and run it on an iPhone or iPad
 with iOS/iPadOS 27 or later. Screen capture requires a physical device; the
 Simulator can build the sample but cannot capture a screen.
 
-Select your development team and provision the app with the **Screen Recording**
-capability (`com.apple.developer.screen-recording`). The example includes the
-screen-capture usage description and the `screen-capture` and `audio` background
-modes. Keep these settings in an app that captures the display while backgrounded.
+Select your development team and let Xcode sign the app with a development
+provisioning profile. The example includes the screen-capture usage description
+and the `screen-capture` and `audio` background modes. Keep these settings in an
+app that captures the display while backgrounded. Authorize capture through the
+system picker on the device.
 
 ## Try the example
 
