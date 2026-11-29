@@ -27,7 +27,7 @@ public actor VideoCodecRegistry {
     /// For overlapping formats the first registration wins; an explicit factory identifier can override that choice.
     /// - Parameter factory: A Sendable factory with a stable identifier and nonempty capabilities.
     /// - Throws: `VideoCodecError.invalidFactory` for invalid metadata, or
-    ///   `VideoCodecError.duplicateFactory` when the identifier is already explicitly registered.
+    ///   `VideoCodecError.duplicateFactory` when the identifier is already registered or reserved for the built-in fallback.
     public func register(_ factory: some VideoCodecFactory) throws { try storage.register(factory) }
 
     /// Creates an independent actor-owned codec handle using the first matching factory or VideoToolbox fallback.

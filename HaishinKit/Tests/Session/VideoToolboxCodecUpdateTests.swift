@@ -41,4 +41,22 @@ import VideoToolbox
         #expect(codec.session != nil)
         #expect(!native.invalidated)
     }
+    @Test func notificationDuringUpdateRemainsPendingForTheNextOwnerOperation() throws {
+        let native = FailingVTSession(status: noErr)
+        var configuration = VideoCodecConfiguration()
+        let codec = try VideoToolboxCodec(codec: .h264, operation: .encode, configuration: configuration, initialSession: native)
+        codec.startRunning()
+        defer { codec.stopRunning() }
+        native.onSetOptions = { codec.requestSessionRecreation() }
+        configuration.bitRate += 1000
+        try codec.update(configuration)
+        native.onSetOptions = nil
+        #expect(native.updateCount == 1)
+        configuration.bitRate += 1000
+        try codec.update(configuration)
+        // Pending lifecycle invalidation skips mutation of the old session; next input rebuilds it.
+        #expect(native.updateCount == 1)
+        #expect(codec.settings.bitRate == configuration.bitRate)
+    }
+
 }

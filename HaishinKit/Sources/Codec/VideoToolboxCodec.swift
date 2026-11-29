@@ -13,6 +13,7 @@ final class VideoToolboxCodec {
 
     static let frameInterval: Double = 0.0
 
+    private let pendingLifecycleInvalidation = PendingVideoToolboxInvalidation()
     private var applyingRegisteredConfiguration = false
     var usesStrictConfiguration: Bool { registeredOperation != nil }
 
@@ -143,10 +144,21 @@ final class VideoToolboxCodec {
         return frameInterval <= presentationTimeStamp.seconds - self.presentationTimeStamp.seconds
     }
 
+    /// Registered-mode notifications only touch synchronized pending state. Its operation is immutable after init.
+    /// Legacy notification behavior is retained for a separate existing-bug change.
+    func requestSessionRecreation() {
+        if usesStrictConfiguration { pendingLifecycleInvalidation.request() }
+        else { invalidateSession = true }
+    }
+
+    private func consumeLifecycleInvalidation() {
+        if usesStrictConfiguration, pendingLifecycleInvalidation.consume() { invalidateSession = true }
+    }
+
     #if os(iOS) || os(tvOS) || os(visionOS)
     @objc
     private func applicationWillEnterForeground(_ notification: Notification) {
-        invalidateSession = true
+        requestSessionRecreation()
     }
 
     @objc
@@ -159,7 +171,7 @@ final class VideoToolboxCodec {
         }
         switch type {
         case .ended:
-            invalidateSession = true
+            requestSessionRecreation()
         default:
             break
         }
@@ -221,6 +233,7 @@ extension VideoToolboxCodec: VideoCodecConvertible {
     }
 
     func update(_ configuration: VideoCodecConfiguration) throws {
+        consumeLifecycleInvalidation()
         guard registeredOperation == .encode else { throw VideoCodecError.invalidState }
         let size = configuration.videoSize
         guard size.width.isFinite, size.height.isFinite,
@@ -273,6 +286,7 @@ extension VideoToolboxCodec: VideoCodecConvertible {
     }
 
     func convert(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {
+        consumeLifecycleInvalidation()
         guard let registeredCodec, let registeredOperation, let format = sampleBuffer.formatDescription,
               format.mediaType == .video else { throw VideoCodecError.invalidInput }
         if registeredOperation == .decode {

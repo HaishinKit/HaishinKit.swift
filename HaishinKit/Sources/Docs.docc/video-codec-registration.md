@@ -18,7 +18,7 @@ let capabilities = await VideoCodecRegistry.shared.capabilities
 
 Registration is application-wide, not attached to a StreamSession builder. Perform it before
 creating/configuring streams. Importing a product does not register it automatically. Reusing a
-factory identifier throws `VideoCodecError.duplicateFactory`; keep registration in application
+factory identifier, including the reserved `videotoolbox` fallback identifier, throws `VideoCodecError.duplicateFactory`; keep registration in application
 startup rather than a view's repeating task. For overlapping implementations the first registered
 factory wins. An explicit `codecFactoryIdentifier` can choose another registered implementation.
 

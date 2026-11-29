@@ -63,6 +63,24 @@ import Testing
         #expect(values.allSatisfy { $0.imageBuffer.map { CVPixelBufferGetWidth($0) == 64 && CVPixelBufferGetHeight($0) == 48 } == true })
     }
 
+    @Test func fallbackIdentifierIsReservedAndCancellationRejectsTeardownOutput() async throws {
+        let registry = VideoCodecRegistry()
+        await #expect(throws: VideoCodecError.duplicateFactory("videotoolbox")) {
+            try await registry.register(StubVideoCodecFactory(identifier: "videotoolbox"))
+        }
+        #expect(await registry.factories.isEmpty)
+        let builtin = try await registry.make(.h264, operation: .encode, factoryIdentifier: "videotoolbox")
+        await builtin.invalidate()
+        try await registry.register(StubVideoCodecFactory(identifier: "teardown", emitDuringInvalidate: true))
+        let codec = try await registry.make(.av1, operation: .encode)
+        let output = await codec.outputStream
+        try await codec.append(frame()) // One sample is already enqueued and must remain readable.
+        await codec.invalidate() // The synthetic native teardown tries to emit one more sample.
+        var count = 0
+        for await _ in output { count += 1 }
+        #expect(count == 1)
+    }
+
     private func frame(index: Int = 0, width: Int = 16, height: Int = 16) throws -> CMSampleBuffer {
         var pixel: CVPixelBuffer?
         #expect(CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &pixel) == noErr)

@@ -67,13 +67,14 @@ public actor VideoCodecSession {
     }
 
     /// Cancels without draining, discards native pending work, and closes `outputStream`.
-    /// Repeated calls are safe. This does not close a network session or remove the factory registration.
+    /// Repeated calls are safe. Previously enqueued samples remain readable, but callbacks during teardown are rejected.
+    /// This does not close a network session or remove the factory registration.
     public func invalidate() {
         guard !closed else { return }
         closed = true
+        output.finish()
         strategy?.invalidate()
         strategy = nil
-        output.finish()
     }
 
     deinit { output.finish() }

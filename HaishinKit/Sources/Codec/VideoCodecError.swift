@@ -3,7 +3,7 @@
 public enum VideoCodecError: Swift.Error, Equatable {
     /// A factory has an empty identifier or declares no encoding or decoding support.
     case invalidFactory
-    /// Another explicit registration already uses the associated factory identifier.
+    /// An explicit registration or the implicit built-in fallback already owns the associated identifier.
     case duplicateFactory(String)
     /// No registered or built-in factory matches the requested format, operation, and identifier.
     case notRegistered

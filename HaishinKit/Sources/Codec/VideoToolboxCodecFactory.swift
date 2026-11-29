@@ -1,7 +1,8 @@
 import Foundation
 import VideoToolbox
 
-/// VideoToolbox strategy factory and built-in fallback for the application-wide registry.
+/// VideoToolbox strategy factory and automatic fallback for the application-wide registry.
+/// Its `videotoolbox` identifier is reserved; it need not and cannot be explicitly registered.
 public struct VideoToolboxCodecFactory: VideoCodecFactory {
     /// Stable selection identifier for the built-in fallback: `videotoolbox`.
     public let identifier = "videotoolbox"
