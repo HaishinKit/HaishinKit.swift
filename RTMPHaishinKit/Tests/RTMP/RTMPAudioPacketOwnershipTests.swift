@@ -19,8 +19,11 @@ import Testing
         // Invalid short audio must not access the packet-type byte or create
         // an empty compressed buffer before the valid sequence header arrives.
         for payload in [Data([0xaf]), Data([0xaf, 1])] {
-            var malformed = RTMPChunkMessageHeader()
-            malformed.payload = payload
+            let malformed = RTMPChunkMessageHeader()
+            malformed.messageLength = payload.count
+            let bytes = RTMPChunkBuffer()
+            bytes.put(payload)
+            try malformed.put(bytes, chunkSize: payload.count)
             await batch.dispatch(RTMPAudioMessage(malformed), type: .one)
         }
         await serial.dispatch(header, type: .zero)
