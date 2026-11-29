@@ -59,7 +59,9 @@ import Testing
         try await decoder.finish()
         let values = await frames.value
         #expect(values.count == 3)
-        #expect(values.map(\.presentationTimeStamp).sorted { $0 < $1 } == packets.map(\.presentationTimeStamp).sorted { $0 < $1 })
+        let decodedTimestamps = values.map(\.presentationTimeStamp).sorted { $0 < $1 }
+        let encodedTimestamps = packets.map(\.presentationTimeStamp).sorted { $0 < $1 }
+        #expect(decodedTimestamps == encodedTimestamps)
         #expect(values.allSatisfy { $0.imageBuffer.map { CVPixelBufferGetWidth($0) == 64 && CVPixelBufferGetHeight($0) == 48 } == true })
     }
 
