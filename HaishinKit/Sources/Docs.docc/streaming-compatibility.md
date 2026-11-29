@@ -35,7 +35,7 @@ Latency runs from timestamp overlay to decoded video, before display. p95 means 
 | SRT → SRT | Decoding verified | 186 | 298.4 | 306.3 | 391.1 | Same clock; 1 ms marker resolution |
 | WHIP → WHEP | Decoding verified | 200 | 17.9 | 26.2 | 115.7 | Same clock; 1 ms marker resolution |
 
-**Retries and setup changes**
+**Test setup adjustments**
 
 - RTMP was rerun after adding a wait for server readiness.
 - SRT was rerun after declaring the expected audio/video tracks and using stream IDs compatible with the tested Swift URL parser.
@@ -56,7 +56,6 @@ HLS includes buffering and segment delivery. HLS and WHEP figures are not a like
 
 - RTMPS HLS reception failed at startup, then succeeded on the second attempt.
 - SRT was retested after correcting the expected-track setup.
-- A preliminary WHEP receiver probe crashed while reading a pixel buffer. The probe was fixed before the accepted run.
 
 ### Initial reception
 
