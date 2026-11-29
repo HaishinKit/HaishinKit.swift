@@ -23,6 +23,11 @@ public class ScreenObjectContainer: ScreenObject, ScreenObjectContainerConvertib
         children.count
     }
 
+    override var shouldInvalidateLayout: Bool {
+        get { super.shouldInvalidateLayout || children.contains { $0.shouldInvalidateLayout } }
+        set { super.shouldInvalidateLayout = newValue }
+    }
+
     internal private(set) var children: [ScreenObject] = .init()
 
     /// Adds the specified screen object as a child of the current screen object container.

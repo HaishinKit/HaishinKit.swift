@@ -40,6 +40,8 @@ public struct ScreenObjectFactory {
                 try? container.addChild(make(child))
             }
             screenObject = container
+        case TestSignalScreenObject.type:
+            screenObject = TestSignalScreenObject(id: snapshot.id)
         case ImageScreenObject.type:
             screenObject = ImageScreenObject(id: snapshot.id)
         case TextScreenObject.type:

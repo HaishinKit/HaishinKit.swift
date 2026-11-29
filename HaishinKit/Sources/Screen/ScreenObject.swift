@@ -107,7 +107,12 @@ open class ScreenObject: ScreenObjectConvertible {
         .alpha
     }
 
-    var shouldInvalidateLayout = true
+    private var needsLayout = true
+
+    var shouldInvalidateLayout: Bool {
+        get { needsLayout }
+        set { needsLayout = newValue }
+    }
 
     /// Creates a screen object.
     public init(id: String? = nil) {
