@@ -17,10 +17,16 @@ try await stream.setVideoSettings(.init(
     videoSize: .init(width: 640, height: 480), bitRate: 1_000_000,
     expectedFrameRate: 30, codec: .vp9 // Or .vp8.
 ))
+// Attach your MediaMixer output and wait for its first captured frame to reach stream,
+// or prime input with await stream.append(firstSample), before publishing.
 try await connection.connect("rtmp://localhost/live")
 try await stream.publish("vpx")
-// Attach your MediaMixer output to stream, or append paced captured samples.
+// Continue forwarding paced captured samples.
 ```
+
+Initial video metadata, including numeric `videocodecid`, is generated once inside `publish` and
+requires at least one captured frame to have reached the stream beforehand. Attaching an input
+alone does not guarantee that its first frame has arrived.
 
 For playback, register the factory, construct a connection/stream, attach an output or view, and use
 `RTMPStream.play` normally. No receiver-side encoder settings are needed. Default connections
@@ -32,7 +38,8 @@ supported audio continues while VP8/VP9 video is ignored.
 
 This implementation supports VP8 and VP9 profile 0 with 8-bit SDR 4:2:0 output. Software encoding
 and decoding use the registered VPX implementation. HDR, high-bit-depth decoding, 4:4:4, multitrack
-streaming and automatic tone mapping are not included. SRT and RTC transport support is unchanged.
+streaming and automatic tone mapping are not included. Records explicitly signaling PQ or HLG
+are rejected in this SDR transport path; unspecified transfer characteristics remain accepted. SRT and RTC transport support is unchanged.
 
 The registered input adapter converts/scales BGRA, NV12 and I420 on iOS/tvOS 16+ and macOS 12+.
 iOS/tvOS 15 require prepared video-range I420 at the configured size. Software encoding runs

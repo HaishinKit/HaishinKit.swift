@@ -10,6 +10,7 @@ struct VPDecoderConfigurationRecord {
         guard bytes.count == 12, Array(bytes.prefix(4)) == [1, 0, 0, 0],
               bytes[4] == 0, [0, 10, 11, 20, 21, 30, 31, 40, 41, 50, 51, 52, 60, 61, 62].contains(Int(bytes[5])),
               bytes[6] >> 4 == 8, (bytes[6] >> 1) & 7 <= 1, bytes[9] != 0,
+              bytes[8] != 16, bytes[8] != 18, // PQ and HLG are outside this SDR path.
               bytes[10] == 0, bytes[11] == 0 else { return nil }
         self.data = Data(bytes)
     }

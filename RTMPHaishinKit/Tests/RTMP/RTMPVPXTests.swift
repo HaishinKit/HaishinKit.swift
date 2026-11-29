@@ -48,9 +48,13 @@ import VPXHaishinKit
     @Test func rejectsMalformedRecordsAndHeaders() throws {
         let valid = Data([1, 0, 0, 0, 0, 0, 0x82, 2, 2, 2, 0, 0])
         for size in 0..<12 { #expect(VPDecoderConfigurationRecord(data: Data(valid.prefix(size))) == nil) }
-        for (index, value): (Int, UInt8) in [(0, 2), (3, 1), (4, 2), (5, 99), (6, 0xA2), (6, 0x88), (10, 1), (11, 1)] {
+        for (index, value): (Int, UInt8) in [(0, 2), (3, 1), (4, 2), (5, 99), (6, 0xA2), (6, 0x88), (8, 16), (8, 18), (10, 1), (11, 1)] {
             var data = valid; data[index] = value
             #expect(VPDecoderConfigurationRecord(data: data) == nil)
+        }
+        for transfer: UInt8 in [1, 2, 6, 13] {
+            var sdr = valid; sdr[8] = transfer
+            #expect(VPDecoderConfigurationRecord(data: sdr) != nil)
         }
         let record = try #require(VPDecoderConfigurationRecord(data: valid))
         for codec: RTMPVideoFourCC in [.vp8, .vp9] {
@@ -101,7 +105,9 @@ import VPXHaishinKit
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(await stream.info.byteCount == before)
-        for atom: Data? in [nil, Data([1, 0, 0, 0, 0])] {
+        for atom: Data? in [nil, Data([1, 0, 0, 0, 0]),
+                            Data([1, 0, 0, 0, 0, 0, 0x82, 2, 16, 2, 0, 0]),
+                            Data([1, 0, 0, 0, 0, 0, 0x82, 2, 18, 2, 0, 0])] {
             var invalidFormat: CMVideoFormatDescription?
             let extensions = atom.map { [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: ["vpcC": $0]] as CFDictionary }
             let formatStatus = CMVideoFormatDescriptionCreate(allocator: nil, codecType: format.codecType,
@@ -115,7 +121,10 @@ import VPXHaishinKit
                 formatDescription: try #require(invalidFormat), sampleCount: 1, sampleTimingEntryCount: 1,
                 sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &invalidSample)
             #expect(status == noErr)
-            await stream.append(try #require(invalidSample))
+            let invalid = try #require(invalidSample)
+            #expect(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: invalidFormat) == nil)
+            #expect(RTMPVideoMessage(streamId: 0, timestamp: 0, sampleBuffer: invalid) == nil)
+            await stream.append(invalid)
             #expect(await stream.info.byteCount == before)
         }
         await stream.append(try frame(0))
@@ -151,6 +160,14 @@ import VPXHaishinKit
         await stream.dispatch(status("NetStream.Play.Start"), type: .zero)
         _ = try await playing.value
         let sequence = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: first.formatDescription))
+        for transfer: UInt8 in [16, 18] {
+            var hdrSequence = sequence
+            hdrSequence.payload[5 + 8] = transfer
+            #expect(VPDecoderConfigurationRecord(data: Data(hdrSequence.payload.dropFirst(5))) == nil)
+            await stream.dispatch(hdrSequence, type: .zero)
+            let hdrFrame = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, sampleBuffer: first))
+            await stream.dispatch(hdrFrame, type: .one)
+        }
         await stream.dispatch(sequence, type: .zero)
         for packet in packets {
             let message = try #require(RTMPVideoMessage(streamId: 0, timestamp: 33, sampleBuffer: packet))
