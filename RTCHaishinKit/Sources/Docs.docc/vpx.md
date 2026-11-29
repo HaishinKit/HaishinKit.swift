@@ -45,8 +45,7 @@ VP8 uses [RFC 7741](https://www.rfc-editor.org/rfc/rfc7741.html); VP9 uses
 [RFC 9628](https://www.rfc-editor.org/rfc/rfc9628.html). The receiver checks optional
 payload descriptors, reassembles complete frames, and waits for a new keyframe
 after a fragmented frame is lost. Loss recovery still depends on the sender
-providing periodic keyframes. Codec registration does not add VP8/VP9 support to
-other transports.
+providing periodic keyframes. Transport support remains separate; see the RTMP reference for Enhanced RTMP VP8/VP9 support. SRT does not support these codecs.
 
 Padding-only bandwidth probes advance the RTP sequence without invalidating a
 frame. Sequential SSRC replacement on the same track is accepted at a new frame
@@ -54,7 +53,7 @@ boundary after the active source has sent no media for at least one second. The
 receiver clears the old reassembly state, waits for a valid keyframe, and maps the
 new timestamp origin onto its existing timeline using the elapsed inactivity.
 This does not combine concurrently active sources or enable simulcast.
-VP9 frame headers must indicate profile 0. Keyframe admission is limited to
+VP9 frame headers must indicate profile 0. Each compressed input sample must contain one raw VP9 frame; multi-frame superframes are discarded rather than sent as one RTP picture. Configure other registered encoders for single-frame, low-latency output, as VPXHaishinKit does. Keyframe admission is limited to
 16,777,216 pixels; this check applies to keyframes, not every possible decoder resize.
 
 ## Development verification

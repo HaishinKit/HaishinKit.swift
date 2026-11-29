@@ -215,6 +215,24 @@ import VPXHaishinKit
         #expect(output.video.count == 2)
     }
 
+    @Test func vp9MultiFrameSuperframesAreNotSentAsOnePicture() throws {
+        let sender = RTPVPXPacketizer<Output>(codec: .vp9, ssrc: 9, payloadType: 96)
+        let key = keyframe(.vp9)
+        let delta = Data([0x86])
+        var packets: [RTPPacket] = []
+        // Two frame sizes, one byte each, bracketed by matching markers.
+        let superframe = key + delta + Data([0xc1, UInt8(key.count), UInt8(delta.count), 0xc1])
+        sender.append(try sample(superframe, codec: .vp9, time: .zero)) { packets.append($0) }
+        #expect(packets.isEmpty)
+        // A trailing marker, a mismatched index, or sizes not covering the
+        // payload must not cause false detection of a valid superframe index.
+        for suffix in [Data([0xc1]), Data([0xc0, 9, 1, 0xc1]), Data([0xc1, 8, 1, 0xc1])] {
+            packets.removeAll()
+            sender.append(try sample(key + delta + suffix, codec: .vp9, time: .zero)) { packets.append($0) }
+            #expect(!packets.isEmpty)
+        }
+    }
+
     private func packet(_ payload: Data, sequence: UInt16, timestamp: UInt32 = 90000) -> RTPPacket {
         .init(version: 2, padding: false, extension: false, cc: 0, marker: true, payloadType: 96,
               sequenceNumber: sequence, timestamp: timestamp, ssrc: 9, payload: payload)

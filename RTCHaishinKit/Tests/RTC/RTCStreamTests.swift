@@ -70,6 +70,8 @@ import VPXHaishinKit
             try peer.setLocalDesciption(.offer)
             for _ in 0..<100 where peer.localDescription.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
             #expect(peer.localDescription.contains(codec == .vp8 ? "VP8/90000" : "VP9/90000"))
+            #expect(peer.localDescription.contains("max-fr=30"))
+            #expect(peer.localDescription.contains("max-fs=65536"))
             if codec == .vp9 { #expect(peer.localDescription.contains("profile-id=0")) }
             peer.close()
             await stream.close()
@@ -89,7 +91,7 @@ import VPXHaishinKit
     @Test func publishingConfigurationUsesTheExplicitCodec() {
         for codec in [VideoCodecType.vp8, .vp9] {
             let configuration = RTCTrackConfiguration(mid: "1", streamId: "test", videoCodecSettings: .init(codec: codec))
-            #expect(configuration.profile == (codec == .vp9 ? "profile-id=0" : nil))
+            #expect(configuration.profile == (codec == .vp9 ? "max-fr=30;max-fs=65536;profile-id=0" : "max-fr=30;max-fs=65536"))
             #expect(configuration.pt == 98)
         }
     }
@@ -128,23 +130,6 @@ import VPXHaishinKit
         #expect(await stream.hasEncodedInput)
         await stream.close()
     }
-}
-
-private struct RTCVPXTestFactory: VideoCodecFactory {
-    let identifier = "rtc-vpx-" + UUID().uuidString
-    let capabilities = VPXVideoCodecFactory().capabilities
-    func make(_ codec: VideoCodecType, operation: VideoCodecOperation, configuration: VideoCodecConfiguration) throws -> any VideoCodecConvertible {
-        try VPXVideoCodecFactory().make(codec, operation: operation, configuration: configuration)
-    }
-}
-
-private final class RTCVPXTrackOutput: RTCTrackDelegate {
-    var codecs: [VideoCodecType] = []
-    func track(_ track: RTCTrack, readyStateChanged readyState: RTCTrack.ReadyState) {}
-    func track(_ track: RTCTrack, didOutput buffer: CMSampleBuffer) {
-        if let description = buffer.formatDescription { codecs.append(VideoCodecType(rawValue: description.mediaSubType.rawValue)) }
-    }
-    func track(_ track: RTCTrack, didOutput buffer: AVAudioCompressedBuffer, when: AVAudioTime) {}
 }
 
 private extension RTCStream {

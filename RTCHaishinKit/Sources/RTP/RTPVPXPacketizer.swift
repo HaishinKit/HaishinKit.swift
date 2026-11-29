@@ -277,6 +277,31 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         return CMTime(value: extendedTimestamp, timescale: 90000)
     }
 
+    // A multi-frame superframe needs separate RTP pictures/PictureIDs. Only
+    // recognize a complete index whose little-endian sizes cover the payload;
+    // the same marker byte can occur at the end of an ordinary single frame.
+    private func isMultiFrameSuperframe(_ bytes: Data) -> Bool {
+        guard let marker = bytes.last, marker & 0xe0 == 0xc0 else { return false }
+        let count = Int(marker & 7) + 1
+        let magnitude = Int((marker >> 3) & 3) + 1
+        let indexSize = 2 + count * magnitude
+        guard count > 1, bytes.count >= indexSize else { return false }
+        let indexStart = bytes.count - indexSize
+        guard bytes[indexStart] == marker else { return false }
+        var offset = indexStart + 1
+        var total = 0
+        for _ in 0..<count {
+            var size: UInt64 = 0
+            for shift in 0..<magnitude {
+                size |= UInt64(bytes[offset]) << (shift * 8)
+                offset += 1
+            }
+            guard size > 0, size <= UInt64(indexStart - total) else { return false }
+            total += Int(size)
+        }
+        return total == indexStart
+    }
+
     private func frameHeader(_ bytes: Data) -> FrameHeader {
         func dimensions(_ width: Int32, _ height: Int32) -> FrameHeader {
             // Match the software encoder's supported pixel budget. This bounds
@@ -292,6 +317,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
             return dimensions(Int32(bytes[6]) | Int32(bytes[7] & 0x3f) << 8,
                               Int32(bytes[8]) | Int32(bytes[9] & 0x3f) << 8)
         case .vp9:
+            guard !isMultiFrameSuperframe(bytes) else { return .invalid }
             var bit = 0
             func read(_ count: Int) -> Int? {
                 guard bit + count <= bytes.count * 8 else { return nil }

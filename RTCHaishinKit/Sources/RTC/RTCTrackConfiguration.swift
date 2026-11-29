@@ -49,7 +49,11 @@ extension RTCTrackConfiguration {
         self.name = Self.generateCName()
         self.msid = streamId
         self.trackId = UUID().uuidString
-        self.profile = videoCodecSettings.codec == .vp9 ? "profile-id=0" : nil
+        switch videoCodecSettings.codec {
+        case .vp8: self.profile = "max-fr=30;max-fs=65536"
+        case .vp9: self.profile = "max-fr=30;max-fs=65536;profile-id=0"
+        default: self.profile = nil
+        }
     }
 }
 
