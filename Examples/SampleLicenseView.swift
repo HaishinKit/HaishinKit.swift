@@ -6,7 +6,7 @@ struct SampleLicenseButton: View {
     @State private var showingLicenses = false
 
     var body: some View {
-        Button("Licenses", systemImage: "doc.text") { showingLicenses = true }
+        Button(String(localized: "Licenses", table: "SampleLicenses"), systemImage: "doc.text") { showingLicenses = true }
             .sheet(isPresented: $showingLicenses) {
                 NavigationStack {
                     ScrollView {
@@ -28,10 +28,10 @@ struct SampleLicenseButton: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(24)
                     }
-                    .navigationTitle("Licenses")
+                    .navigationTitle(String(localized: "Licenses", table: "SampleLicenses"))
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showingLicenses = false }
+                            Button(String(localized: "Done", table: "SampleLicenses")) { showingLicenses = false }
                         }
                     }
                 }
@@ -41,7 +41,7 @@ struct SampleLicenseButton: View {
     private var licenseText: String {
         guard let url = Bundle.main.url(forResource: "LottieSampleLicense", withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
-            return String(localized: "License notices could not be loaded.")
+            return String(localized: "License notices could not be loaded.", table: "SampleLicenses")
         }
         return text
     }

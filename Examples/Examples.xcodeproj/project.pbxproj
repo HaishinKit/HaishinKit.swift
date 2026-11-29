@@ -84,6 +84,10 @@
 		D0C900022F20000000941209 /* LottieSampleLicense.txt in Resources */ = {isa = PBXBuildFile; fileRef = D0C700002F20000000941209 /* LottieSampleLicense.txt */; };
 		D0C900032F20000000941209 /* LottieSampleLicense.txt in Resources */ = {isa = PBXBuildFile; fileRef = D0C700002F20000000941209 /* LottieSampleLicense.txt */; };
 		D0C900042F20000000941209 /* LottieSampleLicense.txt in Resources */ = {isa = PBXBuildFile; fileRef = D0C700002F20000000941209 /* LottieSampleLicense.txt */; };
+		D0CB00012F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
+		D0CB00022F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
+		D0CB00032F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
+		D0CB00042F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -145,6 +149,7 @@
 		D0C500002F20000000941209 /* SampleLottie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLottie.swift; sourceTree = SOURCE_ROOT; };
 		D0C600002F20000000941209 /* SampleLicenseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLicenseView.swift; sourceTree = SOURCE_ROOT; };
 		D0C700002F20000000941209 /* LottieSampleLicense.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LottieSampleLicense.txt; sourceTree = SOURCE_ROOT; };
+		D0CA00002F20000000941209 /* SampleLicenses.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = SampleLicenses.xcstrings; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -302,6 +307,7 @@
 				D0C500002F20000000941209 /* SampleLottie.swift */,
 				D0C600002F20000000941209 /* SampleLicenseView.swift */,
 				D0C700002F20000000941209 /* LottieSampleLicense.txt */,
+				D0CA00002F20000000941209 /* SampleLicenses.xcstrings */,
 				BC912A762D12F0600077EFF3 /* Frameworks */,
 				2945CBBE1B4BE66000104112 /* Products */,
 				BC6841632E3CFBE0008FBFEE /* iOS */,
@@ -563,6 +569,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0CB00012F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900012F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D09100032F10000000941209 /* CodecSupport.xcstrings in Resources */,
 				D0C000032F20000000941209 /* 8-bit-cat.json in Resources */,
@@ -575,6 +582,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0CB00042F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900042F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D0C400032F20000000941209 /* 8-bit-cat.json in Resources */,
 				D09100062F10000000941209 /* CodecSupport.xcstrings in Resources */,
@@ -585,6 +593,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0CB00032F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900032F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D0C400022F20000000941209 /* 8-bit-cat.json in Resources */,
 				D09100092F10000000941209 /* CodecSupport.xcstrings in Resources */,
@@ -595,6 +604,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0CB00022F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900022F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D0C400012F20000000941209 /* 8-bit-cat.json in Resources */,
 				D091000C2F10000000941209 /* CodecSupport.xcstrings in Resources */,
@@ -607,7 +617,7 @@
         D08000062F00000000941209 /* Bundle License Notices */ = {
             isa = PBXShellScriptBuildPhase;
             buildActionMask = 2147483647;
-            inputPaths = ("$(SRCROOT)/scripts/generate-macos-licenses.rb", "$(SRCROOT)/../LICENSE.md", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/workspace-state.json", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/checkouts", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/artifacts",);
+            inputPaths = ("$(SRCROOT)/scripts/generate-macos-licenses.rb", "$(SRCROOT)/../LICENSE.md", "$(SRCROOT)/LottieSampleLicense.txt", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/workspace-state.json", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/checkouts", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/artifacts",);
             name = "Bundle License Notices";
             outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ThirdPartyLicenses.json",);
             runOnlyForDeploymentPostprocessing = 0;

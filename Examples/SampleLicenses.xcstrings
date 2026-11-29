@@ -1,0 +1,15 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Done" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "完了" } } }
+    },
+    "License notices could not be loaded." : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "ライセンス情報を読み込めませんでした。" } } }
+    },
+    "Licenses" : {
+      "localizations" : { "ja" : { "stringUnit" : { "state" : "translated", "value" : "ライセンス" } } }
+    }
+  },
+  "version" : "1.0"
+}
