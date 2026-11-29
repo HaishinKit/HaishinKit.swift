@@ -136,7 +136,7 @@ extension RTCStream: _Stream {
     /// - Parameter videoSettings: Settings that select H.264 encoding.
     /// - Throws: An error if the selected codec is not H.264.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
-        if let codec = videoSettings.codec, codec.rawValue != videoSettings.format.codecType {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264]).contains(codec) {
             throw Error.unsupportedCodec
         }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {

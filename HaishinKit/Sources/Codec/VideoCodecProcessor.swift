@@ -19,6 +19,7 @@ final class VideoCodecProcessor {
             if self.settings.codec == codec, self.settings.codecFactoryIdentifier == settings.codecFactoryIdentifier,
                self.settings.videoSize == settings.videoSize,
                self.settings.maxKeyFrameIntervalDuration == settings.maxKeyFrameIntervalDuration,
+               self.settings.scalingMode == settings.scalingMode,
                self.settings.bitRateMode == settings.bitRateMode, let strategy {
                 try strategy.update(configuration)
             } else {
@@ -76,6 +77,6 @@ extension VideoCodecSettings {
     package var codecConfiguration: VideoCodecConfiguration {
         .init(videoSize: videoSize, bitRate: bitRate, expectedFrameRate: expectedFrameRate ?? 30,
               maxKeyFrameIntervalDuration: maxKeyFrameIntervalDuration,
-              bitRateMode: bitRateMode == .average ? .average : .constant)
+              bitRateMode: bitRateMode == .average ? .average : .constant, scalingMode: scalingMode)
     }
 }

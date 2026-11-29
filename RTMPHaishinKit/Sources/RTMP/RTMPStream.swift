@@ -763,7 +763,7 @@ extension RTMPStream: _Stream {
     }
 
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
-        if let codec = videoSettings.codec, codec.rawValue != videoSettings.format.codecType {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .hevc]).contains(codec) {
             throw Error.unsupportedCodec
         }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {

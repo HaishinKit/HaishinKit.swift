@@ -13,7 +13,8 @@ public actor VideoCodecRegistry {
     public init() {}
 
     public var factories: [VideoCodecFactoryInfo] { storage.snapshot.map(\.info) }
-    public var capabilities: VideoCodecCapabilities {
+    public var capabilities: VideoCodecCapabilities { availableCapabilities }
+    package nonisolated var availableCapabilities: VideoCodecCapabilities {
         var encoding = VideoToolboxCodecFactory().capabilities.encoding
         var decoding = VideoToolboxCodecFactory().capabilities.decoding
         for entry in storage.snapshot {

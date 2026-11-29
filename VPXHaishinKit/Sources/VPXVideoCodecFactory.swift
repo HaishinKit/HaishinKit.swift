@@ -1,7 +1,7 @@
 import CoreMedia
 import HaishinKit
 
-/// Registers optional 8-bit VP8 and VP9 strategies with one StreamSession builder.
+/// Registers optional 8-bit VP8 and VP9 strategies once for the application.
 public struct VPXVideoCodecFactory: VideoCodecFactory {
     public let identifier = "vpx"
     public let capabilities = VideoCodecCapabilities(encoding: [.vp8, .vp9], decoding: [.vp8, .vp9])
@@ -20,19 +20,25 @@ public struct VPXVideoCodecFactory: VideoCodecFactory {
 
 private final class VPXCodec: VideoCodec {
     private let format: VPXVideoCodecSettings.Format
+    private let converter: VideoCodecInputConverter?
+    private let scalingMode: VideoCodecSettings.ScalingMode
     private let encoder: VPXVideoEncoder?
     private let decoder: VPXVideoDecoder?
     init(format: VPXVideoCodecSettings.Format, operation: VideoCodecOperation, configuration: VideoCodecConfiguration) throws {
         self.format = format
+        scalingMode = configuration.scalingMode
+        converter = operation == .encode ? try VideoCodecInputConverter(videoSize: configuration.videoSize, scalingMode: configuration.scalingMode) : nil
         encoder = operation == .encode ? try VPXVideoEncoder(settings: configuration.vpxSettings(format)) : nil
         decoder = operation == .decode ? try VPXVideoDecoder(format: format) : nil
     }
     func convert(_ sampleBuffer: CMSampleBuffer, output: AsyncStream<CMSampleBuffer>.Continuation) throws {
-        let samples = try encoder?.encode(sampleBuffer) ?? decoder?.decode(sampleBuffer) ?? []
+        let input = try converter?.convert(sampleBuffer) ?? sampleBuffer
+        let samples = try encoder?.encode(input) ?? decoder?.decode(input) ?? []
         for sample in samples { output.yield(sample) }
     }
     func update(_ configuration: VideoCodecConfiguration) throws {
         guard let encoder else { throw VideoCodecError.invalidState }
+        guard configuration.scalingMode == scalingMode else { throw VideoCodecError.invalidConfiguration }
         try encoder.update(configuration.vpxSettings(format))
     }
     func finish(output: AsyncStream<CMSampleBuffer>.Continuation) throws {

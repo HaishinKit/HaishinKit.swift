@@ -175,7 +175,7 @@ extension SRTStream: _Stream {
     /// - Parameter videoSettings: Settings that select H.264 or HEVC encoding.
     /// - Throws: `Error.unsupportedCodec` if the selected codec is not supported.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
-        if let codec = videoSettings.codec, codec.rawValue != videoSettings.format.codecType {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .hevc]).contains(codec) {
             throw Error.unsupportedCodec
         }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
