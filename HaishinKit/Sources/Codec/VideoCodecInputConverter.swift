@@ -5,7 +5,7 @@ import VideoToolbox
 /// Serial-executor helper for optional 8-bit SDR software codecs.
 /// Converts/scales BGRA, NV12 or I420 into video-range I420; HDR is rejected.
 public final class VideoCodecInputConverter {
-    private let transfer: VTPixelTransferSession
+    private let transfer: (any VideoCodecPixelTransfer)?
     private let pool: CVPixelBufferPool
     private let size: CGSize
 
@@ -17,12 +17,8 @@ public final class VideoCodecInputConverter {
               Int(videoSize.width).isMultiple(of: 2), Int(videoSize.height).isMultiple(of: 2),
               videoSize.width * videoSize.height <= 16_777_216 else { throw VideoCodecError.invalidConfiguration }
         size = videoSize
-        var session: VTPixelTransferSession?
-        let status = VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session)
-        guard status == noErr, let session else { throw VideoCodecError.invalidConfiguration }
-        transfer = session
-        guard VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode,
-                                   value: scalingMode.rawValue as CFString) == noErr else { throw VideoCodecError.invalidConfiguration }
+        if #available(iOS 16, tvOS 16, *) { transfer = try NativeVideoCodecPixelTransfer(scalingMode: scalingMode) }
+        else { transfer = nil }
         var result: CVPixelBufferPool?
         let attributes: [CFString: Any] = [kCVPixelBufferWidthKey: Int(videoSize.width), kCVPixelBufferHeightKey: Int(videoSize.height),
                                          kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8Planar]
@@ -31,7 +27,6 @@ public final class VideoCodecInputConverter {
         }
         pool = result
     }
-    deinit { VTPixelTransferSessionInvalidate(transfer) }
 
     public func convert(_ sample: CMSampleBuffer) throws -> CMSampleBuffer {
         guard let source = sample.imageBuffer, let description = sample.formatDescription, !description.isHDR else { throw VideoCodecError.invalidInput }
@@ -42,8 +37,8 @@ public final class VideoCodecInputConverter {
            CVPixelBufferGetWidth(source) == Int(size.width), CVPixelBufferGetHeight(source) == Int(size.height) { return sample }
         var destination: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &destination) == kCVReturnSuccess, let destination else { throw VideoCodecError.invalidInput }
-        let status = VTPixelTransferSessionTransferImage(transfer, from: source, to: destination)
-        guard status == noErr else { throw VideoCodecError.invalidInput }
+        guard let transfer else { throw VideoCodecError.invalidInput }
+        try transfer.convert(source, to: destination)
         var outputFormat: CMFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: destination, formatDescriptionOut: &outputFormat) == noErr,
               let outputFormat else { throw VideoCodecError.invalidInput }
@@ -52,5 +47,27 @@ public final class VideoCodecInputConverter {
         guard CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: destination, formatDescription: outputFormat,
                                                        sampleTiming: &timing, sampleBufferOut: &output) == noErr, let output else { throw VideoCodecError.invalidInput }
         return output
+    }
+}
+
+private protocol VideoCodecPixelTransfer: AnyObject {
+    func convert(_ source: CVPixelBuffer, to destination: CVPixelBuffer) throws
+}
+
+@available(iOS 16, tvOS 16, *)
+private final class NativeVideoCodecPixelTransfer: VideoCodecPixelTransfer {
+    private let session: VTPixelTransferSession
+    init(scalingMode: VideoCodecSettings.ScalingMode) throws {
+        var result: VTPixelTransferSession?
+        guard VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &result) == noErr, let result else {
+            throw VideoCodecError.invalidConfiguration
+        }
+        session = result
+        guard VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode,
+                                   value: scalingMode.rawValue as CFString) == noErr else { throw VideoCodecError.invalidConfiguration }
+    }
+    deinit { VTPixelTransferSessionInvalidate(session) }
+    func convert(_ source: CVPixelBuffer, to destination: CVPixelBuffer) throws {
+        guard VTPixelTransferSessionTransferImage(session, from: source, to: destination) == noErr else { throw VideoCodecError.invalidInput }
     }
 }

@@ -220,6 +220,7 @@ extension VideoToolboxCodec: VideoCodec {
             throw VideoCodecError.invalidConfiguration
         }
         var next = settings
+        next.scalingMode = configuration.scalingMode
         next.videoSize = size
         next.bitRate = configuration.bitRate
         next.expectedFrameRate = configuration.expectedFrameRate
@@ -239,7 +240,7 @@ extension VideoToolboxCodec: VideoCodec {
               format.mediaType == .video else { throw VideoCodecError.invalidInput }
         if registeredOperation == .decode {
             guard sampleBuffer.imageBuffer == nil, format.mediaSubType.rawValue == registeredCodec.rawValue else { throw VideoCodecError.invalidInput }
-        } else if sampleBuffer.imageBuffer == nil { throw VideoCodecError.invalidInput }
+        } else if sampleBuffer.imageBuffer == nil || format.isHDR { throw VideoCodecError.invalidInput }
         if !isRunning { startRunning() }
         inputFormat = format
         if invalidateSession {

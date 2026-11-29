@@ -103,6 +103,7 @@ try session.connect {
 ### Codec capabilities
 
 - <doc:av1-playback>
+- <doc:video-codec-registration>
 
 ### Example applications
 

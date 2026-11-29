@@ -6,11 +6,12 @@ Standalone software AV1 encoding and decoding.
     @PageImage(purpose: card, source: "aomhaishinkit-card.png", alt: "AV1 video frame divided into coding blocks")
 }
 
-This optional product exposes ``AOMVideoEncoder``, ``AOMVideoDecoder``, and
-``AOMVideoCodecSettings`` without depending on the `HaishinKit` target. Applications
-such as VQMetrix can call it directly. The existing `VideoCodec`, codec registration,
-MediaMixer, and RTC/RTMP/SRT pipelines are unchanged; importing this product does not
-add AV1 transport support.
+This optional product retains its standalone encoder/decoder API and adds
+``AOMVideoCodecFactory`` for application-wide registration with the common `VideoCodec` interface.
+The optional product depends on HaishinKit; the core target does not depend on the native codec.
+Registering a factory does not enable E-RTMP, SRT or RTC transport support.
+See [video codec registration](https://docs.haishinkit.com/swift/latest/documentation/haishinkit/video-codec-registration)
+for lifecycle, internal selection and input conversion.
 
 ## Installation
 

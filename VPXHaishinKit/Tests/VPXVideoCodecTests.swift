@@ -2,7 +2,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import Testing
-import HaishinKit
+@testable import HaishinKit
 import VPXHaishinKit
 
 @Suite struct VPXVideoCodecTests {
@@ -140,7 +140,7 @@ import VPXHaishinKit
             let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
             for index in 0..<4 {
                 if index == 2 { configuration.bitRate = 500_000; try await encoder.update(configuration) }
-                try await encoder.append(frame(index: index))
+                try await encoder.append(frame(index: index, width: index == 0 ? 128 : 64, height: index == 0 ? 96 : 48, bgra: index == 0))
             }
             try await encoder.finish()
             let packets = await read.value
@@ -162,6 +162,31 @@ import VPXHaishinKit
             let separate = try await registry.make(type, operation: .encode, configuration: configuration)
             try await separate.append(frame(index: 0))
             await separate.invalidate()
+        }
+    }
+
+    @Test
+    func applicationRegistrationSelectsTheInternalStrategy() async throws {
+        try await VideoCodecRegistry.shared.register(VPXVideoCodecFactory())
+        for codec: VideoCodecType in [.vp8, .vp9] {
+            let outgoing = OutgoingStream()
+            try outgoing.setVideoSettings(.init(videoSize: .init(width: 64, height: 48), bitRate: 300_000, codec: codec))
+            let output = outgoing.videoOutputStream
+            let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
+            outgoing.startRunning()
+            for index in 0..<4 { outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true)) }
+            outgoing.stopRunning()
+            let packets = await read.value
+            #expect(packets.count == 4)
+            #expect(packets.allSatisfy { $0.formatDescription.map { CMFormatDescriptionGetMediaSubType($0) == codec.rawValue } == true })
+            let decoder = try await VideoCodecRegistry.shared.make(codec, operation: .decode)
+            let decoded = await decoder.outputStream
+            let frames = Task { var values: [CMSampleBuffer] = []; for await sample in decoded { values.append(sample) }; return values }
+            for packet in packets { try await decoder.append(packet) }
+            try await decoder.finish()
+            let values = await frames.value
+            #expect(values.count == 4)
+            #expect(values.allSatisfy { $0.imageBuffer.map { CVPixelBufferGetWidth($0) == 64 && CVPixelBufferGetHeight($0) == 48 } == true })
         }
     }
 

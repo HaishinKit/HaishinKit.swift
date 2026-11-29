@@ -33,9 +33,6 @@ package final class OutgoingStream {
         get {
             videoCodec.settings
         }
-        set {
-            try? videoCodec.configure(newValue)
-        }
     }
 
     package func setVideoSettings(_ settings: VideoCodecSettings) throws { try videoCodec.configure(settings) }

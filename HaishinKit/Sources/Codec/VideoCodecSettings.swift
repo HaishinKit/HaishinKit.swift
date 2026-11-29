@@ -91,7 +91,11 @@ public struct VideoCodecSettings: Codable, Sendable {
     }
 
     /// Explicit bitstream selection. Nil preserves profileLevel-based VideoToolbox behavior.
-    public var codec: VideoCodecType?
+    public var codec: VideoCodecType? {
+        didSet {
+            format = codec == .hevc || (codec == nil && profileLevel.contains("HEVC")) ? .hevc : .h264
+        }
+    }
     /// Optional strategy identifier when multiple factories support the same codec.
     public var codecFactoryIdentifier: String?
 
@@ -103,7 +107,7 @@ public struct VideoCodecSettings: Codable, Sendable {
     /// Use `kVTProfileLevel_HEVC_Main10_AutoLevel` for HDR (HLG) streaming.
     public var profileLevel: String {
         didSet {
-            if profileLevel.contains("HEVC") {
+            if codec == .hevc || (codec == nil && profileLevel.contains("HEVC")) {
                 format = .hevc
             } else {
                 format = .h264
@@ -168,7 +172,7 @@ public struct VideoCodecSettings: Codable, Sendable {
         self.isLowLatencyRateControlEnabled = isLowLatencyRateControlEnabled
         self.isHardwareAcceleratedEnabled = isHardwareAcceleratedEnabled
         self.expectedFrameRate = expectedFrameRate
-        if profileLevel.contains("HEVC") {
+        if codec == .hevc || (codec == nil && profileLevel.contains("HEVC")) {
             self.format = .hevc
         }
     }

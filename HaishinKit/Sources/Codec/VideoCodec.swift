@@ -37,7 +37,7 @@ public struct VideoCodecConfiguration: Codable, Sendable, Equatable {
 }
 
 /// Interchangeable video processing strategy. Calls on one instance must be serialized.
-/// Native instances stay inside VideoCodecSession; they need not be Sendable.
+/// Native instances stay on their owning stream executor or VideoCodecSession; they need not be Sendable.
 public protocol VideoCodec: AnyObject {
     /// Converts input, emitting zero or more owned samples. Asynchronous output is allowed.
     /// Input pixel formats and bit-depth limits are implementation-specific.
