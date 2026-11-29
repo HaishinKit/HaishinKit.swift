@@ -243,6 +243,7 @@ struct SceneObjectInspector: View {
     @ObservedObject var model: SceneEditorModel
     @State private var draft: StudioLayer?
     @State private var webPage: StudioLayer?
+    @State private var baseline: StudioLayer?
     @FocusState private var editing: Bool
     private var canvasWidth: Double { Double(model.scene.canvasWidth ?? 1280) }
     private var canvasHeight: Double { Double(model.scene.canvasHeight ?? 720) }
@@ -303,12 +304,18 @@ struct SceneObjectInspector: View {
                 Text(String(localized: "Select an object in the list or preview.")).font(.callout).foregroundStyle(.secondary)
             }
         }
-        .onAppear { draft = model.selectedLayer }
+        .onAppear { draft = model.selectedLayer; baseline = model.selectedLayer }
         .onChange(of: model.selectedObjectID) { _, _ in
             editing = false
             draft = model.selectedLayer
+            baseline = model.selectedLayer
         }
-        .onChange(of: model.selectedLayer) { _, value in if !editing { draft = value } }
+        .onChange(of: model.selectedLayer) { _, value in
+            if value?.kind == .webView {
+                draft = value?.preservingWebLayoutDraft(draft, comparedTo: baseline)
+            } else if !editing { draft = value }
+            baseline = value
+        }
         .sheet(item: $webPage) { layer in
             SceneWebPageEditor(initial: layer.webPageSettings) { settings in
                 model.updateWebPage(id: layer.id, settings: settings)
@@ -358,9 +365,10 @@ private struct SceneWebPageEditor: View {
     @State private var html: String
     @State private var frameRate: Int
     @State private var usesHTML: Bool
-    let onApply: (StudioWebPageSettings) -> Void
+    @State private var saveError: String?
+    let onApply: (StudioWebPageSettings) -> String?
 
-    init(initial: StudioWebPageSettings, onApply: @escaping (StudioWebPageSettings) -> Void) {
+    init(initial: StudioWebPageSettings, onApply: @escaping (StudioWebPageSettings) -> String?) {
         _url = State(initialValue: initial.url)
         _html = State(initialValue: initial.html)
         _frameRate = State(initialValue: min(30, max(1, initial.frameRate)))
@@ -398,12 +406,16 @@ private struct SceneWebPageEditor: View {
                 Stepper(value: $frameRate, in: 1...30) { Text(String(localized: "Snapshot rate: \(frameRate) fps")) }
             }
             if let validationMessage { Text(validationMessage).font(.callout).foregroundStyle(.red) }
+            if let saveError { Text(saveError).font(.callout).foregroundStyle(.red) }
             Text(String(localized: "Web page audio is not included. Transparent page backgrounds are opaque on macOS."))
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button(String(localized: "Cancel"), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(String(localized: "Apply web page")) { onApply(settings); dismiss() }
+                Button(String(localized: "Apply web page")) {
+                    saveError = onApply(settings)
+                    if saveError == nil { dismiss() }
+                }
                     .keyboardShortcut(.defaultAction).disabled(validationMessage != nil)
             }
         }.padding(24).frame(minWidth: 520, idealWidth: 620, minHeight: 340)

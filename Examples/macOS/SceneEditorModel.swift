@@ -66,6 +66,18 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     }
 
     var keepsImageAspectRatio: Bool { kind == .image && (imageAspectRatioLocked ?? true) }
+
+    // Page edits must not discard a layout draft or let that draft restore old page content.
+    func preservingWebLayoutDraft(_ draft: StudioLayer?, comparedTo baseline: StudioLayer?) -> StudioLayer {
+        guard kind == .webView, let draft, let baseline, draft.id == id, baseline.id == id else { return self }
+        var result = self
+        if draft.name != baseline.name { result.name = draft.name }
+        if draft.x != baseline.x { result.x = draft.x }
+        if draft.y != baseline.y { result.y = draft.y }
+        if draft.width != baseline.width { result.width = draft.width }
+        if draft.height != baseline.height { result.height = draft.height }
+        return result
+    }
 }
 
 struct StudioWebPageSettings: Equatable, Sendable {
@@ -725,12 +737,22 @@ final class SceneEditorModel: ObservableObject {
         }
     }
 
-    func updateWebPage(id: String, settings: StudioWebPageSettings) {
-        guard let layer = scene.layers.first(where: { $0.id == id }), layer.kind == .webView else { return }
-        if let message = settings.validationMessage { errorMessage = message; return }
+    @discardableResult
+    func updateWebPage(id: String, settings: StudioWebPageSettings) -> String? {
+        guard !busy, let index = scene.layers.firstIndex(where: { $0.id == id && $0.kind == .webView }) else {
+            return String(localized: "The scene changed. Reopen the page editor.")
+        }
+        let layer = scene.layers[index]
+        if let message = settings.validationMessage { return message }
         var updated = layer
         updated.webPageSettings = settings
+        var candidate = scene
+        candidate.layers[index] = updated
+        do {
+            try SceneFileDocument.validate(SceneSnapshotCodec.snapshot(candidate), resources: [:], allowMissingResources: true)
+        } catch { return error.localizedDescription }
         updateLayer(updated)
+        return nil
     }
 
     func removeLayer(_ id: String) {

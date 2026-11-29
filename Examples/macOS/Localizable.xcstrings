@@ -3130,6 +3130,38 @@
           }
         }
       }
+    },
+    "The scene changed. Reopen the page editor.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The scene changed. Reopen the page editor."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンが変更されました。ページ編集を開き直してください。"
+          }
+        }
+      }
+    },
+    "Scene JSON must be 4 MiB or smaller. Reduce the inline HTML.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scene JSON must be 4 MiB or smaller. Reduce the inline HTML."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンのJSONは4 MiB以下にしてください。HTMLを短くしてください。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

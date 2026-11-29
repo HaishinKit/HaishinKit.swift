@@ -72,6 +72,17 @@ struct MacWebScenePreviewChecks {
         precondition(node.elements["html"] == "" && node.elements["url"] == "https://example.com/overlay", "Updated page settings were not saved")
         precondition(StudioWebPageSettings(url: "file:///tmp/page").validationMessage != nil, "Invalid URL was accepted")
         precondition(StudioWebPageSettings.example.validationMessage == nil, "Example page was rejected")
+        let baseline = editor.selectedLayer!
+        var draft = baseline
+        draft.name = "Pending name"
+        draft.width = 500
+        var changed = baseline
+        changed.webPageSettings = .example
+        let merged = changed.preservingWebLayoutDraft(draft, comparedTo: baseline)
+        precondition(merged.name == "Pending name" && merged.width == 500 && merged.webPageSettings == .example, "Page updates discarded the layout draft")
+        let oversized = StudioWebPageSettings(html: String(repeating: "x", count: 4 * 1024 * 1024))
+        precondition(editor.updateWebPage(id: addedID, settings: oversized) != nil, "Unexportable HTML was accepted")
+        precondition(!editor.busy && editor.selectedLayer?.webPageSettings != oversized, "Rejected HTML changed the scene")
         await editor.stop()
         print("PASS: preview rollback/switch/delete and WebView addition, editing, validation and scene persistence")
     }

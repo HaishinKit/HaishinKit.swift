@@ -60,6 +60,11 @@ struct SceneFileDocument: FileDocument, Sendable {
     }
 
     static func validate(_ root: ScreenObjectSnapshot, resources: [String: Data], allowMissingResources: Bool = false) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard try encoder.encode(root).count <= 4 * 1024 * 1024 else {
+            throw SceneFileError(message: String(localized: "Scene JSON must be 4 MiB or smaller. Reduce the inline HTML."))
+        }
         guard Set(resources.keys.map { $0.precomposedStringWithCanonicalMapping.lowercased().uppercased().lowercased().precomposedStringWithCanonicalMapping }).count == resources.count,
             resources.keys.allSatisfy(safeFilename), resources.count <= 256,
             resources.values.reduce(0, { $0 + $1.count }) <= SceneFile.maximumResourceBytes
