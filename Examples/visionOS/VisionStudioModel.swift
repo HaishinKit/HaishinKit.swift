@@ -7,6 +7,7 @@ import SRTHaishinKit
 /// A window owns its connection; editing the endpoint never changes a running session.
 @MainActor
 final class VisionStudioModel: ObservableObject {
+    @Published var softwareVideoCodec: SampleSoftwareVideoCodec = .system
     @Published var server = Preference.default.uri
     @Published var publishing = UserDefaults.standard.bool(forKey: "visionos.studio.publishing") {
         didSet { UserDefaults.standard.set(publishing, forKey: "visionos.studio.publishing") }
@@ -83,6 +84,7 @@ final class VisionStudioModel: ObservableObject {
                 #if targetEnvironment(simulator)
                 video.isHardwareAcceleratedEnabled = false
                 #endif
+                softwareVideoCodec.apply(to: &video)
                 try await media.setVideoSettings(video)
                 try await media.setAudioSettings(.init(bitRate: 128_000, sampleRate: 48_000))
                 if let srt = media as? SRTStream {

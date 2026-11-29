@@ -64,7 +64,7 @@ struct ContentView: View {
 
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(visionText(model.publishing ? "1280 × 720 · 30 fps · H.264 / AAC" : "Source")).font(.caption).foregroundStyle(.secondary)
+                    Text(model.publishing ? "1280 × 720 · 30 fps · \(model.softwareVideoCodec == .system ? "H.264" : model.softwareVideoCodec.label) / AAC" : visionText("Source")).font(.caption).foregroundStyle(.secondary)
                     // Never display stream keys, credentials or SRT query options in the main window.
                     Text(model.sourceLabel).font(.headline).lineLimit(1).truncationMode(.middle)
                 }
@@ -126,6 +126,9 @@ struct ContentView: View {
                 Text(visionText("Server URL")).font(.headline)
                 TextField("rtmp://server/live", text: $model.server)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            if model.publishing {
+                SampleSoftwareCodecPicker(selection: $model.softwareVideoCodec).disabled(model.active || model.busy)
             }
             if model.usesRTMP {
                 Text(visionText("Use one application path in the RTMP server URL (for example, /live). Put stream path components in Stream name / key."))

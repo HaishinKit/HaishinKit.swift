@@ -58,6 +58,16 @@ final class PreferenceViewModel: ObservableObject {
         }
     }
 
+    @Published var softwareVideoCodec: SampleSoftwareVideoCodec = .system {
+        didSet {
+            if softwareVideoCodec != .system {
+                isHDREnabled = false
+                isLowLatencyRateControlEnabled = false
+                if bitRateMode != .average && bitRateMode != .constant { bitRateMode = .average }
+            }
+        }
+    }
+
     // MARK: - VideoCodecSettings.
     @Published var bitRateMode: VideoCodecSettings.BitRateMode = .average {
         didSet {
@@ -145,6 +155,7 @@ final class PreferenceViewModel: ObservableObject {
         var newSettings = settings
         newSettings.bitRateMode = bitRateMode
         newSettings.isLowLatencyRateControlEnabled = isLowLatencyRateControlEnabled
+        softwareVideoCodec.apply(to: &newSettings)
         return newSettings
     }
 

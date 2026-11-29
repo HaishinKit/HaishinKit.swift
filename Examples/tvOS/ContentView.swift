@@ -238,6 +238,7 @@ struct ContentView: View {
             }
             Button("Evaluate in VQMetrix", systemImage: "chart.xyaxis.line") { showQuality = true }
                 .disabled(!studio.canStart)
+            SampleSoftwareCodecPicker(selection: $studio.softwareVideoCodec).disabled(!studio.canConfigure)
             Picker("Video bitrate", selection: $studio.videoBitRate) {
                 Text("1 Mbps").tag(1_000_000)
                 Text("2.5 Mbps").tag(2_500_000)

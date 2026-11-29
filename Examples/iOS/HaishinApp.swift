@@ -14,15 +14,17 @@ struct HaishinApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if isInitialized {
-                ContentView()
-                    .environmentObject(preference)
-            } else {
-                LaunchScreen()
-                    .task {
-                        await initialize()
-                        isInitialized = true
-                    }
+            SampleCodecReadyView {
+                if isInitialized {
+                    ContentView()
+                        .environmentObject(preference)
+                } else {
+                    LaunchScreen()
+                        .task {
+                            await initialize()
+                            isInitialized = true
+                        }
+                }
             }
         }
     }

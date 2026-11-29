@@ -40,6 +40,7 @@ final class TVStudioModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     @Published private(set) var networkSummary = "No SRT connection"
     @Published private(set) var probe = TVMediaProbe()
+    @Published var softwareVideoCodec: SampleSoftwareVideoCodec = .system
     @Published var isListener = true
     @Published var port = "9710"
     @Published var endpoint = ""
@@ -265,6 +266,7 @@ final class TVStudioModel: ObservableObject {
                     #if targetEnvironment(simulator)
                         video.isHardwareAcceleratedEnabled = false
                     #endif
+                    softwareVideoCodec.apply(to: &video)
                     try await stream.setVideoSettings(video)
                     try await stream.setAudioSettings(.init(bitRate: 128_000, sampleRate: 48_000))
                     await stream.setExpectedMedias([.audio, .video])
@@ -410,6 +412,7 @@ final class TVStudioModel: ObservableObject {
                     #if targetEnvironment(simulator)
                         video.isHardwareAcceleratedEnabled = false
                     #endif
+                    softwareVideoCodec.apply(to: &video)
                     try await media.setVideoSettings(video)
                     try await media.setAudioSettings(.init(bitRate: 128_000, sampleRate: 48_000, format: transport == .webRTC ? .opus : .aac))
                     await mixer.addOutput(media)

@@ -15,8 +15,10 @@ struct HaishinApp: App {
 
     var body: some Scene {
         WindowGroup("HaishinKit") {
-            ContentView(appearance: $appearance).environmentObject(preference).environmentObject(updater)
-                .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
+            SampleCodecReadyView {
+                ContentView(appearance: $appearance).environmentObject(preference).environmentObject(updater)
+                    .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
+            }
         }
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater) }

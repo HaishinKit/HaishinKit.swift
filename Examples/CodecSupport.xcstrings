@@ -624,6 +624,70 @@
           }
         }
       }
+    },
+    "Could not initialize video codecs.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not initialize video codecs."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像コーデックを初期化できませんでした。"
+          }
+        }
+      }
+    },
+    "Default (VideoToolbox)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default (VideoToolbox)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "標準（VideoToolbox）"
+          }
+        }
+      }
+    },
+    "Video codec": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video codec"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像コーデック"
+          }
+        }
+      }
+    },
+    "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AOM／VPXの配信はEnhanced RTMPの8ビットSDRに対応します。このサンプルではSRT・WebRTCでこれらの形式は使えません。変更は次回接続から適用されます。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

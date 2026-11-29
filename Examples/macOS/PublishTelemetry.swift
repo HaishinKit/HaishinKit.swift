@@ -20,12 +20,24 @@ enum OutputVideoCodec: String, CaseIterable, Identifiable {
     case h264 = "H.264"
     case hevc = "HEVC"
     case hevcMain10 = "HEVC Main10 (HDR)"
+    case av1 = "AV1 (AOM)"
+    case vp8 = "VP8 (VPX)"
+    case vp9 = "VP9 (VPX)"
     var id: Self { self }
     var profileLevel: String {
         switch self {
-        case .h264: return kVTProfileLevel_H264_Main_AutoLevel as String
+        case .h264, .av1, .vp8, .vp9: return kVTProfileLevel_H264_Main_AutoLevel as String
         case .hevc: return kVTProfileLevel_HEVC_Main_AutoLevel as String
         case .hevcMain10: return kVTProfileLevel_HEVC_Main10_AutoLevel as String
+        }
+    }
+
+    var softwareCodec: SampleSoftwareVideoCodec {
+        switch self {
+        case .av1: return .av1
+        case .vp8: return .vp8
+        case .vp9: return .vp9
+        default: return .system
         }
     }
 
