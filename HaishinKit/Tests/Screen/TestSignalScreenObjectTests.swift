@@ -44,8 +44,7 @@ import Testing
         #expect(still.bounds.minX == 50)
     }
 
-    @Test func sceneRoundTripRestoresBuiltInAndSettings()
- throws {
+    @Test func sceneRoundTripRestoresBuiltInAndSettings() throws {
         let signal = TestSignalScreenObject(id: "signal")
         signal.frameRate = 60
         signal.size = CGSize(width: 640, height: 360)
@@ -153,11 +152,7 @@ import Testing
         #expect(signal.image(at: time)?.dataProvider?.data == oldSecond.dataProvider?.data)
     }
 
-    @Test func legacySceneAndInvalidRate()
-
-
-
- throws {
+    @Test func legacySceneAndInvalidRate() throws {
         let signal = try #require(ScreenObjectFactory().make(.init(type: "testSignal", id: "old", size: .init(width: 0, height: 0))) as? TestSignalScreenObject)
         #expect(signal.frameRate == 30)
         signal.elements = ["frameRate": "999"]
