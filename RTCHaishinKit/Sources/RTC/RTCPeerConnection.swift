@@ -1,4 +1,5 @@
 import Foundation
+import HaishinKit
 import libdatachannel
 
 /// A delegate that receives peer connection state changes, data channels, and ICE candidates.
@@ -99,7 +100,7 @@ a=rtpmap:111 opus/48000/2
 a=fmtp:111 minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1
 """
 
-    static let videoMediaDescription = """
+    private static let h264MediaDescription = """
 m=video 9 UDP/TLS/RTP/SAVPF 98
 a=mid:1
 a=recvonly
@@ -109,6 +110,21 @@ a=rtcp-fb:98 nack
 a=rtcp-fb:98 nack pli
 a=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f
 """
+
+    static var videoMediaDescription: String {
+        videoMediaDescription(decoding: VideoCodecRegistry.shared.availableCapabilities.decoding)
+    }
+
+    static func videoMediaDescription(decoding: Set<VideoCodecType>) -> String {
+        var sdp = h264MediaDescription
+        var payloads = "98"
+        for (codec, payload, name) in [(VideoCodecType.vp8, 96, "VP8"), (.vp9, 100, "VP9")] where decoding.contains(codec) {
+            payloads += " \(payload)"
+            sdp += "\na=rtpmap:\(payload) \(name)/90000\na=rtcp-fb:\(payload) nack\na=rtcp-fb:\(payload) nack pli"
+            if codec == .vp9 { sdp += "\na=fmtp:\(payload) profile-id=0" }
+        }
+        return sdp.replacingOccurrences(of: "SAVPF 98", with: "SAVPF \(payloads)")
+    }
 
     static let bufferSize: Int = 1024 * 16
 

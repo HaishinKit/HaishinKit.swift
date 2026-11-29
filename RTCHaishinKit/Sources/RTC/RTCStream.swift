@@ -5,7 +5,7 @@ import libdatachannel
 /// Encodes outgoing media and processes incoming media for a WebRTC stream.
 ///
 /// Use `RTCPeerConnection` to associate media tracks with the stream. Outgoing
-/// audio uses Opus, and outgoing video uses H.264.
+/// audio uses Opus; video supports H.264 and registered VP8/VP9 codec strategies.
 public actor RTCStream {
     enum Error: Swift.Error {
         case unsupportedCodec
@@ -132,11 +132,11 @@ extension RTCStream: _Stream {
     }
 
     /// Applies video settings after validating RTC's publishing formats and codec strategy setup.
-    /// - Parameter videoSettings: Replacement settings; current RTC publishing supports H.264.
+    /// - Parameter videoSettings: Replacement settings; select `.vp8` or `.vp9` with a registered codec factory, or H.264.
     /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
-    /// Registering another codec does not extend RTC packet formats or negotiation.
+    /// Register VPXHaishinKit's factory before selecting VP8/VP9. VP9 uses 8-bit profile 0.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
-        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264]).contains(codec) {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .vp8, .vp9]).contains(codec) {
             throw Error.unsupportedCodec
         }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {

@@ -74,6 +74,7 @@ class RTCTrack: RTCChannel {
     }
 
     private var packetizer: (any RTPPacketizer)?
+    private var receivingPacketizers: [UInt8: any RTPPacketizer] = [:]
 
     init(id: Int32) throws {
         self.id = id
@@ -126,7 +127,14 @@ class RTCTrack: RTCChannel {
         guard message.count >= 2, !(192...223).contains(message[1]) else { return }
         do {
             let packet = try RTPPacket(message)
-            packetizer?.append(packet)
+            // The local receive description retains all offered codecs. Route by
+            // the actual negotiated RTP payload type rather than the offer's first entry.
+            if let receiver = receivingPacketizers[packet.payloadType] {
+                receiver.append(packet)
+            } else if let receiver = try makePacketizer(payloadType: packet.payloadType) {
+                receivingPacketizers[packet.payloadType] = receiver
+                receiver.append(packet)
+            }
         } catch {
             logger.warn(error)
         }
@@ -136,23 +144,30 @@ class RTCTrack: RTCChannel {
         logger.warn(error)
     }
 
-    private func makePacketizer() throws -> (any RTPPacketizer)? {
+    private func makePacketizer(payloadType: UInt8? = nil) throws -> (any RTPPacketizer)? {
         let description = try SDPMediaDescription(sdp: description)
+        let payload = payloadType ?? description.payload
         var result: (any RTPPacketizer)?
         let rtpmap = description.attributes.compactMap { attr -> (UInt8, String, Int, Int?)? in
             if case let .rtpmap(payload, codec, clock, channel) = attr { return (payload, codec, clock, channel) }
             return nil
         }
-        guard !rtpmap.isEmpty else {
+        guard let selected = rtpmap.first(where: { $0.0 == payload }) else {
             return nil
         }
-        switch rtpmap[0].1.lowercased() {
+        let codec = selected.1.lowercased()
+        if codec != "opus", selected.2 != 90000 { return nil }
+        switch codec {
         case "opus":
-            let packetizer = RTPOpusPacketizer<RTCTrack>(ssrc: ssrc, payloadType: description.payload)
+            let packetizer = RTPOpusPacketizer<RTCTrack>(ssrc: ssrc, payloadType: payload)
             packetizer.delegate = self
             result = packetizer
         case "h264":
-            let packetizer = RTPH264Packetizer<RTCTrack>(ssrc: ssrc, payloadType: description.payload)
+            let packetizer = RTPH264Packetizer<RTCTrack>(ssrc: ssrc, payloadType: payload)
+            packetizer.delegate = self
+            result = packetizer
+        case "vp8", "vp9":
+            let packetizer = RTPVPXPacketizer<RTCTrack>(codec: codec == "vp8" ? .vp8 : .vp9, ssrc: ssrc, payloadType: payload)
             packetizer.delegate = self
             result = packetizer
         default:
@@ -160,7 +175,11 @@ class RTCTrack: RTCChannel {
         }
         for attribute in description.attributes {
             switch attribute {
-            case .fmtp(_, let params):
+            case .fmtp(let fmtpPayload, let params) where fmtpPayload == payload:
+                if codec == "vp9" {
+                    let profile: Int? = RTPFormatParameter(params)[dynamicMember: "profile-id"]
+                    guard profile == nil || profile == 0 else { return nil }
+                }
                 result?.formatParameter = RTPFormatParameter(params)
             default:
                 break
