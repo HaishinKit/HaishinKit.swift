@@ -25,6 +25,7 @@ final class VideoCodec {
         }
     }
     var frameInterval = VideoCodec.frameInterval
+    let encodingCounter = EncodedMediaCounter()
     private var startedAt: CMTime = .zero
     private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
     private var invalidateSession = true
@@ -55,9 +56,11 @@ final class VideoCodec {
             inputFormat = sampleBuffer.formatDescription
             if invalidateSession {
                 if sampleBuffer.formatDescription?.isCompressed == true {
+                    encodingCounter.stop()
                     session = try VTSessionMode.decompression.makeSession(self)
                 } else {
                     session = try VTSessionMode.compression.makeSession(self)
+                    encodingCounter.start()
                 }
             }
             guard let session, let continuation else {
@@ -67,7 +70,13 @@ final class VideoCodec {
                 try session.convert(sampleBuffer, continuation: continuation)
             } else {
                 if useFrame(sampleBuffer.presentationTimeStamp) {
-                    try session.convert(sampleBuffer, continuation: continuation)
+                    let counter = encodingCounter
+                    let generation = counter.generation
+                    try session.convert(sampleBuffer, continuation: continuation) { buffer in
+                        if let generation {
+                            counter.record(bytes: CMSampleBufferGetTotalSampleSize(buffer), outputs: buffer.numSamples, generation: generation)
+                        }
+                    }
                     presentationTimeStamp = sampleBuffer.presentationTimeStamp
                 }
             }
@@ -178,6 +187,7 @@ extension VideoCodec: Runner {
             return
         }
         isRunning = false
+        encodingCounter.stop()
         session = nil
         invalidateSession = true
         inputFormat = nil

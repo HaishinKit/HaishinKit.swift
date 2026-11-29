@@ -51,9 +51,11 @@ struct ContentView: View {
                                 Label(studio.phase.rawValue, systemImage: studio.phase == .live ? "dot.radiowaves.left.and.right" : "circle")
                                     .foregroundStyle(studio.phase == .live ? Color.green : Color.secondary)
                                 Spacer()
+                                ConnectionHistoryButton(model: studio.history)
                                 Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { fullScreen = true }
                             }
                             TVSignalInspector(probe: studio.probe, network: studio.networkSummary)
+                            ConnectionStatisticsBadge(model: studio.history)
                         }.frame(maxWidth: .infinity)
                         ScrollView {
                             VStack(alignment: .leading, spacing: 30) {

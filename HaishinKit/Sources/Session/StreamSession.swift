@@ -42,4 +42,36 @@ public protocol StreamSession: NetworkConnection {
 
     /// Creates a connection to the server.
     func connect(_ disconnected: @Sendable @escaping () -> Void) async throws
+
+}
+
+/// Optional capability. The existing StreamSession requirements remain unchanged.
+public protocol StreamSessionStatisticsProvider: Actor {
+    func sampleStatistics(resetInterval: Bool) async -> StreamSessionStatistics?
+    func observeSessionEvents() async -> AsyncStream<StreamSessionEvent>
+    func latestSessionEvent() async -> StreamSessionEvent?
+}
+
+extension StreamSessionStatisticsProvider {
+    /// A statistics-only custom provider may omit lifecycle recording support.
+    public func observeSessionEvents() async -> AsyncStream<StreamSessionEvent> { AsyncStream { $0.finish() } }
+    public func latestSessionEvent() async -> StreamSessionEvent? { nil }
+}
+
+extension StreamSession {
+    /// Takes a fresh snapshot without changing legacy automatic monitoring.
+    /// Unsupported custom sessions return nil without adding conformance requirements.
+    public func getStatistics(resetInterval: Bool = true) async -> StreamSessionStatistics? {
+        await (self as? any StreamSessionStatisticsProvider)?.sampleStatistics(resetInterval: resetInterval)
+    }
+
+    /// Each caller receives its own ordered subscription. Subscribe before connecting.
+    public func events() async -> AsyncStream<StreamSessionEvent> {
+        guard let provider = self as? any StreamSessionStatisticsProvider else { return AsyncStream { $0.finish() } }
+        return await provider.observeSessionEvents()
+    }
+
+    package func recordingCheckpoint() async -> StreamSessionEvent? {
+        await (self as? any StreamSessionStatisticsProvider)?.latestSessionEvent()
+    }
 }

@@ -1,7 +1,7 @@
 import Foundation
 import HaishinKit
 
-actor RTMPSession: StreamSession {
+actor RTMPSession: StreamSession, StreamSessionStatisticsProvider {
     var connected: Bool {
         get async {
             await connection.connected
@@ -18,6 +18,19 @@ actor RTMPSession: StreamSession {
     private let uri: RTMPURL
     private let mode: StreamSessionMode
     private var retryCount: Int = 0
+    private let eventSource = StreamSessionEventSource()
+
+    func observeSessionEvents() -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
+    func latestSessionEvent() -> StreamSessionEvent? { eventSource.latestEvent }
+
+    func sampleStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
+        guard _readyState.value == .open, let attempt = eventSource.attemptId,
+              var result = await connection.getStatistics(resetInterval: resetInterval) else { return nil }
+        result.encoding = await _stream.getEncodingStatistics(resetInterval: resetInterval)
+        guard _readyState.value == .open, eventSource.attemptId == attempt else { return nil }
+        result.connectionAttemptId = attempt
+        return result
+    }
     private var maxRetryCount = kStreamSession_maxRetryCount
     private lazy var connection: RTMPConnection = {
         switch mode {
@@ -55,11 +68,16 @@ actor RTMPSession: StreamSession {
             return
         }
         _readyState.value = .connecting
+        let attempt = eventSource.begin()
+        let source = eventSource
+        await connection.setMediaWriteObserver { timestamp in source.mediaWritten(attemptId: attempt, timestamp: timestamp) }
         disconnctedTask = nil
         // Retry handling at the TCP/IP level and during RTMP connection.
         do {
             _ = try await connection.connect(uri.command)
+            eventSource.emit("connection_success", attemptId: attempt)
         } catch {
+            eventSource.end(reason: "connection_failed", attemptId: attempt)
             guard retryCount < maxRetryCount else {
                 retryCount = 0
                 _readyState.value = .closed
@@ -79,17 +97,20 @@ actor RTMPSession: StreamSession {
                 _ = try await _stream.play(uri.streamName)
             }
             _readyState.value = .open
+            eventSource.emit(mode == .publish ? "publish_started" : "playback_started", attemptId: attempt)
         } catch {
             // Errors at the NetStream layer, such as incorrect stream names,
             // cannot be resolved by retrying, so they are thrown as exceptions.
             try await connection.close()
             _readyState.value = .closed
+            eventSource.end(reason: "publication_failed", attemptId: attempt)
             throw error
         }
         disconnctedTask = Task {
             for await event in await connection.status {
                 switch event.code {
                 case RTMPConnection.Code.connectClosed.rawValue:
+                    eventSource.end(reason: "transport_closed", attemptId: attempt)
                     _readyState.value = .closed
                     disconnected()
                 default:
@@ -104,6 +125,8 @@ actor RTMPSession: StreamSession {
             return
         }
         _readyState.value = .closing
+        eventSource.requestClose()
+        defer { eventSource.end(reason: "client_closed") }
         disconnctedTask = nil
         try await connection.close()
         retryCount = 0

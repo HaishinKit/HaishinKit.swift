@@ -8,6 +8,7 @@ import SwiftUI
 
 @MainActor
 final class PublishViewModel: ObservableObject {
+    let history = ConnectionHistoryModel()
     private enum Keys {
         static let currentFPS = "publish_fps"
         static let videoBitRates = "publish_bitrate"
@@ -120,6 +121,7 @@ final class PublishViewModel: ObservableObject {
             }
 
             do {
+                await history.watch(session, protocolName: preference.makeURL()?.scheme?.uppercased() ?? "RTMP", mixer: mixer)
                 try await session.connect {
                     Task { @MainActor in
                         self.isShowError = true
@@ -158,6 +160,7 @@ final class PublishViewModel: ObservableObject {
             } catch {
                 logger.error(error)
             }
+            await history.stop()
         }
     }
 
@@ -305,6 +308,7 @@ final class PublishViewModel: ObservableObject {
                 await mixer.removeOutput(session.stream)
                 try? await session.close()
             }
+            await history.stop()
             session = nil
 
             mixer = MediaMixer(captureSessionMode: .multi)
@@ -438,6 +442,7 @@ final class PublishViewModel: ObservableObject {
         isMixerReady = false
         stopVolumeMonitoring()
         Task {
+            await history.stop()
             await audioSourceService.stopRunning()
             await mixer.stopRunning()
             try? await mixer.attachAudio(nil)

@@ -9,7 +9,7 @@ extension VTCompressionSession {
 
 extension VTCompressionSession: VTSessionConvertible {
     @inline(__always)
-    func convert(_ sampleBuffer: CMSampleBuffer, continuation: AsyncStream<CMSampleBuffer>.Continuation?) throws {
+    func convert(_ sampleBuffer: CMSampleBuffer, continuation: AsyncStream<CMSampleBuffer>.Continuation?, onOutput: (@Sendable (CMSampleBuffer) -> Void)?) throws {
         guard let imageBuffer = sampleBuffer.imageBuffer else {
             return
         }
@@ -23,6 +23,7 @@ extension VTCompressionSession: VTSessionConvertible {
             infoFlagsOut: &flags,
             outputHandler: { _, _, sampleBuffer in
                 if let sampleBuffer {
+                    onOutput?(sampleBuffer)
                     continuation?.yield(sampleBuffer)
                 }
             }

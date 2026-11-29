@@ -51,9 +51,21 @@ public protocol StreamConvertible: Actor, MediaMixerOutput {
 
     /// Dispatch a network monitor event.
     func dispatch(_ event: NetworkMonitorEvent) async
+
 }
 
-package protocol _Stream: StreamConvertible {
+/// Optional encoder statistics, preserving existing StreamConvertible requirements.
+public protocol StreamEncodingStatisticsProvider: Actor {
+    func encodingStatistics(resetInterval: Bool) async -> StreamEncodingStatistics?
+}
+
+extension StreamConvertible {
+    public func getEncodingStatistics(resetInterval: Bool = true) async -> StreamEncodingStatistics? {
+        await (self as? any StreamEncodingStatisticsProvider)?.encodingStatistics(resetInterval: resetInterval)
+    }
+}
+
+package protocol _Stream: StreamConvertible, StreamEncodingStatisticsProvider {
     func didReceive(_ buffer: CMSampleBuffer)
     func didReceive(_ buffer: AVAudioBuffer, when: AVAudioTime)
     var incoming: IncomingStream { get }
@@ -63,6 +75,9 @@ package protocol _Stream: StreamConvertible {
 }
 
 extension _Stream {
+    public func encodingStatistics(resetInterval: Bool) -> StreamEncodingStatistics? {
+        outgoing.getEncodingStatistics(resetInterval: resetInterval)
+    }
     package func didReceive(_ buffer: CMSampleBuffer) {
         append(buffer)
     }

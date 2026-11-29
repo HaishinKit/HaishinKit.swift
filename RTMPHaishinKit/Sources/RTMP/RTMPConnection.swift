@@ -260,6 +260,12 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     private var outputBuffer = RTMPChunkBuffer()
     private let authenticator = RTMPAuthenticator()
     private var networkMonitor: NetworkMonitor?
+    private var statisticsSampler = StreamStatisticsSampler()
+    private var mediaWriteObserver: (@Sendable (Int64) -> Void)?
+
+    func setMediaWriteObserver(_ observer: (@Sendable (Int64) -> Void)?) {
+        mediaWriteObserver = observer
+    }
     private var statusContinuation: AsyncStream<RTMPStatus>.Continuation?
     private var currentTransactionId = RTMPConnection.connectTransactionId
 
@@ -356,6 +362,7 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
         chunkSizeS = RTMPChunkMessageHeader.chunkSize
         currentTransactionId = Self.connectTransactionId
         socket = RTMPSocket(qualityOfService: qualityOfService, securityLevel: secure ? .negotiatedSSL : .none)
+        statisticsSampler.reset()
         networkMonitor = await socket?.makeNetworkMonitor()
         guard let socket, let networkMonitor else {
             throw Error.invalidState
@@ -470,8 +477,17 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
             logger.trace("<<", message)
         }
         let chunks = Array(outputBuffer.putMessage(type, chunkStreamId: chunkStreamId.rawValue, message: message))
+        let payload = message.payload
+        let codedMedia: Bool
+        if message.type == .video, let header = payload.first {
+            codedMedia = header & 0x80 != 0 ? [1, 3].contains(header & 15) : payload.count > 1 && payload[payload.startIndex + 1] == 1
+        } else if message.type == .audio, let header = payload.first {
+            codedMedia = header >> 4 == 9 ? header & 15 == 1 : payload.count > 1 && payload[payload.startIndex + 1] == 1
+        } else { codedMedia = false }
+        let observer = codedMedia ? mediaWriteObserver : nil
+        let socket = self.socket
         Task {
-            await socket?.send(chunks)
+            await socket?.send(chunks, completion: observer)
         }
         return message.payload.count
     }
@@ -533,6 +549,15 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
         default:
             break
         }
+    }
+
+    /// Independent caller-driven interval; legacy monitoring and bitrate strategies are unchanged.
+    public func getStatistics(resetInterval: Bool = true) async -> StreamSessionStatistics? {
+        guard connected, let socket else { return nil }
+        let counters = await socket.statisticsCounters()
+        guard self.socket === socket, connected else { return nil }
+        return statisticsSampler.sample(sent: Int64(counters.report.totalBytesOut), received: Int64(counters.report.totalBytesIn),
+                                        queued: Int64(counters.report.queueBytesOut), layer: "tcp_transport", resetInterval: resetInterval, time: counters.timestamp)
     }
 
     private func dispatch(_ event: NetworkMonitorEvent) {

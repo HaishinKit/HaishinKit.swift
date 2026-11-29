@@ -62,6 +62,11 @@ struct PublishView: View {
                     SceneCanvasCaption(editor: model.sceneEditor, frameRate: model.mixerFPS.rawValue)
                         .monospacedDigit()
                 }.font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    ConnectionHistoryButton(model: model.history)
+                    ConnectionStatisticsBadge(model: model.history)
+                    Spacer()
+                }
                 Text(String(localized: "Tinted area is outside the video canvas.")).font(.caption).foregroundStyle(.secondary)
                 PublishMetricsPanel(model: model)
                 SceneEditorView(model: model.sceneEditor)

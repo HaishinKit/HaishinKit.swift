@@ -59,6 +59,14 @@ package final class OutgoingStream {
 
     private var audioCodec = AudioCodec()
     private var videoCodec = VideoCodec()
+    private var encodingSampler = EncodingStatisticsSampler()
+
+    package func getEncodingStatistics(resetInterval: Bool) -> StreamEncodingStatistics {
+        .init(configuredVideoBitrate: videoSettings.bitRate, configuredAudioBitrate: audioSettings.bitRate,
+              encoderVideoTargetBitrate: videoSettings.bitRate,
+              audio: encodingSampler.sample("audio", value: isRunning ? audioCodec.encodingCounter.snapshot : nil, reset: resetInterval),
+              video: encodingSampler.sample("video", value: isRunning ? videoCodec.encodingCounter.snapshot : nil, reset: resetInterval))
+    }
     private var videoInputContinuation: AsyncStream<CMSampleBuffer>.Continuation? {
         didSet {
             oldValue?.finish()

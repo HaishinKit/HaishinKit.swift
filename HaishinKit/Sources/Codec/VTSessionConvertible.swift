@@ -11,8 +11,14 @@ enum VTSessionError: Swift.Error {
 protocol VTSessionConvertible {
     func setOption(_ option: VTSessionOption) -> OSStatus
     func setOptions(_ options: Set<VTSessionOption>) -> OSStatus
-    func convert(_ sampleBuffer: CMSampleBuffer, continuation: AsyncStream<CMSampleBuffer>.Continuation?) throws
+    func convert(_ sampleBuffer: CMSampleBuffer, continuation: AsyncStream<CMSampleBuffer>.Continuation?, onOutput: (@Sendable (CMSampleBuffer) -> Void)?) throws
     func invalidate()
+}
+
+extension VTSessionConvertible {
+    func convert(_ sampleBuffer: CMSampleBuffer, continuation: AsyncStream<CMSampleBuffer>.Continuation?) throws {
+        try convert(sampleBuffer, continuation: continuation, onOutput: nil)
+    }
 }
 
 extension VTSessionConvertible where Self: VTSession {

@@ -2,7 +2,7 @@
 import Foundation
 import HaishinKit
 
-actor SRTSession: StreamSession {
+actor SRTSession: StreamSession, StreamSessionStatisticsProvider {
     var connected: Bool {
         get async {
             await connection.connected
@@ -19,6 +19,19 @@ actor SRTSession: StreamSession {
     private let uri: URL
     private let mode: StreamSessionMode
     private var retryCount: Int = 0
+    private let eventSource = StreamSessionEventSource()
+
+    func observeSessionEvents() -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
+    func latestSessionEvent() -> StreamSessionEvent? { eventSource.latestEvent }
+
+    func sampleStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
+        guard let attempt = eventSource.attemptId, await connection.connected,
+              var result = await connection.getStatistics(resetInterval: resetInterval) else { return nil }
+        result.encoding = await _stream.getEncodingStatistics(resetInterval: resetInterval)
+        guard eventSource.attemptId == attempt, await connection.connected else { return nil }
+        result.connectionAttemptId = attempt
+        return result
+    }
     private var maxRetryCount = kStreamSession_maxRetryCount
     private lazy var connection = SRTConnection()
     private lazy var _stream: SRTStream = {
@@ -45,9 +58,12 @@ actor SRTSession: StreamSession {
             return
         }
         _readyState.value = .connecting
+        let attempt = eventSource.begin()
         do {
             try await connection.connect(uri)
+            eventSource.emit("connection_success", attemptId: attempt)
         } catch {
+            eventSource.end(reason: "connection_failed", attemptId: attempt)
             if let error = error as? SRTConnection.Error {
                 switch error {
                 case .failedToConnect(let reason):
@@ -80,10 +96,12 @@ actor SRTSession: StreamSession {
         case .publish:
             await _stream.publish()
         }
+        eventSource.emit(mode == .publish ? "publish_started" : "playback_started", attemptId: attempt)
         disconnctedTask = Task {
             cancellables.removeAll()
             await connection.$connected.sink {
                 if $0 == false {
+                    self.eventSource.end(reason: "transport_closed", attemptId: attempt)
                     disconnected()
                 }
             }.store(in: &cancellables)
@@ -95,6 +113,8 @@ actor SRTSession: StreamSession {
             return
         }
         _readyState.value = .closing
+        eventSource.requestClose()
+        defer { eventSource.end(reason: "client_closed") }
         await connection.close()
         retryCount = 0
         _readyState.value = .closed

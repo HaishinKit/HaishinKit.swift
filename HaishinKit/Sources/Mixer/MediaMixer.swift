@@ -123,6 +123,12 @@ public final actor MediaMixer {
 
     public private(set) var isRunning = false
 
+    /// AVFoundation camera callbacks across attached cameras, before mixing/encoding.
+    /// Manual/test-signal sources return nil; dropped callbacks are not encoder drops.
+    public func getCaptureStatistics(resetInterval: Bool = true) -> StreamCaptureStatistics? {
+        videoIO.getCaptureStatistics(resetInterval: resetInterval)
+    }
+
     private var outputs: [any MediaMixerOutput] = []
     private var subscriptions: [Task<Void, Never>] = []
     private var isInBackground = false
