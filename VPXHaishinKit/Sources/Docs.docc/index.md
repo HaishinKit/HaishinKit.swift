@@ -87,12 +87,25 @@ The decoder consumes raw compressed VP8/VP9 samples with a matching format descr
 and returns NV12 frames with the packet PTS/duration and decoded full/video range.
 The caller must demultiplex a container and supply packet timing; this module does not
 read/write MP4, IVF, or WebM files, nor add RTP/TS framing. RTMPHaishinKit supplies Enhanced RTMP framing when these codecs are selected.
-Only decoded pixel range is signaled here; interpreting and attaching container colorimetry remains the caller’s responsibility.
+Recognized SDR colorimetry is retained as described below; other container metadata remains the caller’s responsibility.
 
 Encoding and decoding follow the package's existing platform minimums; this module
 does not require VideoToolbox pixel transfer for standalone encoders or matching I420 input. Registered adapters use pixel transfer for conversion and scaling on iOS/tvOS 16 and later and macOS 12 and later; iOS/tvOS 15 require matching I420 input. The libvpx 1.17.0 artifact supports arm64, including Apple silicon
 simulators; it does not include Intel slices. Preserve the libvpx LICENSE and PATENTS
 notices from libvpx-xcframework when distributing an app.
+
+## SDR color metadata
+
+Decoded images and their output format descriptions retain recognized SDR color primaries,
+transfer function and YCbCr matrix from the compressed sample's format description. Explicit
+Core Media extensions take precedence per field; version-1 `vpcC` values provide the fallback.
+Unspecified or unsupported values remain unset. Each output is updated independently, clearing
+prior color/gamma tags when its input no longer specifies them. A valid GammaLevel accompanies
+UseGamma; an invalid or missing gamma exponent does not invent a transfer curve.
+
+This copies metadata without converting pixel values. The decoder's native full/video pixel range
+is unchanged. It does not enable HDR, high-bit-depth output, tone mapping or full-range VP8 RTMP
+playback. Other container metadata remains the caller's responsibility.
 
 ## Encoder statistics
 
