@@ -14,6 +14,7 @@ It also offers common processing across each module.
 | Module | Description |
 |:-|:-|
 | HaishinKit | This module. |
+| LottieHaishinKit | Optional Lottie animation screen objects. |
 | RTMPHaishinKit | Provides the RTMP protocol stack. |
 | SRTHaishinKit | Provides the SRT protocol stack. |
 | RTCHaishinKit | Provides the WebRTC WHEP/WHIP protocol stack. Currently in alpha. |

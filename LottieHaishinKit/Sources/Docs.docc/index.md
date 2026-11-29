@@ -1,0 +1,78 @@
+# ``LottieHaishinKit``
+
+Composite Lottie animations over video using HaishinKit's screen API.
+
+## Installation
+
+Add the `LottieHaishinKit` product from the HaishinKit Swift package to your app.
+It depends on `HaishinKit` and Airbnb's `Lottie` product. The core `HaishinKit`
+target does not depend on Lottie. SwiftPM still resolves package dependencies
+when resolving the HaishinKit package.
+
+## Add an animation
+
+```swift
+import HaishinKit
+import Lottie
+import LottieHaishinKit
+
+@ScreenActor
+func addAnimation(to mixer: MediaMixer, json: Data) async throws -> LottieScreenObject {
+    let animation = try LottieAnimation.from(data: json)
+    let overlay = try await LottieScreenObject(animation: animation)
+    overlay.size = .init(width: 240, height: 240)
+    overlay.horizontalAlignment = .right
+    overlay.verticalAlignment = .bottom
+    overlay.isLooping = true
+    try mixer.screen.addChild(overlay)
+    overlay.play()
+    return overlay
+}
+```
+
+Use `pause()` to keep the current position, `play()` to resume, `stop()` to return
+to the first frame, and `seek(to:)` to select a position in seconds. These controls
+are isolated to `ScreenActor`. Remove the object with `mixer.screen.removeChild(overlay)`
+when it is no longer needed. `setAnimation(nil)` clears its image without removing it.
+
+## Images, layout, and timing
+
+Animations retain transparency and fit within the object's bounds while preserving
+their aspect ratio. The intrinsic size is the Lottie composition's size. Standard
+screen alignment, margins, visibility, and rounded corners apply.
+
+Embedded images and images in the app's main bundle work with the default provider.
+For other image locations, create a provider on the main actor:
+
+```swift
+let overlay = try await LottieScreenObject(animation: animation) {
+    FilepathImageProvider(filepath: imageDirectory.path)
+}
+```
+
+The object uses Lottie's Main Thread rendering engine and rasterizes offscreen on
+the main actor. Playback advances using screen presentation timestamps, rather
+than a separate display link. Rasterization is asynchronous: composition reuses
+the most recently completed image while a new one is being rendered. A busy main
+thread can delay or skip animation frames; this is not frame-exact rendering.
+Bitmap dimensions are capped at 4096 pixels per side and scaled by the compositor
+when larger output is requested. Rendering cost grows with animation complexity
+and overlay size.
+
+Create or load animations using Lottie's APIs; the screen object does not fetch
+remote URLs. Custom Lottie objects are not restored by the core scene snapshot
+factory. Add them programmatically after restoring a scene.
+
+## iOS example
+
+The iOS publishing example includes the same pumpkin animation as the Kotlin
+example (`a1707149669115.json`). It loops over the camera preview and can be moved,
+resized, or deleted with the existing object controls. Tap an empty area and choose
+“Pumpkin animation” to add another instance. The sample JSON is bundled with the
+app; adding the core library alone does not include this asset.
+
+## Topics
+
+### Animation overlay
+
+- ``LottieScreenObject``

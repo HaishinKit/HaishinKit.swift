@@ -3,6 +3,26 @@ import CoreImage
 import HaishinKit
 import SwiftUI
 
+#if os(iOS)
+import Lottie
+import LottieHaishinKit
+
+@ScreenActor
+enum SampleLottie {
+    static func makePumpkin(id: String) async throws -> LottieScreenObject {
+        guard let url = Bundle.main.url(forResource: "pumpkin", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let animation = try LottieAnimation.from(data: Data(contentsOf: url))
+        let object = try await LottieScreenObject(animation: animation, id: id)
+        object.size = .init(width: 240, height: 160)
+        object.isLooping = true
+        object.play()
+        return object
+    }
+}
+#endif
+
 private enum PreviewInput: Sendable {
     case tap(CGPoint)
     case begin(CGPoint, isPinch: Bool = false)
@@ -16,6 +36,9 @@ private enum OverlayKind: String, CaseIterable, Identifiable, Sendable {
     case text = "Text"
     case image = "Sample image"
     case video = "Sample video"
+    #if os(iOS)
+    case pumpkin = "Pumpkin animation"
+    #endif
 
     var id: String { rawValue }
 }
@@ -252,6 +275,10 @@ private final class PreviewSceneEditor {
             video.isLooping = true
             try video.startReading(AVURLAsset(url: url))
             object = video
+        #if os(iOS)
+        case .pumpkin:
+            object = try await SampleLottie.makePumpkin(id: id)
+        #endif
         }
         try screen.addChild(object)
         ScreenObjectEditor(screen: screen).move(
