@@ -113,14 +113,6 @@ final class PreferenceViewModel: ObservableObject {
             self.audioFormat = format
         }
 
-        if let savedMode = defaults.string(forKey: Keys.bitRateMode) {
-            if savedMode == VideoCodecSettings.BitRateMode.average.description {
-                self.bitRateMode = .average
-            } else if #available(iOS 16.0, tvOS 16.0, *), savedMode == VideoCodecSettings.BitRateMode.constant.description {
-                self.bitRateMode = .constant
-            }
-        }
-
         if defaults.object(forKey: Keys.isLowLatencyEnabled) != nil {
             self.isLowLatencyRateControlEnabled = defaults.bool(forKey: Keys.isLowLatencyEnabled)
         }
@@ -148,6 +140,10 @@ final class PreferenceViewModel: ObservableObject {
         }
         if #available(iOS 26.0, tvOS 26.0, macOS 26.0, *) {
             bitRateModes.append(.variable)
+        }
+        if let savedMode = defaults.string(forKey: Keys.bitRateMode),
+           let mode = bitRateModes.first(where: { $0.description == savedMode }) {
+            self.bitRateMode = mode
         }
     }
 
