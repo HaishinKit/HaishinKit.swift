@@ -1,0 +1,226 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Screen sharing": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面共有"
+          }
+        }
+      }
+    },
+    "Share your display or this app, then start publishing using your saved connection settings.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面全体またはこのアプリを選択してから、保存済みの接続設定で配信を開始します。"
+          }
+        }
+      }
+    },
+    "Share display…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面全体を共有…"
+          }
+        }
+      }
+    },
+    "Share this app…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリを共有…"
+          }
+        }
+      }
+    },
+    "Sharing selected content": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したコンテンツを共有中"
+          }
+        }
+      }
+    },
+    "Microphone": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイク"
+          }
+        }
+      }
+    },
+    "On": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オン"
+          }
+        }
+      }
+    },
+    "Off": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフ"
+          }
+        }
+      }
+    },
+    "Capture": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャプチャ"
+          }
+        }
+      }
+    },
+    "Start publishing": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信開始"
+          }
+        }
+      }
+    },
+    "Stop publishing": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信停止"
+          }
+        }
+      }
+    },
+    "Publishing": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中"
+          }
+        }
+      }
+    },
+    "Connecting…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続中…"
+          }
+        }
+      }
+    },
+    "Disconnecting…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切断中…"
+          }
+        }
+      }
+    },
+    "Broadcast": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信"
+          }
+        }
+      }
+    },
+    "Updating capture…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャプチャを更新中…"
+          }
+        }
+      }
+    },
+    "Stop sharing and publishing": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面共有と配信を停止"
+          }
+        }
+      }
+    },
+    "Error": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エラー"
+          }
+        }
+      }
+    },
+    "Screen capture requires Xcode 27 and a supported iOS 27 device.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面共有にはXcode 27と対応するiOS 27の実機が必要です。"
+          }
+        }
+      }
+    },
+    "The publishing connection closed. You can start publishing again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信接続が切断されました。もう一度配信を開始できます。"
+          }
+        }
+      }
+    },
+    "This screen-sharing example supports SRT caller mode only.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この画面共有サンプルで利用できるSRT接続はcallerモードのみです。"
+          }
+        }
+      }
+    },
+    "App audio is included when available. Choose microphone access in the system picker. Watch the stream on the receiving device. SRT uses caller mode in this example.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得可能なアプリ音声を含みます。マイクはシステムの選択画面で設定してください。配信映像は受信側で確認できます。 このサンプルのSRT接続はcallerモードです。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
