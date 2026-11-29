@@ -17,7 +17,7 @@ permissions:
   contents: read
 jobs:
   macos-example:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     permissions:
       contents: write
@@ -40,7 +40,7 @@ jobs:
           fi
           git show-ref --verify "refs/tags/$RELEASE_VERSION"
       - name: Select Xcode version
-        run: sudo xcode-select -s '/Applications/Xcode_26.6.app'
+        run: /usr/bin/ruby scripts/with_xcode.rb --github-env
       - name: Setup Ruby
         uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
@@ -84,7 +84,7 @@ jobs:
           gh release upload "$RELEASE_VERSION" "${assets[@]}" --clobber
   build:
     if: ${{ !inputs.macos_only }}
-    runs-on: macos-26
+    runs-on: xcode-27
     env:
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
     steps:
@@ -100,7 +100,7 @@ jobs:
             exit 1
           fi
       - name: Select Xcode version
-        run: sudo xcode-select -s '/Applications/Xcode_26.6.app'
+        run: /usr/bin/ruby scripts/with_xcode.rb --github-env
       - name: Setup Ruby
         uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
