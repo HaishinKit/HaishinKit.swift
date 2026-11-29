@@ -94,6 +94,9 @@
 		DA2800000000000000000211 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
 		DA2800000000000000000220 /* AOMHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000012F00000000000001 /* AOMHaishinKit */; };
 		DA2800000000000000000221 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
+		DA3000000000000000000010 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
+		DA3000000000000000000011 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
+		DA3000000000000000000012 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -156,6 +159,7 @@
 		D0C700002F20000000941209 /* LottieSampleLicense.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LottieSampleLicense.txt; sourceTree = SOURCE_ROOT; };
 		D0CA00002F20000000941209 /* SampleLicenses.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = SampleLicenses.xcstrings; sourceTree = SOURCE_ROOT; };
 		DA2800000000000000000001 /* SampleCodecs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleCodecs.swift; sourceTree = "<group>"; };
+		DA3000000000000000000001 /* SoftwareCodecNotices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = macOS/SoftwareCodecNotices.txt; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -319,6 +323,7 @@
 				D0C500002F20000000941209 /* SampleLottie.swift */,
 				D0C600002F20000000941209 /* SampleLicenseView.swift */,
 				D0C700002F20000000941209 /* LottieSampleLicense.txt */,
+				DA3000000000000000000001 /* SoftwareCodecNotices.txt */,
 				D0CA00002F20000000941209 /* SampleLicenses.xcstrings */,
 				BC912A762D12F0600077EFF3 /* Frameworks */,
 				2945CBBE1B4BE66000104112 /* Products */,
@@ -587,6 +592,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000010 /* SoftwareCodecNotices.txt in Resources */,
 				D0CB00012F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900012F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D09100032F10000000941209 /* CodecSupport.xcstrings in Resources */,
@@ -600,6 +606,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000011 /* SoftwareCodecNotices.txt in Resources */,
 				D0CB00042F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900042F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D0C400032F20000000941209 /* 8-bit-cat.json in Resources */,
@@ -611,6 +618,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000012 /* SoftwareCodecNotices.txt in Resources */,
 				D0CB00032F20000000941209 /* SampleLicenses.xcstrings in Resources */,
 				D0C900032F20000000941209 /* LottieSampleLicense.txt in Resources */,
 				D0C400022F20000000941209 /* 8-bit-cat.json in Resources */,

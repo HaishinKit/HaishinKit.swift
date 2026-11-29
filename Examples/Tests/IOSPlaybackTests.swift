@@ -113,7 +113,7 @@ struct IOSPlaybackTests {
     @Test func preferencesSurviveLanguageChangeRelaunch() {
         let defaults = UserDefaults.standard
         let keys = ["pref_stream_uri", "pref_stream_name", "pref_audio_format", "pref_bitrate_mode",
-                    "pref_low_latency", "pref_view_type", "pref_audio_capture_mode", "pref_dual_camera", "pref_hdr_enabled"]
+                    "pref_low_latency", "pref_view_type", "pref_audio_capture_mode", "pref_dual_camera", "pref_hdr_enabled", "pref_software_video_codec"]
         let original = keys.reduce(into: [String: Any]()) { result, key in result[key] = defaults.object(forKey: key) }
         defer {
             for key in keys {
@@ -121,6 +121,7 @@ struct IOSPlaybackTests {
                 else { defaults.removeObject(forKey: key) }
             }
         }
+        defaults.set(SampleSoftwareVideoCodec.system.rawValue, forKey: "pref_software_video_codec")
         let preferences = PreferenceViewModel()
         preferences.uri = "rtmps://localhost/relaunch"
         preferences.streamName = "saved-stream"
@@ -145,10 +146,21 @@ struct IOSPlaybackTests {
             #expect(!restored.isDualCameraEnabled)
             #expect(restored.isHDREnabled)
         }
+        for codec in SampleSoftwareVideoCodec.allCases {
+            preferences.softwareVideoCodec = codec
+            let restored = PreferenceViewModel()
+            #expect(restored.softwareVideoCodec == codec)
+            #expect(restored.makeVideoCodecSettings(.default).codec == codec.codec)
+            #expect(restored.uri == preferences.uri)
+            #expect(restored.streamName == preferences.streamName)
+        }
+        defaults.set("unknown-future-codec", forKey: "pref_software_video_codec")
+        #expect(PreferenceViewModel().softwareVideoCodec == .system)
+
     }
 
     @Test func softwarePublishingPreflightRejectsFallbackAndHDR() async throws {
-        let keys = ["pref_hdr_enabled", "pref_low_latency", "pref_bitrate_mode"]
+        let keys = ["pref_hdr_enabled", "pref_low_latency", "pref_bitrate_mode", "pref_software_video_codec"]
         let defaults = UserDefaults.standard
         let original = keys.reduce(into: [String: Any]()) { $0[$1] = defaults.object(forKey: $1) }
         defer {

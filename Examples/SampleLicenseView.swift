@@ -11,6 +11,9 @@ struct SampleLicenseButton: View {
                 NavigationStack {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
+                            NavigationLink(String(localized: "Software codecs", table: "SampleLicenses")) {
+                                SoftwareCodecLicenseView()
+                            }
                             Text("8-bit Cat · Yaamin Mohamed").font(.headline)
                             #if !os(tvOS)
                             Link("LottieFiles", destination: URL(string: "https://lottiefiles.com/free-animation/8-bit-cat-BSlQH8qg6q")!)
@@ -44,5 +47,32 @@ struct SampleLicenseButton: View {
             return String(localized: "License notices could not be loaded.", table: "SampleLicenses")
         }
         return text
+    }
+}
+
+private struct SoftwareCodecLicenseView: View {
+    private var text: String {
+        guard let url = Bundle.main.url(forResource: "SoftwareCodecNotices", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return String(localized: "License notices could not be loaded.", table: "SampleLicenses")
+        }
+        return text
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                #if os(tvOS)
+                ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
+                    Text(verbatim: paragraph).focusable()
+                }
+                #else
+                Text(verbatim: text).textSelection(.enabled)
+                #endif
+            }
+            .frame(maxWidth: 800, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(24)
+        }
+        .navigationTitle(String(localized: "Software codecs", table: "SampleLicenses"))
     }
 }
