@@ -5,13 +5,13 @@ enum VTSessionMode {
     case compression
     case decompression
 
-    func makeSession(_ videoCodec: VideoCodec) throws -> any VTSessionConvertible {
+    func makeSession(_ videoCodec: VideoToolboxCodec) throws -> any VTSessionConvertible {
         switch self {
         case .compression:
             var session: VTCompressionSession?
             var status = createCompressionSession(videoCodec, encoderSpecification: videoCodec.settings.makeEncoderSpecification(), session: &session)
             if status == kVTCouldNotFindVideoEncoderErr && videoCodec.settings.isLowLatencyRateControlEnabled {
-                // There is no low-latency encoder, on the iOS Simulator for example. Without this retry, VideoCodec
+                // There is no low-latency encoder, on the iOS Simulator for example. Without this retry, VideoToolboxCodec
                 // asks for one again on every frame and encodes no video.
                 logger.warn("No low-latency encoder is available, so the default rate control is used.")
                 status = createCompressionSession(videoCodec, encoderSpecification: nil, session: &session)
@@ -29,6 +29,10 @@ enum VTSessionMode {
             }
             if let expectedFrameRate = videoCodec.settings.expectedFrameRate {
                 status = session.setOption(.init(key: .expectedFrameRate, value: expectedFrameRate as CFNumber))
+                if videoCodec.usesStrictConfiguration, status != noErr {
+                    session.invalidate()
+                    throw VTSessionError.failedToPrepare(status: status)
+                }
             }
             videoCodec.frameInterval = videoCodec.settings.frameInterval
             return session
@@ -59,7 +63,7 @@ enum VTSessionMode {
         }
     }
 
-    private func createCompressionSession(_ videoCodec: VideoCodec, encoderSpecification: CFDictionary?, session: inout VTCompressionSession?) -> OSStatus {
+    private func createCompressionSession(_ videoCodec: VideoToolboxCodec, encoderSpecification: CFDictionary?, session: inout VTCompressionSession?) -> OSStatus {
         return VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             width: Int32(videoCodec.settings.videoSize.width),

@@ -170,15 +170,18 @@ extension SRTStream: _Stream {
         outgoing.audioSettings = audioSettings
     }
 
-    /// Sets the video encoding settings.
-    ///
-    /// - Parameter videoSettings: Settings that select H.264 or HEVC encoding.
-    /// - Throws: `Error.unsupportedCodec` if the selected codec is not supported.
+    /// Applies video settings after validating SRT's publishing formats and codec strategy setup.
+    /// - Parameter videoSettings: Replacement settings; current SRT publishing supports H.264 and HEVC.
+    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
+    /// Registering another codec does not extend SRT packet formats or negotiation.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .hevc]).contains(codec) {
+            throw Error.unsupportedCodec
+        }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
             throw Error.unsupportedCodec
         }
-        outgoing.videoSettings = videoSettings
+        try outgoing.setVideoSettings(videoSettings)
     }
 
     /// Supplies a video sample buffer for publishing.

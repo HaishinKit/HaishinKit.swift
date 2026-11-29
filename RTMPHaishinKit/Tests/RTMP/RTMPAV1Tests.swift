@@ -133,7 +133,7 @@ import VideoToolbox
         let configuration = Data((tenBit ? sequence10 : sequence).dropFirst(5))
         let record = try #require(AV1DecoderConfigurationRecord(data: inBandConfiguration ? Data(configuration.prefix(4)) : configuration))
         let format = try #require(record.makeFormatDescription(inBand: Data((tenBit ? keyframe10 : keyframe).dropFirst(5))))
-        let codec = VideoCodec()
+        let codec = VideoToolboxCodec()
         let output = codec.outputStream
         codec.startRunning()
         defer { codec.stopRunning() }
@@ -158,7 +158,7 @@ import VideoToolbox
     @Test(.enabled(if: !VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1), "Requires a device without AV1 hardware decoding"))
     func unsupportedHardwareDoesNotUseSoftwareFallback() throws {
         let format = try #require(message(sequence).makeFormatDescription())
-        let codec = VideoCodec()
+        let codec = VideoToolboxCodec()
         codec.startRunning()
         defer { codec.stopRunning() }
         codec.append(try #require(message(keyframe).makeSampleBuffer(.zero, formatDesciption: format)))

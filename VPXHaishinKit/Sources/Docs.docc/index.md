@@ -6,11 +6,12 @@ Standalone software VP8 and VP9 encoding and decoding.
     @PageImage(purpose: card, source: "vpxhaishinkit-card.png", alt: "Stacked video frames for VP8 and VP9")
 }
 
-This optional product exposes ``VPXVideoEncoder``, ``VPXVideoDecoder``, and
-``VPXVideoCodecSettings`` without depending on the `HaishinKit` target. Applications
-such as VQMetrix can call it directly. The existing `VideoCodec`, codec registration,
-MediaMixer, and RTC/RTMP/SRT pipelines are unchanged; importing this product does not
-add VP8/VP9 transport support.
+This optional product retains its standalone encoder/decoder API and adds
+``VPXVideoCodecFactory`` for application-wide registration with the common `VideoCodecConvertible` interface.
+The optional product depends on HaishinKit; the core target does not depend on the native codec.
+Registering a factory does not enable E-RTMP, SRT or RTC transport support.
+See [video codec registration](https://docs.haishinkit.com/swift/latest/documentation/haishinkit/video-codec-registration)
+for lifecycle, internal selection and input conversion.
 
 ## Installation
 
@@ -89,7 +90,7 @@ read/write MP4, IVF, or WebM files, nor add RTP/Enhanced RTMP/TS framing.
 Only decoded pixel range is signaled here; interpreting and attaching container colorimetry remains the caller’s responsibility.
 
 Encoding and decoding follow the package's existing platform minimums; this module
-does not depend on VideoToolbox pixel transfer. The libvpx 1.17.0 artifact supports arm64, including Apple silicon
+does not require VideoToolbox pixel transfer for standalone encoders or matching I420 input. Registered adapters use pixel transfer for conversion and scaling on iOS/tvOS 16 and later and macOS 12 and later; iOS/tvOS 15 require matching I420 input. The libvpx 1.17.0 artifact supports arm64, including Apple silicon
 simulators; it does not include Intel slices. Preserve the libvpx LICENSE and PATENTS
 notices from libvpx-xcframework when distributing an app.
 

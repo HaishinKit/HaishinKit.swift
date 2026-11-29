@@ -33,7 +33,7 @@ import VideoToolbox
         let inputFormat = try #require(input.formatDescription)
         #expect(!inputFormat.isCompressed)
 
-        let encoder = VideoCodec()
+        let encoder = VideoToolboxCodec()
         encoder.settings = .init(
             videoSize: .init(width: 192, height: 108),
             profileLevel: (hdr ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_H264_Baseline_AutoLevel) as String,
@@ -77,7 +77,7 @@ import VideoToolbox
         if hdr && codedFramesX {
             #expect(received.presentationTimeStamp == CMTime(value: 1, timescale: 30))
         }
-        let decoder = VideoCodec()
+        let decoder = VideoToolboxCodec()
         let decodedOutput = decoder.outputStream
         decoder.startRunning()
         decoder.append(received)
