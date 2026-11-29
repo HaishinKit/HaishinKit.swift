@@ -29,7 +29,7 @@ The library creates the registered encoder. Callers do not construct `AOMVideoEn
 encoded packets manually. The usual audio path remains available for AAC or Opus. Use
 `codecFactoryIdentifier: "aom"` when selecting that factory explicitly among multiple AV1 factories.
 Without a matching registered encoder, applying AV1 settings throws rather than substituting H.264.
-VP8/VP9 are not supported by this RTMP publishing path.
+For registered VP8/VP9 publishing and playback, see <doc:vpx-streaming>.
 
 ## Connection and media boundaries
 

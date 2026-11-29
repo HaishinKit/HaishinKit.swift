@@ -489,6 +489,12 @@ struct RTMPVideoMessage: RTMPMessage {
         guard payload.count >= 5 else { return false }
         if isExHeader {
             guard videoFourCC?.isSupported == true else { return false }
+            if videoFourCC == .vp8 || videoFourCC == .vp9 {
+                return packetType == RTMPVideoPacketType.sequenceStart.rawValue ||
+                    packetType == RTMPVideoPacketType.codedFramesX.rawValue ||
+                    packetType == RTMPVideoPacketType.codedFrames.rawValue ||
+                    packetType == RTMPVideoPacketType.sequenceEnd.rawValue
+            }
             if videoFourCC == .av1 {
                 return packetType == RTMPVideoPacketType.sequenceStart.rawValue ||
                     packetType == RTMPVideoPacketType.codedFrames.rawValue ||
@@ -501,7 +507,7 @@ struct RTMPVideoMessage: RTMPMessage {
     }
 
     var compositionTime: Int32 {
-        if videoFourCC == .av1 || (isExHeader && packetType != RTMPVideoPacketType.codedFrames.rawValue) {
+        if videoFourCC == .av1 || videoFourCC == .vp8 || videoFourCC == .vp9 || (isExHeader && packetType != RTMPVideoPacketType.codedFrames.rawValue) {
             return 0
         }
         let offset = self.offset
@@ -543,6 +549,9 @@ struct RTMPVideoMessage: RTMPMessage {
             var buffer = Data([0b10000000 | RTMPFrameType.key.rawValue << 4 | RTMPVideoPacketType.sequenceStart.rawValue, 0x68, 0x76, 0x63, 0x31])
             buffer.append(configurationBox)
             payload = buffer
+        case let type where type.rawValue == RTMPVideoFourCC.vp8.rawValue || type.rawValue == RTMPVideoFourCC.vp9.rawValue:
+            guard let configuration = formatDescription.configurationBox else { return nil }
+            payload = Data([0x90]) + type.rawValue.bigEndian.data + configuration
         case let type where type.rawValue == kCMVideoCodecType_AV1:
             guard let configuration = formatDescription.configurationBox else { return nil }
             payload = Data([0x90, 0x61, 0x76, 0x30, 0x31]) + configuration
@@ -571,6 +580,10 @@ struct RTMPVideoMessage: RTMPMessage {
             buffer.append(contentsOf: compositionTime.bigEndian.data[1..<4])
             buffer.append(data)
             payload = buffer
+        case let type? where type.rawValue == RTMPVideoFourCC.vp8.rawValue || type.rawValue == RTMPVideoFourCC.vp9.rawValue:
+            guard sampleBuffer.formatDescription?.configurationBox != nil else { return nil }
+            payload = Data([0x80 | ((keyframe ? RTMPFrameType.key.rawValue : RTMPFrameType.inter.rawValue) << 4) |
+                RTMPVideoPacketType.codedFrames.rawValue]) + type.rawValue.bigEndian.data + data
         case let type? where type.rawValue == kCMVideoCodecType_AV1:
             guard sampleBuffer.formatDescription?.configurationBox != nil else { return nil }
             payload = Data([0x80 | ((keyframe ? RTMPFrameType.key.rawValue : RTMPFrameType.inter.rawValue) << 4) |
@@ -584,7 +597,10 @@ struct RTMPVideoMessage: RTMPMessage {
         guard isSupported, let formatDesciption, payload.count > RTMPTagType.video.headerSize + offset else {
             return nil
         }
-        if videoFourCC == .av1 {
+        if videoFourCC == .vp8 || videoFourCC == .vp9 {
+            guard (packetType == RTMPVideoPacketType.codedFrames.rawValue || packetType == RTMPVideoPacketType.codedFramesX.rawValue),
+                  formatDesciption.mediaSubType.rawValue == videoFourCC?.rawValue else { return nil }
+        } else if videoFourCC == .av1 {
             guard (packetType == RTMPVideoPacketType.codedFrames.rawValue || packetType == RTMPVideoPacketType.codedFramesX.rawValue),
                   formatDesciption.mediaSubType.rawValue == kCMVideoCodecType_AV1 else { return nil }
         } else if isExHeader {

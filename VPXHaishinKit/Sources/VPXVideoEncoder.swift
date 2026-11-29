@@ -42,7 +42,9 @@ public final class VPXVideoEncoder {
             allocator: kCFAllocatorDefault,
             codecType: settings.format.codecType,
             width: Int32(width), height: Int32(height),
-            extensions: nil, formatDescriptionOut: &description
+            extensions: [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms:
+                ["vpcC": Data([1, 0, 0, 0, 0, 0, 0x82, 2, 2, 2, 0, 0])]] as CFDictionary,
+            formatDescriptionOut: &description
         ))
         guard let description else { throw VPXVideoCodecError.unsupportedFormat }
         formatDescription = description
@@ -82,7 +84,7 @@ public final class VPXVideoEncoder {
     /// zero, and strictly increasing at microsecond precision. An invalid duration
     /// uses the expected frame rate. Serialize calls with all other operations.
     /// - Parameter sampleBuffer: A caller-prepared I420 image sample with a presentation timestamp.
-    /// - Returns: Owned raw VP8/VP9 packets, with timing and keyframe attachments.
+    /// - Returns: Owned raw VP8/VP9 packets, with timing, keyframe attachments, and a version-1 `vpcC` atom for muxing.
     ///   Packet storage remains valid after later calls or invalidation.
     /// - Throws: ``VPXVideoCodecError`` for an unsupported image, invalid timestamp,
     ///   inactive session, or a codec failure.

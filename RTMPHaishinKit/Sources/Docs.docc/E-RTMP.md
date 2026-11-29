@@ -11,7 +11,7 @@ Please check [this repository](https://github.com/veovera/enhanced-rtmp/) for th
 | --- | --- | --- |
 | HEVC | ☑️ | ☑️ |
 | HEVC Main10 HDR (HLG) | ☑️ | ☑️ |
-| VP9 | — | — |
+| VP9 (registered VPX) | ☑️ | ☑️ |
 | AV1 (optional AOM encoding / native or registered decoding) | ☑️ | ☑️ |
 
 | Other features | Status |
@@ -67,7 +67,7 @@ See [AV1 playback and device support](https://docs.haishinkit.com/swift/latest/d
 
 | Codec | Publishing | Playback |
 | --- | --- | --- |
-| VP8 (Enhanced Video) | — | — |
+| VP8 (Enhanced Video, registered VPX) | ☑️ | ☑️ |
 | AV1 HDR (Enhanced Video) | — | — |
 | Opus (Enhanced Audio) | ☑️ | — |
 
@@ -88,6 +88,8 @@ The default connect command sends `fourCcList`, `audioFourCcInfoMap` and
 AV1 decoding is advertised when hardware support or a registered decoder is available. AV1 encoding is advertised when an AV1 encoder factory is registered before connection creation.
 The connection initializer can override these properties. This does not claim
 support for reconnection or multitrack streaming.
+
+See <doc:vpx-streaming> for optional VPX registration, input requirements and server compatibility.
 
 ## Notice
 Enhanced RTMP also requires support on the server side. Please check the support status of the server you are using.

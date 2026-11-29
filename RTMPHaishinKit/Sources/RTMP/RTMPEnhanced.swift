@@ -70,6 +70,7 @@ enum RTMPAudioChannelOrder: Int {
 
 enum RTMPVideoFourCC: UInt32, CustomStringConvertible {
     case av1 = 0x61763031 // av01
+    case vp8 = 0x76703038 // vp08
     case vp9 = 0x76703039 // vp09
     case hevc = 0x68766331 // hvc1
 
@@ -77,6 +78,8 @@ enum RTMPVideoFourCC: UInt32, CustomStringConvertible {
         switch self {
         case .av1:
             return "av01"
+        case .vp8:
+            return "vp08"
         case .vp9:
             return "vp09"
         case .hevc:
@@ -88,8 +91,8 @@ enum RTMPVideoFourCC: UInt32, CustomStringConvertible {
         switch self {
         case .av1:
             return true
-        case .vp9:
-            return false
+        case .vp8, .vp9:
+            return true
         case .hevc:
             return true
         }

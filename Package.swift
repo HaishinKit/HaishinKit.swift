@@ -131,7 +131,7 @@ let package = Package(
         ),
         .testTarget(
             name: "RTMPHaishinKitTests",
-            dependencies: ["RTMPHaishinKit", "AOMHaishinKit"],
+            dependencies: ["RTMPHaishinKit", "AOMHaishinKit", "VPXHaishinKit"],
             path: "RTMPHaishinKit/Tests",
             swiftSettings: swiftSettings
         ),
