@@ -139,7 +139,11 @@ import AOMHaishinKit
             let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
             for index in 0..<4 {
                 if index == 2 { configuration.bitRate = 500_000; try await encoder.update(configuration) }
-                try await encoder.append(frame(index: index, width: index == 0 ? 128 : 64, height: index == 0 ? 96 : 48, bgra: index == 0))
+                if #available(iOS 16.0, tvOS 16.0, *) {
+                    try await encoder.append(frame(index: index, width: index == 0 ? 128 : 64, height: index == 0 ? 96 : 48, bgra: index == 0))
+                } else {
+                    try await encoder.append(frame(index: index))
+                }
             }
             try await encoder.finish()
             let packets = await read.value
@@ -173,7 +177,13 @@ import AOMHaishinKit
             let output = outgoing.videoOutputStream
             let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
             outgoing.startRunning()
-            for index in 0..<4 { outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true)) }
+            for index in 0..<4 {
+                if #available(iOS 16.0, tvOS 16.0, *) {
+                    outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true))
+                } else {
+                    outgoing.append(video: try frame(index: index))
+                }
+            }
             let statistics = try #require(outgoing.videoEncodingStatistics)
             outgoing.stopRunning()
             let packets = await read.value
