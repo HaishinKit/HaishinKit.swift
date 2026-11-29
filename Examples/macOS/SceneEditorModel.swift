@@ -73,7 +73,6 @@ struct StudioScene: Codable, Identifiable, Equatable, Sendable {
 private final class StudioSceneRenderer {
     nonisolated init(mixer: MediaMixer) { self.mixer = mixer }
     private let mixer: MediaMixer
-    private let signalDelegate = TestSignalSceneDelegate()
     private var objects: [String: ScreenObject] = [:]
     private var effect: VideoEffectItem = .none
     private var effects: [String: VideoEffect] = [:]
@@ -163,7 +162,6 @@ private final class StudioSceneRenderer {
             if let object = objects[layer.id] { apply(layer, to: object) }
             try screen.addChild(objects[layer.id])
         }
-        signalDelegate.attach(to: screen)
     }
 
     func imageAspectRatio(id: String) -> Double? {
@@ -278,7 +276,6 @@ private final class StudioSceneRenderer {
 
     func suspend() {
         installRevision += 1
-        signalDelegate.detach(from: mixer.screen)
         installedSceneID = nil
         objects.values.forEach { Self.stopAssets($0, snapshot: ScreenObjectSnapshotFactory().make($0)) }
     }

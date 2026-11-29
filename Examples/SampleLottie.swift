@@ -42,3 +42,33 @@ enum SampleLottie {
         try screen.addChild(cat)
     }
 }
+
+#if os(macOS)
+/// Adds example-defined nodes while delegating built-in and opaque nodes to the library factory.
+@ScreenActor
+enum ExampleScreenObjectFactory {
+    static func make(_ snapshot: ScreenObjectSnapshot) async throws -> ScreenObject? {
+        let object: ScreenObject
+        switch snapshot.type {
+        case "lottie" where snapshot.elements["sample"] == "cat":
+            object = try await SampleLottie.makeCat(id: snapshot.id)
+        case "screen", "container":
+            let container = ScreenObjectContainer(id: snapshot.id)
+            for child in snapshot.children { try container.addChild(try await make(child)) }
+            object = container
+        default:
+            return ScreenObjectFactory().make(snapshot)
+        }
+        object.size = snapshot.size.cgSize
+        object.isVisible = snapshot.isVisible
+        object.cornerRadius = CGFloat(snapshot.cornerRadius ?? 0)
+        object.elements = snapshot.elements
+        object.horizontalAlignment = .init(rawValue: snapshot.horizontalAlignment) ?? .left
+        object.verticalAlignment = .init(rawValue: snapshot.verticalAlignment) ?? .top
+        object.layoutMargin = .init(top: CGFloat(snapshot.layoutMargin.top), left: CGFloat(snapshot.layoutMargin.left),
+            bottom: CGFloat(snapshot.layoutMargin.bottom), right: CGFloat(snapshot.layoutMargin.right))
+        return object
+    }
+}
+
+#endif
