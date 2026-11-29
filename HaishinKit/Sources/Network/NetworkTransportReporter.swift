@@ -5,5 +5,5 @@ package protocol NetworkTransportReporter: Actor {
     /// Makes a network monitor.
     func makeNetworkMonitor() async -> NetworkMonitor
     /// Makes a network transport report.
-    func makeNetworkTransportReport() async -> NetworkTransportReport
+    func makeNetworkTransportReport(resetInterval: Bool) async -> NetworkTransportReport
 }

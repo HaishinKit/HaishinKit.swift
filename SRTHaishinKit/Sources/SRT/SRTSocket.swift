@@ -236,11 +236,11 @@ final actor SRTSocket {
         return true
     }
 
-    private func bstats() -> Int32 {
+    private func bstats(clear: Bool = false) -> Int32 {
         guard socket != SRT_INVALID_SOCK else {
             return SRT_ERROR
         }
-        return srt_bstats(socket, &perf, 1)
+        return srt_bstats(socket, &perf, clear ? 1 : 0)
     }
 
     /// A fresh non-resetting native snapshot, independent of the legacy monitor.
@@ -317,8 +317,8 @@ extension SRTSocket: AsyncRunner {
 
 extension SRTSocket: NetworkTransportReporter {
     // MARK: NetworkTransportReporter
-    func makeNetworkTransportReport() -> NetworkTransportReport {
-        _ = bstats()
+    func makeNetworkTransportReport(resetInterval: Bool) -> NetworkTransportReport {
+        _ = bstats(clear: resetInterval)
         let performanceData = self.performanceData
         return .init(
             queueBytesOut: Int(performanceData.byteSndBuf),

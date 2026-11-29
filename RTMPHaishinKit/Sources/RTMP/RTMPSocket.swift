@@ -257,7 +257,7 @@ extension RTMPSocket: NetworkTransportReporter {
         return .init(self)
     }
 
-    func makeNetworkTransportReport() async -> NetworkTransportReport {
+    func makeNetworkTransportReport(resetInterval: Bool) async -> NetworkTransportReport {
         await updateTransportStatistics()
         return .init(queueBytesOut: queueBytesOut, totalBytesIn: totalBytesIn, totalBytesOut: totalBytesOut)
     }

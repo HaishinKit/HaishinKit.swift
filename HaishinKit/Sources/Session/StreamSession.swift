@@ -75,3 +75,17 @@ extension StreamSession {
         await (self as? any StreamSessionStatisticsProvider)?.latestSessionEvent()
     }
 }
+
+/// Optional legacy strategy driver. Canonical snapshots use getStatistics instead.
+public protocol StreamSessionMonitoringDriver: Actor {
+    func driveNetworkMonitor(resetInterval: Bool) async -> NetworkMonitorEvent?
+}
+
+extension StreamSession {
+    /// Explicitly updates RTMP/SRT legacy information and configured bitrate strategies.
+    /// No task is scheduled. A peek returns the current event without dispatching it.
+    /// Sessions without legacy monitoring return nil (including RTC).
+    public func updateStatistics(resetInterval: Bool = true) async -> NetworkMonitorEvent? {
+        await (self as? any StreamSessionMonitoringDriver)?.driveNetworkMonitor(resetInterval: resetInterval)
+    }
+}

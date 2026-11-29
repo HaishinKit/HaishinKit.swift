@@ -17,7 +17,7 @@ public struct StreamSessionRecorderState: Sendable, Equatable {
 
 /// Explicitly opted-in recording. No task is created until start; polling runs only
 /// between publication start and closure. The new API's intervals are shared with
-/// other getStatistics callers, independently of the legacy NetworkMonitor.
+/// other getStatistics callers, independently of explicitly driven legacy monitoring.
 public actor StreamSessionRecorder {
     public enum Error: Swift.Error { case alreadyRecording, sessionAlreadyActive, invalidInterval }
     public let store: StreamSessionRecordingStore
