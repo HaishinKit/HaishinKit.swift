@@ -28,7 +28,14 @@ public final class TestSignalScreenObject: ScreenObject {
     }
 
     override var shouldInvalidateLayout: Bool {
-        get { true }
+        get {
+            var node: ScreenObject? = self
+            while let current = node {
+                if !current.isVisible { return false }
+                node = current.parent
+            }
+            return true
+        }
         set { }
     }
     private var startTime: Double?

@@ -18,6 +18,10 @@ import Testing
         root.shouldInvalidateLayout = false
         nested.shouldInvalidateLayout = false
         #expect(root.shouldInvalidateLayout)
+        nested.isVisible = false
+        #expect(!root.shouldInvalidateLayout)
+        nested.isVisible = true
+        #expect(root.shouldInvalidateLayout)
         #expect(signal.makeBounds(.zero).size == CGSize(width: 1280, height: 720))
     }
 
