@@ -118,7 +118,7 @@ HLS catch-up decoding is excluded. Axis ranges may differ. Callback timing does 
 - Remeasured SDK receive routes: [`36711adf`](https://github.com/HaishinKit/HaishinKit.swift/commit/36711adf8b03b2f2df14fb964cdb4b3edcd94dae), including #2031–#2033. Cloudflare RTMPS/SRT HLS observations use [`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86). Cloudflare Main/HLS observations use `c1fb6dc0`. The later SDK video-receive-only change does not affect those publications or HLS decoding.
 - The rejected VP8/RTMP attempt used `c1fb6dc0`; it was not rerun on `36711adf` and is not a successful receive route.
 - Fixture generator: `578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c`; SHA-256 `9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`. The same verified fixture was reused.
-- [View sanitized measurements](https://github.com/HaishinKit/HaishinKit.swift/blob/39c6bf4f/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json).
+- [View sanitized measurements](https://github.com/HaishinKit/HaishinKit.swift/blob/4f8e546cf8a1b9a75da4aa5fd68a7fab835fbef5/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json).
 - Pin sources, verify the fixture hash, run routes sequentially, and retain PTS/marker order, PCM checks and retries. Graphs use sanitized numeric observations. Endpoints, credentials and recordings are excluded.
 
 ## Support this work

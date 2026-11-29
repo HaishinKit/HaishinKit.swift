@@ -118,7 +118,7 @@ HLSの追い付き復号は除外しました。軸の範囲は経路ごとに�
 - 再測定したSDK受信経路：[`36711adf`](https://github.com/HaishinKit/HaishinKit.swift/commit/36711adf8b03b2f2df14fb964cdb4b3edcd94dae)（#2031〜#2033を含む）。Cloudflare RTMPS/SRTのHLS結果は[`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86)。Cloudflare MainのHLS試験は`c1fb6dc0`。後続の変更はSDK映像受信に限定され、このHLS受信と配信には影響しません。
 - VP8/RTMPの拒否を確認した試行は`c1fb6dc0`です。`36711adf`では再試験しておらず、成功した受信経路には含めません。
 - 素材の生成元：`578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c`。SHA-256：`9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`。今回も同じ確認済み素材を再利用しました。
-- [機密情報を除いた測定値](https://github.com/HaishinKit/HaishinKit.swift/blob/39c6bf4f/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json)。
+- [機密情報を除いた測定値](https://github.com/HaishinKit/HaishinKit.swift/blob/4f8e546cf8a1b9a75da4aa5fd68a7fab835fbef5/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json)。
 - ソース固定、素材ハッシュ確認、逐次送受信、PTS/マーカー順序・PCM判定・再試行の記録を行います。機密情報を除いた数値をグラフ化しています。URL・認証情報・録画は掲載しません。
 
 ## 継続への支援
