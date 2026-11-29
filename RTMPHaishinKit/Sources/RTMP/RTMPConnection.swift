@@ -37,12 +37,14 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     public static let defaultWindowSizeS: Int64 = 250000
     /// The supported protocols are rtmp, rtmps, rtmpt and rtmps.
     public static let supportedProtocols: Set<String> = ["rtmp", "rtmps"]
-    /// Default Enhanced RTMP FourCCs, including AV1 when hardware decoding or a registered AV1 codec is available.
+    /// Default Enhanced RTMP FourCCs, including AV1/VP8/VP9 when a matching codec capability is available.
     /// Read when creating a connection; register encoder factories before constructing the connection.
     public static var supportedFourCcList: [String] {
         var list = [RTMPVideoFourCC.hevc.description, RTMPAudioFourCC.opus.description]
-        if VideoCodecRegistry.shared.availableCapabilities.decoding.contains(.av1) || VideoCodecRegistry.shared.availableCapabilities.encoding.contains(.av1) {
-            list.append(RTMPVideoFourCC.av1.description)
+        let capabilities = VideoCodecRegistry.shared.availableCapabilities
+        for codec: VideoCodecType in [.av1, .vp8, .vp9] {
+            if capabilities.decoding.contains(codec) || capabilities.encoding.contains(codec),
+               let fourCC = RTMPVideoFourCC(rawValue: codec.rawValue) { list.append(fourCC.description) }
         }
         return list
     }
@@ -64,17 +66,19 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     public static let supportedAudioFourCcInfoMap: AMFObject = [
         RTMPAudioFourCC.opus.description: FourCcInfoMask.canEncode.rawValue
     ]
-    /// Default Enhanced RTMP video capabilities: HEVC encode/decode, AV1 decoding when native hardware or a registered decoder is available,
-    /// and AV1 encoding when a factory is registered. Existing connections retain their initialized advertisement.
+    /// Default Enhanced RTMP video capabilities: HEVC encode/decode, AV1/VP8/VP9 decoding when native hardware or a registered decoder is available,
+    /// and encoding for these formats when a factory is registered. Existing connections retain their initialized advertisement.
     public static var supportedVideoFourCcInfoMap: AMFObject {
         var map: AMFObject = [
             RTMPVideoFourCC.hevc.description: FourCcInfoMask.canDecode.rawValue | FourCcInfoMask.canEncode.rawValue
         ]
-        if VideoCodecRegistry.shared.availableCapabilities.decoding.contains(.av1) {
-            map[RTMPVideoFourCC.av1.description] = FourCcInfoMask.canDecode.rawValue
-        }
-        if VideoCodecRegistry.shared.availableCapabilities.encoding.contains(.av1) {
-            map[RTMPVideoFourCC.av1.description] = (map[RTMPVideoFourCC.av1.description] as? Int ?? 0) | FourCcInfoMask.canEncode.rawValue
+        let capabilities = VideoCodecRegistry.shared.availableCapabilities
+        for codec: VideoCodecType in [.av1, .vp8, .vp9] {
+            guard let fourCC = RTMPVideoFourCC(rawValue: codec.rawValue) else { continue }
+            var mask = 0
+            if capabilities.decoding.contains(codec) { mask |= FourCcInfoMask.canDecode.rawValue }
+            if capabilities.encoding.contains(codec) { mask |= FourCcInfoMask.canEncode.rawValue }
+            if mask != 0 { map[fourCC.description] = mask }
         }
         return map
     }

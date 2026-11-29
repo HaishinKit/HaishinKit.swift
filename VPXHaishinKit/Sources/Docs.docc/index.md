@@ -9,7 +9,7 @@ Standalone software VP8 and VP9 encoding and decoding.
 This optional product retains its standalone encoder/decoder API and adds
 ``VPXVideoCodecFactory`` for application-wide registration with the common `VideoCodecConvertible` interface.
 The optional product depends on HaishinKit; the core target does not depend on the native codec.
-Registering a factory does not enable E-RTMP, SRT or RTC transport support.
+Register the factory for [Enhanced RTMP publishing and playback](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/vpx-streaming). SRT and RTC support is unchanged.
 See [video codec registration](https://docs.haishinkit.com/swift/latest/documentation/haishinkit/video-codec-registration)
 for lifecycle, internal selection and input conversion.
 
@@ -86,7 +86,7 @@ new encoder/decoder instances to restart.
 The decoder consumes raw compressed VP8/VP9 samples with a matching format description,
 and returns NV12 frames with the packet PTS/duration and decoded full/video range.
 The caller must demultiplex a container and supply packet timing; this module does not
-read/write MP4, IVF, or WebM files, nor add RTP/Enhanced RTMP/TS framing.
+read/write MP4, IVF, or WebM files, nor add RTP/TS framing. RTMPHaishinKit supplies Enhanced RTMP framing when these codecs are selected.
 Only decoded pixel range is signaled here; interpreting and attaching container colorimetry remains the caller’s responsibility.
 
 Encoding and decoding follow the package's existing platform minimums; this module
@@ -118,7 +118,7 @@ reset by settings updates. Snapshots are Codable and Sendable.
 Run `swift test --filter VPXVideoCodecTests` for both codec round trips, owned outputs,
 keyframe timing, settings updates, unsupported input/dimension rejection, malformed packets, and lifecycle checks.
 `swift run --package-path VPXHaishinKit/Tests/Consumer Consumer` exercises a separate
-SwiftPM consumer importing only the public VPX API, without linking the HaishinKit core.
+SwiftPM consumer importing only the public VPX API, through the public standalone API. The optional module depends on HaishinKit; the core does not depend on libvpx.
 
 The published libvpx 1.17.0 artifact includes embedded DWARF debug information in its static libraries. Retain the final app archive and matching app dSYM for symbolication.
 

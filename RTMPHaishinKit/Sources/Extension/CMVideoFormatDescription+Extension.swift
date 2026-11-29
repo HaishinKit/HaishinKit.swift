@@ -15,6 +15,10 @@ extension CMVideoFormatDescription {
             guard let data = atoms["av1C"] as? Data,
                   let record = AV1DecoderConfigurationRecord(data: data), record.hasValidOBUFraming else { return nil }
             return record.data
+        case let type where type.rawValue == RTMPVideoFourCC.vp8.rawValue || type.rawValue == RTMPVideoFourCC.vp9.rawValue:
+            guard let atom = atoms["vpcC"] as? Data, atom.starts(with: [1, 0, 0, 0]),
+                  let record = VPDecoderConfigurationRecord(data: atom) else { return nil }
+            return record.data
         default:
             return nil
         }
