@@ -33,6 +33,12 @@
 - Prefer representative screenshots of actual example applications, labeled accurately. Keep sample UI details out of the library feature list.
 - Apply this same policy across KaiwaKit and the HaishinKit Swift, Kotlin, and Dart repositories.
 
+# Local and CI toolchain
+
+- `.xcode-version` is the shared Xcode version for local validation, review CI, and release jobs. Run local checks through `ruby scripts/with_xcode.rb COMMAND`, for example `ruby scripts/with_xcode.rb bundle exec fastlane review`. The helper selects the pinned Xcode without changing the system-wide selection and stops when it is unavailable.
+- Keep the review lane as the shared test entry point. Match CI environment flags (`LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` and `SWIFT_BACKTRACE=interactive=no`) when reproducing CI. Record any deliberate exclusions, such as camera/microphone tests; a partial local run is not an equivalent full CI result.
+- When changing `.xcode-version`, confirm that the selected GitHub runner image includes that version. The `xcode-27` runner is currently GitHub’s preview image; OS and runner image revisions can still differ from a local Mac.
+
 # Public API documentation
 
 - Every public API must have DocC documentation, including types, initializers, properties, methods, enum cases, and public protocol requirements.
