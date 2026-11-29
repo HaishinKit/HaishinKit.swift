@@ -197,13 +197,20 @@ public final class VideoDeviceUnit: DeviceUnit {
 final class VideoCaptureUnitDataOutput: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let track: UInt8
     private let videoMixer: VideoMixer<VideoCaptureUnit>
+    private let counter: CaptureStatisticsCounter?
 
-    init(track: UInt8, videoMixer: VideoMixer<VideoCaptureUnit>) {
+    init(track: UInt8, videoMixer: VideoMixer<VideoCaptureUnit>, counter: CaptureStatisticsCounter? = nil) {
         self.track = track
         self.videoMixer = videoMixer
+        self.counter = counter
     }
 
     func captureOutput(_ captureOutput: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        counter?.record()
         videoMixer.append(track, sampleBuffer: sampleBuffer)
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        counter?.record(dropped: true)
     }
 }

@@ -96,6 +96,11 @@ try session.connect {
 
 ## Topics
 
+### Statistics and history
+
+- <doc:stream-statistics>
+- <doc:stream-recording-format>
+
 ### Compatibility reports
 
 - <doc:streaming-compatibility>

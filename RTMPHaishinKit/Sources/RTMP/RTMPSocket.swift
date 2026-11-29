@@ -30,7 +30,12 @@ final actor RTMPSocket {
             oldValue?.forceCancel()
         }
     }
-    private var outputs: AsyncStream<Data>.Continuation? {
+    private struct Output: Sendable {
+        let data: Data
+        let completion: (@Sendable (Int64) -> Void)?
+    }
+
+    private var outputs: AsyncStream<Output>.Continuation? {
         didSet {
             oldValue?.finish()
         }
@@ -94,7 +99,7 @@ final actor RTMPSocket {
         }
         queueBytesOut += data.count
         let queuedAt = DispatchTime.now()
-        outputs.yield(data)
+        outputs.yield(Output(data: data, completion: nil))
         return queuedAt
     }
 
@@ -104,17 +109,17 @@ final actor RTMPSocket {
         }
         for data in iterator {
             queueBytesOut += data.count
-            outputs?.yield(data)
+            outputs?.yield(Output(data: data, completion: nil))
         }
     }
 
-    func send(_ chunks: [Data]) {
+    func send(_ chunks: [Data], completion: (@Sendable (Int64) -> Void)? = nil) {
         guard connected else {
             return
         }
-        for data in chunks {
+        for (index, data) in chunks.enumerated() {
             queueBytesOut += data.count
-            outputs?.yield(data)
+            outputs?.yield(Output(data: data, completion: index == 0 ? completion : nil))
         }
     }
 
@@ -155,12 +160,13 @@ final actor RTMPSocket {
         case .ready:
             logger.info("Connection is ready.")
             connected = true
-            let (stream, continuation) = AsyncStream<Data>.makeStream()
+            let (stream, continuation) = AsyncStream<Output>.makeStream()
             Task {
-                for await data in stream where connected {
-                    try await send(data)
-                    totalBytesOut += data.count
-                    queueBytesOut -= data.count
+                for await output in stream where connected {
+                    try await send(output.data)
+                    totalBytesOut += output.data.count
+                    queueBytesOut -= output.data.count
+                    output.completion?(streamMonotonicTime())
                 }
             }
             self.outputs = continuation
@@ -254,5 +260,9 @@ extension RTMPSocket: NetworkTransportReporter {
     func makeNetworkTransportReport() async -> NetworkTransportReport {
         await updateTransportStatistics()
         return .init(queueBytesOut: queueBytesOut, totalBytesIn: totalBytesIn, totalBytesOut: totalBytesOut)
+    }
+
+    func statisticsCounters() -> (report: NetworkTransportReport, timestamp: Int64) {
+        (.init(queueBytesOut: queueBytesOut, totalBytesIn: totalBytesIn, totalBytesOut: totalBytesOut), streamMonotonicTime())
     }
 }

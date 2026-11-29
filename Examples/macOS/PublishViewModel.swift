@@ -6,6 +6,7 @@ import SwiftUI
 
 @MainActor
 final class PublishViewModel: ObservableObject {
+    let history = ConnectionHistoryModel()
     @Published private(set) var isBusy = false
     @Published var videoBitRate = 2_500_000
     @Published var audioBitRate = 64_000
@@ -78,6 +79,7 @@ final class PublishViewModel: ObservableObject {
             session = nil
             guard await makeSession(preference), let session, !Task.isCancelled else { return }
             do {
+                await history.watch(session, protocolName: preference.makeURL()?.scheme?.uppercased() ?? "RTMP", mixer: mixer)
                 try await session.connect {
                     Task { @MainActor in
                         self.isShowError = true
@@ -103,6 +105,7 @@ final class PublishViewModel: ObservableObject {
             } catch {
                 logger.error(error)
             }
+            await history.stop()
         }
     }
 
@@ -220,6 +223,7 @@ final class PublishViewModel: ObservableObject {
             await sceneEditor.stop()
             await screenCapture.stop(restoreCamera: false)
             try? await session?.close()
+            await history.stop()
             await MacCaptureCoordinator.shared.deactivate(mixer)
             if let session {
                 await mixer.removeOutput(session.stream)

@@ -36,11 +36,31 @@ public actor SRTConnection: NetworkConnection {
     private var streams: [SRTStream] = []
     private var listener: SRTSocket?
     private var networkMonitor: NetworkMonitor?
+    private var statisticsSampler = StreamStatisticsSampler()
 
     /// Creates a connection and initializes the SRT library.
     public init() {
         srt_startup()
         socket = SRTSocket()
+    }
+
+    /// Uses cumulative native counters; resets only this API's rate baseline.
+    public func getStatistics(resetInterval: Bool = true) async -> StreamSessionStatistics? {
+        guard connected, let socket, let snapshot = await socket.statisticsSnapshot(),
+              self.socket === socket, connected else { return nil }
+        let data = snapshot.data
+        guard var result = statisticsSampler.sample(sent: Int64(clamping: data.byteSentTotal), received: Int64(clamping: data.byteRecvTotal),
+                                                    queued: Int64(data.byteSndBuf), layer: "srt_transport", resetInterval: resetInterval, time: snapshot.timestamp) else { return nil }
+        result.roundTripTimeMillis = data.msRTT
+        let bandwidth = data.mbpsBandwidth * 1_000_000
+        result.estimatedAvailableBitrate = bandwidth > 0 && bandwidth < Double(Int64.max) ? Int64(bandwidth) : nil
+        result.totalPacketsSent = data.pktSentTotal
+        result.totalPacketsReceived = data.pktRecvTotal
+        result.totalPacketsLostOnSend = Int64(data.pktSndLossTotal)
+        result.totalPacketsLostOnReceive = Int64(data.pktRcvLossTotal)
+        result.totalPacketsRetransmitted = Int64(data.pktRetransTotal)
+        result.sendBufferDurationMillis = Double(data.msSndBuf)
+        return result
     }
 
     deinit {
@@ -93,6 +113,7 @@ public actor SRTConnection: NetworkConnection {
         guard let url = SRTSocketURL(uri) else {
             throw Error.unsupportedUri(uri)
         }
+        statisticsSampler.reset()
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
                 Task {

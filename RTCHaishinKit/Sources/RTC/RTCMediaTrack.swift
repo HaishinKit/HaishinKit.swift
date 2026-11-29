@@ -20,8 +20,8 @@ public actor RTCMediaTrack: RTCStreamTrack {
     private weak var stream: RTCStream?
     private var streamUpdate: Task<Void, Never>?
 
-    init(_ tid: Int32, id: String) throws {
-        track = try RTCTrack(id: tid)
+    init(_ tid: Int32, id: String, statistics: RTCStatisticsCounter? = nil) throws {
+        track = try RTCTrack(id: tid, statistics: statistics)
         self.id = id
     }
 

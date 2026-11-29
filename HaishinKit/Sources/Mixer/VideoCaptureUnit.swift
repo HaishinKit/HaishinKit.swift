@@ -95,6 +95,24 @@ final class VideoCaptureUnit: CaptureUnit {
     #endif
 
     private let session: (any CaptureSessionConvertible)
+    private var captureCounters: [UInt8: CaptureStatisticsCounter] = [:]
+    private var captureGeneration: Int64 = streamMonotonicTime()
+    private var captureBaseline: (completed: Int64, time: Int64, generation: Int64)?
+
+    func getCaptureStatistics(resetInterval: Bool) -> StreamCaptureStatistics? {
+        guard !captureCounters.isEmpty else { captureBaseline = nil; return nil }
+        let values = captureCounters.values.map(\.snapshot)
+        let completed = values.reduce(0) { $0 + $1.completed }
+        let failed = values.reduce(0) { $0 + $1.failed }
+        let now = streamMonotonicTime()
+        var rate: Double?
+        if let previous = captureBaseline, previous.generation == captureGeneration,
+           completed >= previous.completed, now > previous.time {
+            rate = Double(completed - previous.completed) * 1_000_000_000 / Double(now - previous.time)
+        }
+        if captureBaseline?.generation != captureGeneration || resetInterval { captureBaseline = (completed, now, captureGeneration) }
+        return .init(generation: captureGeneration, completedRequests: completed, failedRequests: failed, completedRequestsPerSecond: rate)
+    }
 
     init(_ session: (some CaptureSessionConvertible)) {
         self.session = session
@@ -110,6 +128,8 @@ final class VideoCaptureUnit: CaptureUnit {
             session.detachCapture(devices[track])
             videoMixer.reset(track)
             devices[track] = nil
+            captureCounters[track] = nil
+            captureGeneration += 1
             if let device {
                 if hasDevice && session.isMultiCamSessionEnabled == false {
                     throw Error.multiCamNotSupported
@@ -139,7 +159,10 @@ final class VideoCaptureUnit: CaptureUnit {
 
     @available(tvOS 17.0, *)
     func makeDataOutput(_ track: UInt8) -> VideoCaptureUnitDataOutput {
-        return .init(track: track, videoMixer: videoMixer)
+        let counter = CaptureStatisticsCounter()
+        captureCounters[track] = counter
+        captureGeneration += 1
+        return .init(track: track, videoMixer: videoMixer, counter: counter)
     }
 
     @available(tvOS 17.0, *)

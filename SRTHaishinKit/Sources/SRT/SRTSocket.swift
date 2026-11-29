@@ -243,6 +243,14 @@ final actor SRTSocket {
         return srt_bstats(socket, &perf, 1)
     }
 
+    /// A fresh non-resetting native snapshot, independent of the legacy monitor.
+    func statisticsSnapshot() -> (data: SRTPerformanceData, timestamp: Int64)? {
+        guard socket != SRT_INVALID_SOCK else { return nil }
+        var value = CBytePerfMon()
+        guard srt_bstats(socket, &value, 0) == 0 else { return nil }
+        return (SRTPerformanceData(mon: value), streamMonotonicTime())
+    }
+
     private func makeSocketError() -> Error {
         let error_message = String(cString: srt_getlasterror_str())
         defer {

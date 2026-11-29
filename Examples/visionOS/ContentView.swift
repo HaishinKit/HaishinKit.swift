@@ -91,6 +91,8 @@ struct ContentView: View {
         .frame(minWidth: 720, minHeight: 580)
         .ornament(attachmentAnchor: .scene(.bottom), contentAlignment: .top) {
             HStack(spacing: 20) {
+                ConnectionHistoryButton(model: model.history)
+                ConnectionStatisticsBadge(model: model.history)
                 Toggle(isOn: $fillVideo) {
                     Label(visionText("Fill video"), systemImage: "arrow.up.left.and.arrow.down.right")
                 }.toggleStyle(.button)

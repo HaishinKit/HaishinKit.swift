@@ -25,6 +25,7 @@ final class AudioCodec {
 
     /// This instance is running to process(true) or not(false).
     private(set) var isRunning = false
+    let encodingCounter = EncodedMediaCounter()
     private(set) var inputFormat: AVAudioFormat? {
         didSet {
             guard inputFormat != oldValue else {
@@ -34,6 +35,7 @@ final class AudioCodec {
             inputBuffersCursor = Self.defaultInputBuffersCursor
             outputBuffers.removeAll()
             audioConverter = makeAudioConverter()
+            if audioConverter != nil && settings.format != .pcm { encodingCounter.start() } else { encodingCounter.stop() }
             for _ in 0..<settings.format.inputBufferCounts {
                 if let inputBuffer = makeInputBuffer() {
                     inputBuffers.append(inputBuffer)
@@ -118,6 +120,9 @@ final class AudioCodec {
             }
             switch outputStatus {
             case .haveData:
+                if let buffer = outputBuffer as? AVAudioCompressedBuffer, let generation = encodingCounter.generation {
+                    encodingCounter.record(bytes: Int(buffer.byteLength), outputs: Int(buffer.packetCount), generation: generation)
+                }
                 if audioTime.hasAnchor {
                     audioTime.advanced(AVAudioFramePosition(audioConverter.outputFormat.streamDescription.pointee.mFramesPerPacket))
                     _outputStream.yield((outputBuffer, audioTime.at))
@@ -203,6 +208,7 @@ extension AudioCodec: Runner {
         audioTime.reset()
         ringBuffer?.reset()
         audioConverter?.reset()
+        if audioConverter != nil && settings.format != .pcm { encodingCounter.start() }
         isRunning = true
     }
 
@@ -211,6 +217,7 @@ extension AudioCodec: Runner {
             return
         }
         isRunning = false
+        encodingCounter.stop()
         _outputStream.finish()
     }
 }

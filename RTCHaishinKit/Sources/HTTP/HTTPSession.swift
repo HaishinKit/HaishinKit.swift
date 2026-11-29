@@ -1,7 +1,7 @@
 import Foundation
 import HaishinKit
 
-actor HTTPSession: StreamSession {
+actor HTTPSession: StreamSession, StreamSessionStatisticsProvider {
     var connected: Bool {
         get async {
             peerConnection?.connectionState == .connected
@@ -16,6 +16,19 @@ actor HTTPSession: StreamSession {
     }
 
     private let uri: URL
+    private let eventSource = StreamSessionEventSource()
+
+    func observeSessionEvents() -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
+    func latestSessionEvent() -> StreamSessionEvent? { eventSource.latestEvent }
+
+    func sampleStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
+        guard _readyState.value == .open, let attempt = eventSource.attemptId,
+              var result = peerConnection?.getStatistics(resetInterval: resetInterval) else { return nil }
+        result.encoding = await _stream.getEncodingStatistics(resetInterval: resetInterval)
+        guard eventSource.attemptId == attempt, _readyState.value == .open else { return nil }
+        result.connectionAttemptId = attempt
+        return result
+    }
     private var location: URL?
     private var maxRetryCount: Int = 0
     private var _stream = RTCStream()
@@ -45,18 +58,21 @@ actor HTTPSession: StreamSession {
             throw URLError(.badURL)
         }
         _readyState.value = .connecting
+        eventSource.begin()
         do {
             let offer = try await makeOffer()
             guard let peerConnection else { throw URLError(.cancelled) }
             let answer = try await requestOffer(uri, offer: offer)
             try peerConnection.setRemoteDesciption(answer, type: .answer)
             _readyState.value = .open
+            eventSource.emit(mode == .publish ? "publish_started" : "playback_started")
         } catch {
             logger.warn(error)
             await _stream.close()
             peerConnection?.close()
             receivingTracks.removeAll()
             _readyState.value = .closed
+            eventSource.end(reason: "negotiation_failed")
             throw error
         }
     }
@@ -65,6 +81,8 @@ actor HTTPSession: StreamSession {
         // Preserve the existing contract: callers cancel/await negotiation before closing.
         guard _readyState.value == .open else { return }
         _readyState.value = .closing
+        eventSource.requestClose()
+        defer { eventSource.end(reason: "client_closed") }
         let location = location
         self.location = nil
         await _stream.close()
@@ -112,6 +130,15 @@ actor HTTPSession: StreamSession {
     private func makePeerConnection()
  async throws -> RTCPeerConnection {
         let peerConnection = try RTCPeerConnection(configuration)
+        let source = eventSource
+        let attempt = source.attemptId
+        peerConnection.observeStatisticsState { state, timestamp in
+            guard let attempt else { return }
+            if state == .connected { source.emit("connection_success", timestamp: timestamp, attemptId: attempt) }
+            if state == .disconnected || state == .failed || state == .closed {
+                source.end(reason: "rtc_transport_closed", timestamp: timestamp, attemptId: attempt)
+            }
+        }
         peerConnection.delegate = self
         switch mode {
         case .publish:

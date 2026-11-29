@@ -9,6 +9,7 @@ import SwiftUI
 
 @MainActor
 final class TVStudioModel: ObservableObject {
+    let history = ConnectionHistoryModel()
     enum Transport: String, CaseIterable {
         case srt = "SRT"
         case rtmp = "RTMP"
@@ -282,7 +283,9 @@ final class TVStudioModel: ObservableObject {
                         phase = .listening
                     }
                 }
+                if direction == .send { await history.beginManual(stream: stream, protocolName: "SRT") }
                 try await connection.connect(url)
+                if direction == .send { await history.event("connection_success") }
                 announcementTask?.cancel()
                 discovery.stopAdvertising()
                 guard run == generation, !Task.isCancelled else {
@@ -290,6 +293,7 @@ final class TVStudioModel: ObservableObject {
                     return
                 }
                 if direction == .receive { await stream.play() } else { await stream.publish() }
+                if direction == .send { await history.event("publish_started") }
                 guard run == generation, !Task.isCancelled else {
                     await stream.close()
                     return
@@ -298,6 +302,7 @@ final class TVStudioModel: ObservableObject {
                 monitorTask = Task {
                     while run == generation && !Task.isCancelled {
                         if !(await connection.connected) {
+                            if direction == .send { await history.event("session_closed", reason: "transport_closed") }
                             await stop()
                             return
                         }
@@ -305,6 +310,10 @@ final class TVStudioModel: ObservableObject {
                             let rate = direction == .send ? stats.mbpsSendRate : stats.mbpsRecvRate
                             let loss = direction == .send ? stats.pktSndLoss : stats.pktRcvLoss
                             networkSummary = String(format: "%@ %.2f Mbps · RTT %.1f ms · Loss %d", direction == .send ? "TX" : "RX", rate, stats.msRTT, loss)
+                        }
+                        if direction == .send, let statistics = await connection.getStatistics(resetInterval: true) {
+                            guard run == generation, !Task.isCancelled else { return }
+                            await history.sample(statistics, stream: stream, mixer: mixer)
                         }
                         try? await Task.sleep(for: .seconds(1))
                     }
@@ -319,6 +328,7 @@ final class TVStudioModel: ObservableObject {
                 guard run == generation, !Task.isCancelled else { return }
                 phase = .idle
                 errorMessage = "SRT connection failed: \(error)"
+                if direction == .send { await history.event("session_closed", reason: "connection_failed"); await history.stop() }
             }
         }
     }
@@ -342,6 +352,8 @@ final class TVStudioModel: ObservableObject {
             await connection.close()
         }
         await connecting?.value
+        await history.event("session_closed", reason: "client_closed")
+        await history.stop()
         if let stream {
             await mixer.removeOutput(stream)
             await stream.attachAudioPlayer(nil)
@@ -421,6 +433,7 @@ final class TVStudioModel: ObservableObject {
                     await media.setSoundTransform(.init(volume: muted ? 0 : 1))
                 }
                 guard run == generation, !Task.isCancelled else { throw CancellationError() }
+                if direction == .send { await history.watch(session, protocolName: transport == .rtmp ? "RTMP" : "WHIP", mixer: mixer) }
                 try await session.connect { [weak self] in
                     Task { @MainActor in
                         guard let self, self.generation == run else { return }
@@ -469,6 +482,7 @@ final class TVStudioModel: ObservableObject {
             await otherStream.attachAudioPlayer(nil)
         }
         do { try await otherSession?.close() } catch { errorMessage = "Could not close the server session: \(error)" }
+        await history.stop()
         if let rtc = otherStream as? RTCStream { await rtc.close() }
         otherSession = nil
         otherStream = nil
