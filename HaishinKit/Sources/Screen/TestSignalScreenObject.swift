@@ -28,16 +28,19 @@ public final class TestSignalScreenObject: ScreenObject {
     }
 
     override var shouldInvalidateLayout: Bool {
-        get {
-            var node: ScreenObject? = self
-            while let current = node {
-                if !current.isVisible { return false }
-                node = current.parent
-            }
-            return true
-        }
+        get { isEffectivelyVisible }
         set { }
     }
+
+    private var isEffectivelyVisible: Bool {
+        var node: ScreenObject? = self
+        while let current = node {
+            if !current.isVisible { return false }
+            node = current.parent
+        }
+        return true
+    }
+
     private var additionalElements: [String: String] = [:]
     private var startTime: CMTime?
     private var bitmap: CGContext?
@@ -57,7 +60,7 @@ public final class TestSignalScreenObject: ScreenObject {
         guard let bitmap else { return nil }
         var frame: Int64 = 0
         if time.isNumeric {
-            if startTime == nil || time < startTime! { startTime = time }
+            if startTime == nil || time.epoch != startTime!.epoch || time < startTime! { startTime = time }
             let elapsed = CMTimeSubtract(time, startTime!)
             let limited = CMTimeMinimum(elapsed, CMTime(value: Int64(Int32.max), timescale: 1))
             let converted = CMTimeConvertScale(limited, timescale: Int32(frameRate), method: .roundTowardZero)
@@ -73,7 +76,7 @@ public final class TestSignalScreenObject: ScreenObject {
     override public func makeImage(_ renderer: some ScreenRenderer) -> CIImage? {
         let visible = bounds.intersection(renderer.bounds)
         // Explicit empty content clears this generated source's previous renderer image.
-        guard !bounds.isEmpty, !visible.isEmpty else { return CIImage.empty() }
+        guard isEffectivelyVisible, !bounds.isEmpty, !visible.isEmpty else { return CIImage.empty() }
         guard let image = image(at: renderer.presentationTimeStamp) else { return CIImage.empty() }
         return CIImage(cgImage: image)
             .transformed(by: .init(scaleX: bounds.width / patternSize.width, y: bounds.height / patternSize.height))

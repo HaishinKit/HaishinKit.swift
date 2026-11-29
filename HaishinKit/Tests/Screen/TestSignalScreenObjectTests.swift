@@ -118,7 +118,44 @@ import Testing
         #expect(signal.frameRate == 1)
     }
 
+    @Test(arguments: [false, true]) func hiddenFirstLayoutDoesNotStartTheTimeline(hideAncestor: Bool) throws {
+        let root = ScreenObjectContainer()
+        root.size = CGSize(width: 1280, height: 720)
+        let signal = TestSignalScreenObject()
+        try root.addChild(signal)
+        if hideAncestor { root.isVisible = false } else { signal.isVisible = false }
+        let renderer = ScreenRendererByGPU(dynamicRangeMode: .sdr)
+        renderer.presentationTimeStamp = CMTime(value: 3000, timescale: 30)
+        root.layout(renderer)
+        #expect(try #require(signal.makeImage(renderer)).extent.isEmpty)
+        root.isVisible = true
+        signal.isVisible = true
+        renderer.presentationTimeStamp = CMTime(value: 3030, timescale: 30)
+        root.layout(renderer)
+        let shown = try #require(signal.image(at: renderer.presentationTimeStamp))
+        let reference = try #require(TestSignalScreenObject().image(at: .zero))
+        #expect(shown.dataProvider?.data == reference.dataProvider?.data)
+    }
+
+    @Test func aNewClockEpochRestartsThePattern() throws {
+        let signal = TestSignalScreenObject()
+        var time = CMTime(value: 3000, timescale: 30)
+        time.epoch = 1
+        _ = signal.image(at: time)
+        time.value += 30
+        let oldSecond = try #require(signal.image(at: time))
+        time.epoch = 2
+        time.value = 6000
+        let restarted = try #require(signal.image(at: time))
+        let reference = try #require(TestSignalScreenObject().image(at: .zero))
+        #expect(restarted.dataProvider?.data == reference.dataProvider?.data)
+        time.value += 30
+        #expect(signal.image(at: time)?.dataProvider?.data == oldSecond.dataProvider?.data)
+    }
+
     @Test func legacySceneAndInvalidRate()
+
+
 
  throws {
         let signal = try #require(ScreenObjectFactory().make(.init(type: "testSignal", id: "old", size: .init(width: 0, height: 0))) as? TestSignalScreenObject)
