@@ -1,5 +1,6 @@
 @preconcurrency import CoreMedia
 import CoreVideo
+@preconcurrency import AVFoundation
 import Testing
 @testable import HaishinKit
 
@@ -52,6 +53,31 @@ import Testing
         await link.advanceFrame(1.0 / 60)
         await link.stopRunning()
         #expect(await reader.value == [CMTime(value: 20, timescale: 1)])
+    }
+
+    @Test func bufferingHoldsAnEarlyReferenceUntilEarlierPicturesArrive() async throws {
+        let link = MediaLink()
+        let engine = AVAudioEngine()
+        let player = AudioPlayer(audioEngine: engine)
+        let node = await player.makePlayerNode()
+        // An attached player without incoming audio must not stall video.
+        await link.setAudioPlayer(node)
+        await link.setBufferTime(0.3)
+        let output = await link.dequeue
+        let reader = Task { () -> [CMTime] in
+            var times: [CMTime] = []
+            for await frame in output { times.append(frame.presentationTimeStamp) }
+            return times
+        }
+        await link.startRunning()
+        await link.enqueue(try frame(seconds: 3))
+        // Even an overdue reference must remain buffered for the configured window.
+        await link.advanceFrame(100)
+        await link.enqueue(try frame(seconds: 1))
+        try await Task.sleep(nanoseconds: 350_000_000)
+        await link.advanceFrame(0)
+        await link.stopRunning()
+        #expect(await reader.value == [CMTime(value: 1, timescale: 1), CMTime(value: 3, timescale: 1)])
     }
 
     private func frame(seconds: Int64) throws -> CMSampleBuffer {

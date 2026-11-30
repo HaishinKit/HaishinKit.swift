@@ -15,6 +15,7 @@ package final actor IncomingStream {
     private lazy var videoCodec = VideoCodec()
     private weak var stream: (any _Stream)?
     private var audioPlayerNode: AudioPlayerNode?
+    private var bufferTime: TimeInterval = 0
 
     /// Creates a new instance.
     package init(_ stream: some _Stream) {
@@ -43,10 +44,18 @@ package final actor IncomingStream {
         audioCodec.append(buffer, when: when)
     }
 
+    /// Sets the playback delay, in seconds, before starting a receive run.
+    package func setBufferTime(_ seconds: TimeInterval) async {
+        bufferTime = seconds
+        await mediaLink.setBufferTime(seconds)
+        await audioPlayerNode?.setBufferTime(seconds)
+    }
+
     /// Attaches an audio player.
     public func attachAudioPlayer(_ audioPlayer: AudioPlayer?) async {
         await audioPlayerNode?.detach()
         audioPlayerNode = await audioPlayer?.makePlayerNode()
+        await audioPlayerNode?.setBufferTime(bufferTime)
         await mediaLink.setAudioPlayer(audioPlayerNode)
     }
 }

@@ -15,6 +15,28 @@ typealias View = NSView
 
 /// An object that provides the interface to control a one-way channel over an RTMPConnection.
 public actor RTMPStream {
+    /// The playback buffering duration, in seconds. The default is zero.
+    ///
+    /// Set this value with ``setBufferTime(_:)`` before playback. It does not affect publishing
+    /// or configure the server buffer. Video retains the existing bounded, PTS-sorted queue.
+    public private(set) var bufferTime: TimeInterval = 0
+
+    /// Sets the local playback buffering duration.
+    ///
+    /// Video frames remain queued for at least this duration; an attached audio player delays
+    /// its playback until this much decoded audio is queued. Without an audio player, video uses its own clock.
+    /// Buffering adds latency and cannot guarantee ordering when frames arrive later than the
+    /// configured window or when the bounded video queue overflows. Stop playback before changing it.
+    /// - Parameter seconds: A finite, nonnegative duration in seconds; use `0.3` for 300 milliseconds.
+    /// - Throws: ``Error/invalidBufferTime`` for an invalid duration, or ``Error/invalidState``
+    ///   while a playback request or playback is active.
+    public func setBufferTime(_ seconds: TimeInterval) async throws {
+        guard seconds.isFinite, seconds >= 0 else { throw Error.invalidBufferTime }
+        guard readyState != .play, readyState != .playing else { throw Error.invalidState }
+        bufferTime = seconds
+        await incoming.setBufferTime(seconds)
+    }
+
     /// The error domain code.
     public enum Error: Swift.Error {
         /// An invalid internal stare.
@@ -23,6 +45,8 @@ public actor RTMPStream {
         case requestTimedOut
         /// A request fails.
         case requestFailed(response: RTMPResponse)
+        /// The playback buffer duration is negative or nonfinite.
+        case invalidBufferTime
         /// An unsupported codec.
         case unsupportedCodec
     }

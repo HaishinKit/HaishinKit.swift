@@ -20,8 +20,10 @@ final actor AudioPlayerNode {
     private(set) var isRunning = false
     private(set) var soundTransfrom = SoundTransform()
     private let playerNode: AVAudioPlayerNode
+    private var bufferTime: TimeInterval = 0
     private var audioTime = AudioTime()
     private var scheduledAudioBuffers: Int = 0
+    private var scheduledAudioDuration: TimeInterval = 0
     private var playbackGeneration: UInt = 0
     private var isBuffering = true
     private weak var player: AudioPlayer?
@@ -39,6 +41,10 @@ final actor AudioPlayerNode {
     init(player: AudioPlayer, playerNode: AVAudioPlayerNode) {
         self.player = player
         self.playerNode = playerNode
+    }
+
+    func setBufferTime(_ seconds: TimeInterval) {
+        bufferTime = seconds
     }
 
     func setSoundTransfrom(_ soundTransfrom: SoundTransform) {
@@ -62,8 +68,11 @@ final actor AudioPlayerNode {
         }
         let scheduledTime = audioTime.at
         audioTime.advanced(Int64(audioBuffer.frameLength))
+        let bufferDuration = Double(audioBuffer.frameLength) / audioBuffer.format.sampleRate
         scheduledAudioBuffers += 1
-        if !isPaused && !playerNode.isPlaying && Self.bufferCounts <= scheduledAudioBuffers {
+        scheduledAudioDuration += bufferDuration
+        let ready = bufferTime > 0 ? scheduledAudioDuration >= bufferTime : Self.bufferCounts <= scheduledAudioBuffers
+        if !isPaused && !playerNode.isPlaying && ready {
             playerNode.play()
         }
         Task {
@@ -75,6 +84,7 @@ final actor AudioPlayerNode {
                 return
             }
             scheduledAudioBuffers -= 1
+            scheduledAudioDuration = max(0, scheduledAudioDuration - bufferDuration)
             if scheduledAudioBuffers == 0 {
                 isBuffering = true
             }
@@ -94,6 +104,7 @@ extension AudioPlayerNode: AsyncRunner {
             return
         }
         scheduledAudioBuffers = 0
+        scheduledAudioDuration = 0
         playbackGeneration &+= 1
         isRunning = true
     }
@@ -105,6 +116,7 @@ extension AudioPlayerNode: AsyncRunner {
         isRunning = false
         playbackGeneration &+= 1
         scheduledAudioBuffers = 0
+        scheduledAudioDuration = 0
         playerNode.stop()
         playerNode.reset()
         audioTime.reset()

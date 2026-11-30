@@ -4,6 +4,39 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct AudioPlayerTests {
+    @Test func configuredBufferWaitsForEnoughAudioBeforePlayback() async throws {
+        let engine = AVAudioEngine()
+        defer { engine.stop() }
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1024)
+        let player = AudioPlayer(audioEngine: engine)
+        let node = await player.makePlayerNode()
+        await player.connect(node, format: format)
+        await node.setBufferTime(0.3)
+        await node.startRunning()
+        let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        for index in 0..<16 {
+            let input = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+            input.frameLength = 1024
+            let samples = try #require(input.floatChannelData?.pointee)
+            for frame in 0..<1024 { samples[frame] = 0.25 }
+            await node.enqueue(input, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+            if index == 10 {
+                // Eleven packets exceed the legacy packet-count threshold, but are only 235 ms.
+                #expect(await node.currentTime == nil)
+            }
+        }
+        var peak: Float = 0
+        for _ in 0..<24 {
+            await Task.yield()
+            if try engine.renderOffline(1024, to: output) == .success, let samples = output.floatChannelData?.pointee {
+                for index in 0..<Int(output.frameLength) { peak = max(peak, abs(samples[index])) }
+            }
+        }
+        #expect(peak > 0.1)
+        await node.detach()
+    }
+
     @Test func enqueueContinuesAfterAStopOvertakesAStart() async throws {
         let engine = AVAudioEngine()
         defer { engine.stop() }
