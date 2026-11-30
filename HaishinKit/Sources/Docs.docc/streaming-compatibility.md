@@ -1,126 +1,85 @@
-# HaishinKit for Swift: streaming compatibility report
+# Streaming compatibility
 
-**Tested November 30, 2026 (Japan time)** · <doc:streaming-compatibility-ja>
+**2.3.3 candidate · merged main `3f209822` · measured 2026-11-30 · no release tag.**
 
-**Target: 2.3.3 candidate, untagged at measurement.** Main/B-frame presentation ordering remains unresolved. Decoded video and stereo audio were verified on six H.264 routes and the supported AV1/VP8/VP9 routes below. Audio ownership and playback-startup fixes were retested; complete B-frame ordering is separate work.
+This rerun follows the merge of SRT playback buffering (#2039) and timestamp-prefix wrapping (#2040), together with RTMP buffering (#2037) and the timestamp low-bit correction (#2036). The supported acceptance conditions passed 21/21 trials. Unbuffered B-frame controls are shown separately and excluded from that configured-buffer acceptance count.
 
-## Why this report matters
+## Conditions and limits
 
-Support for the same protocol does not guarantee the same behavior across services. A connection can succeed while publishing or audio playback fails. Past reports include:
+- arm64 macOS 27.2.1, Xcode 27.2; localhost MediaMTX 1.21.4 and the existing Cloudflare Stream test input, reported separately.
+- Same Swift-generated SDR source: 1280×720 at 30 fps, approximately 3 Mbps, keyframe interval 2 seconds. RTMP/SRT use AAC 48 kHz stereo; WHIP uses Opus. Decoded PCM is checked against L=440 Hz / R=880 Hz.
+- Basic/additional SDK receive requests last 20 seconds; Main/B-frame requests last 30 seconds. Hosted HLS requests last 15 seconds and WHEP 20 seconds. Actual decoded observation windows can be shorter because startup is included; frame counts are not directly comparable FPS measurements.
+- SDK receivers attach `AudioPlayer`; video is observed at `StreamOutput` after the existing PTS-sorted `MediaLink` queue. Audio metrics describe decoded PCM. A zero buffer retains the legacy ten-PCM-buffer audio startup rule.
+- Every stop/republication trial uses a fresh connection and stream. Same-instance close/change/play races and duplicate receiver loops are known, deferred review findings in #2039; these trials do not verify that path. Mid-stream frame/packet loss and insufficient receiver bandwidth are deferred by request.
+- Physical display, audible output, player-clock progress, perceptual A/V sync, HDR, real devices, long-running timestamp wrap and loss resilience are unmeasured. A finite window cannot guarantee ordering of every late frame. Per-frame waiting can batch outputs, and a view may draw only the latest image in a display tick.
 
-- [HaishinKit.kt #448](https://github.com/HaishinKit/HaishinKit.kt/issues/448): an extra RTMP command argument prevented publishing to Cloudflare Stream.
-- [HaishinKit.swift #1540](https://github.com/HaishinKit/HaishinKit.swift/issues/1540): SRT audio was reported missing on Mux and later confirmed working after a fix.
+## Local basic routes and restart
 
-These cases make tests against real streaming services necessary, including received video and audio. To sustain this testing and publish the results, we ask corporate sponsors to help cover paid service subscriptions and streaming traffic.
+| Route / condition | Result | Frames | Marker / PTS backsteps | Median / p95 latency, ms |
+|---|---|---:|---:|---:|
+| h264-rtmp · 1 | Pass | 552 | 0 / 0 | 16.3 / 22.0 |
+| h264-rtmp · 2 | Pass | 550 | 0 / 0 | 16.3 / 22.7 |
+| h264-srt · 1 | Pass | 547 | 0 / 0 | 297.1 / 318.1 |
+| h264-srt · 2 | Pass | 547 | 0 / 0 | 296.2 / 309.9 |
+| h264-whip · 1 | Pass | 570 | 0 / 0 | 15.6 / 20.2 |
+| h264-whip · 2 | Pass | 579 | 0 / 0 | 16.2 / 35.5 |
 
-## Test conditions
+## Additional local codecs
 
-- arm64 Mac, macOS 27.2.1 (26B131), Xcode 27.2. Publisher and receiver used the same Mac.
-- MediaMTX 1.21.4 and Cloudflare Stream. SDK receivers, except Cloudflare HLS decoded by FFmpeg 9.0.2.
-- Shared 60-second clip, with runtime timestamps and frame numbers. SDR 1280×720, 30 fps, 3 Mbps target, two-second keyframe interval.
-- H.264 Baseline 3.1 without B-frames unless stated. AOM/VPX factories registered application-wide for AV1/VP8/VP9 selection.
-- 48 kHz stereo, 128 kbps target: AAC-LC for RTMP/SRT, Opus for WHIP. Left 440 Hz; right 880 Hz.
-- Local publication 35–50 s, reception 20 s (30 s for Main). Cloudflare publication 50 s, HLS 15 s of media, WHEP reception 20 s. Routes ran sequentially.
+| Route / condition | Result | Frames | Marker / PTS backsteps | Median / p95 latency, ms |
+|---|---|---:|---:|---:|
+| av1-rtmp · 1 | Pass | 547 | 0 / 0 | 13.6 / 18.8 |
+| vp9-rtmp · 1 | Pass | 551 | 0 / 0 | 9.4 / 45.3 |
+| vp8-whip · 1 | Pass | 547 | 0 / 0 | 10.6 / 14.9 |
+| vp9-whip · 1 | Pass | 573 | 0 / 0 | 9.7 / 21.9 |
+| hevc-srt (no B) · 1 | Pass | 569 | 0 / 0 | 299.7 / 366.3 |
 
-## H.264: local and hosted services
+RTMP/VP8 is excluded: unchanged MediaMTX 1.21.4 rejected `vp08` in the earlier `0f91f162` matrix. It was not retried or counted as successful in this rerun. VP8 WHIP/WHEP is tested separately. HEVC uses the profile-based VideoToolbox path so the requested B-frame control is applied; the earlier common-factory no-B setup error is not reused as acceptance evidence. AV1's hardware/software decoder selection was not independently identified.
 
-### MediaMTX
+## B-frame playback and 300 ms buffering
 
-| Route | Video / audio | Valid markers | Median ms | p95 ms | Max ms |
-|---|---|---:|---:|---:|---:|
-| MediaMTX RTMP → RTMP | Decoding verified | 544 | 109.1 | 113.0 | 116.5 |
-| MediaMTX SRT → SRT | Decoding verified | 544 | 386.5 | 391.2 | 395.3 |
-| MediaMTX WHIP → WHEP | Decoding verified | 547 | 89.6 | 93.6 | 98.0 |
+Before playback, use `try await stream.setBufferTime(0.3)` on RTMPStream or SRTStream. The configured duration is seconds in 0...1, defaults to zero, and is distinct from SRT socket latency.
 
-### Cloudflare Stream
+| Route / condition | Result | Frames | Marker / PTS backsteps | Median / p95 latency, ms |
+|---|---|---:|---:|---:|
+| main-no-b-buffer0 · 1 | Pass | 870 | 0 / 0 | 17.0 / 23.7 |
+| main-b-buffer0 · 1 | Control: order fails | 856 | 376 / 376 | 85.1 / 135.8 |
+| main-b-buffer300 · 1 | Pass | 843 | 0 / 0 | 396.5 / 444.2 |
+| main-b-buffer300 · 2 | Pass | 847 | 0 / 0 | 395.4 / 441.2 |
+| hevc-b-buffer0 · 1 | Control: order fails | 865 | 328 / 328 | 385.6 / 1202.7 |
+| hevc-b-buffer300 · 1 | Pass | 841 | 0 / 0 | 694.7 / 736.4 |
+| hevc-b-buffer300 · 2 | Pass | 835 | 0 / 0 | 694.8 / 737.8 |
 
-| Route | Video / audio | Valid markers | Median ms | p95 ms | Max ms |
-|---|---|---:|---:|---:|---:|
-| Cloudflare RTMPS → HLS | Decoding verified | 270 | 25011.4 | 31574.0 | 32001.2 |
-| Cloudflare SRT → HLS | Decoding verified | 329 | 9575.5 | 12913.2 | 13437.0 |
-| Cloudflare WHIP → WHEP | Decoding verified | 544 | 112.0 | 116.7 | 124.2 |
+Zero-buffer B-frame rows are explicit comparison controls. The 300 ms rows are the acceptance conditions and include stop/republication. Source markers and PTS are both checked; no retrograde frame filter is used. These results establish queue-output behavior in the recorded windows, not a universal B-frame or display-smoothness guarantee.
 
-![H.264 median and p95 latency by route, with separate axes and units.](streaming-local-hosted-latency.png)
+![First 100 B-frame outputs; count annotations cover each complete trial.](streaming-main-frame-order.png)
 
-Latency is timestamp overlay to decoded video, before display. HLS includes buffering and catch-up decoding and cannot be compared directly with SDK callback performance. Panels use separate axes and units.
+## Cloudflare Stream
 
-## AV1 / VP8 / VP9
+| Route / condition | Result | Frames | Marker / PTS backsteps | Median / p95 latency, ms |
+|---|---|---:|---:|---:|
+| h264-rtmps | Pass | 270 | 0 / — | 25995.8 / 32005.1 |
+| h264-srt | Pass | 449 | 0 / — | 12666.3 / 16253.8 |
+| h264-whip | Pass | 547 | 0 / 0 | 24.5 / 33.5 |
+| main-no-b-rtmps | Pass | 270 | 0 / — | 25827.8 / 32486.6 |
+| main-b-rtmps | Pass | 447 | 0 / — | 11739.5 / 13761.9 |
 
-| Route | Video / audio | Valid markers | Median ms | p95 ms | Max ms |
-|---|---|---:|---:|---:|---:|
-| MediaMTX AV1 / Enhanced RTMP | Decoding verified | 544 | 37.4 | 41.7 | 42.7 |
-| MediaMTX VP9 / Enhanced RTMP | Decoding verified | 550 | 19.1 | 22.3 | 65.0 |
-| MediaMTX VP8 / WHIP → WHEP | Decoding verified | 574 | 13.7 | 16.3 | 18.1 |
-| MediaMTX VP9 / WHIP → WHEP | Decoding verified | 550 | 16.8 | 20.8 | 42.2 |
+RTMPS/SRT are observed through FFmpeg HLS decoding; WHIP is observed through SDK WHEP. HLS buffering and catch-up are different from native SDK playback. Baseline and Main/no-B RTMPS HLS each required a second startup attempt. The data records failed startup attempts as well as the successful retry, and latency figures start at the selected successful request. Hosted Main is the requested encoder profile; ingress SPS/slices were not independently inspected. HLS PTS-order metrics are unmeasured, not zero. HLS success does not prove native RTMP playback order.
 
-![Verified latency observations for additional codecs.](streaming-codec-latency.png)
+![Marker-to-output latency for local SDK and hosted HLS/WHEP; separate axes and boundaries.](streaming-local-hosted-latency.png)
 
-VP8 over RTMP was attempted, but MediaMTX 1.21.4 rejected fourCC `vp08`. That route remains unverified and is not counted as a success. AV1/VP9 Enhanced RTMP and VP8/VP9 RTC routes passed. Additional codecs were not tested against Cloudflare. These are not equal-quality comparisons or throughput guarantees.
+![Additional local codec latency.](streaming-codec-latency.png)
 
-## Main profile and presentation order
+## Earlier OBS and sender diagnostics
 
-Independent inspection of the MediaMTX RTMP read stream confirmed Main, Level 3.1, 1280×720. B-frame disabling yielded B=0; enabling yielded B=132 of 180 inspected frames. Packet PTS/DTS and composition offsets were inspected on `73a09ab4`; the later `36711adf` change only affects SDK video reception, leaving this publisher unchanged.
+Earlier on `0f91f162`, OBS VideoToolbox HEVC/SRT with B-frames produced zero SDK output-PTS backsteps across 871 frames; no known image-counter marker was present. Its MediaMTX SRT-read capture decoded 875 frames without FFmpeg warnings. This OBS trial was not repeated on the current merged main and is not counted above.
 
-### MediaMTX
+Pre-merge direct publisher captures in the normal HEVC+B, H.264 Main+B and HEVC no-B configurations had zero malformed timestamp prefixes or backwards PCR, and no negative PTS−DTS where DTS was explicit. HEVC decoded without FFmpeg warnings; H.264 reported `Increasing reorder buffer to 2` but completed. The separately reproduced signed/33-bit boundary prefix defect is fixed by #2040; it was not established as the cause of the native unbuffered playback backsteps. No additional presentation-time offset was added. MediaMTX read-side captures and direct publisher bytes remain distinct observations.
 
-| Route | Reordering allowed | Valid markers | Backsteps | Measured source |
-|---|---|---:|---:|---|
-| MediaMTX RTMP → RTMP | false | 844 | 0 | `36711adf` |
-| MediaMTX RTMP → RTMP | true | 864 | 191 | `36711adf` |
+## Output intervals and evidence
 
-Before the startup-clock fix, source frame numbers stepped backward 399 times in a 30-second receive window. The current clock-only measurement contains 191 marker/PTS backsteps across 864 valid markers. Video and audio decoded, but this Main/B-frame route fails the presentation-order criterion. Earlier PTS are accepted rather than discarded; complete ordering with seek and timestamp-wrap handling is deferred to a separate PR. The previous zero-backstep result came from the withdrawn filter and is not evidence for the current candidate.
+![SDK output intervals; independent axes, not physical display-freeze counts.](streaming-callback-intervals.png)
 
-![Presentation order before and after the startup-clock change; backsteps remain.](streaming-main-frame-order.png)
+The dashed line is 33.3 ms at 30 fps. Callback batches/gaps are not screen-freeze counts. The central one-second PCM tone/RMS check and sample counts are not a whole-stream loss audit. Runtime marker latency uses the same Mac clock at 1 ms resolution; clock-adjustment uncertainty is unmeasured.
 
-### Cloudflare Stream
-
-Both requested-Main HLS cases passed on the second receive attempt, after an initial receiver startup failure. Cloudflare ingress SPS was not observed; received HLS does not establish the ingress profile.
-
-| Route | Reordering allowed | Valid markers | Backsteps | Measured source |
-|---|---|---:|---:|---|
-| Cloudflare RTMPS → HLS | false | 270 | 0 | `c1fb6dc0` |
-| Cloudflare RTMPS → HLS | true | 222 | 0 | `c1fb6dc0` |
-
-## Restart and initial reception
-
-Local H.264 RTMP/SRT/WHIP each passed twice on the same server/path, stopping and creating a new Session between publications. This is not forced network loss or automatic reconnection of the same Session.
-
-| Route | First video, s | First audio, s | Audio boundary |
-|---|---:|---:|---|
-| Cloudflare RTMPS → HLS | 20.780 | 20.790 | PCM file write |
-| Cloudflare SRT → HLS | 5.145 | 5.154 | PCM file write |
-| Cloudflare WHIP → WHEP | 3.383 | 1.371 | Decoded callback |
-
-Times start at the receive request. HLS audio means first PCM-file write; WHEP means decoded callback. RTMPS HLS required a retry after startup failure. The table starts at the successful request and excludes the failed attempt's duration.
-
-## Callback intervals
-
-![Monotonic-clock intervals between decoded-video callbacks; dashed line marks 33.3 ms at 30 fps.](streaming-callback-intervals.png)
-
-HLS catch-up decoding is excluded. Axis ranges may differ. Callback timing does not measure physical display smoothness, freezes, audio latency or A/V synchronization.
-
-## Defects found and fixes
-
-- [#2031](https://github.com/HaishinKit/HaishinKit.swift/pull/2031): restore source compatibility for a 2.3.2 `VideoCodecSettings.init` function reference.
-- [#2032](https://github.com/HaishinKit/HaishinKit.swift/pull/2032): retain each RTMP AAC packet and timestamp before asynchronous decoding. AV1/VP9 routes that failed the audio-tone criterion passed after the fix.
-- [#2033](https://github.com/HaishinKit/HaishinKit.swift/pull/2033): the video-only startup clock. The retrograde-frame filter is withdrawn; AudioPlayer clock behavior and acceptance of earlier PTS are preserved.
-
-## Measurement definitions and limits
-
-- Same Mac clock, 1 ms timestamp-marker resolution; clock-adjustment uncertainty is unmeasured. Percentiles use nearest rank.
-- Acceptance checks publishing completion, advancing markers without backsteps, PCM duration, RMS and left/right tones in a central one-second window. This is not a whole-stream video/audio loss audit.
-- Charts use the last receive window for repeated local trials, not pooled samples. Separate windows include run-to-run variability.
-- Physical devices, HDR/10-bit, forced software fallback on AV1-incapable hardware, display/speaker output, A/V sync, long-running behavior and network loss were not tested. The selected AV1 receive decoder was not independently identified.
-- These are observations in the stated environment, not provider certification or production guarantees. Cloudflare's deployed version was not recorded.
-
-## Reproduction and measured sources
-
-- Remeasured SDK receive routes: [`36711adf`](https://github.com/HaishinKit/HaishinKit.swift/commit/36711adf8b03b2f2df14fb964cdb4b3edcd94dae), including #2031–#2033. Cloudflare RTMPS/SRT HLS observations use [`80086898`](https://github.com/HaishinKit/HaishinKit.swift/commit/800868989f8ea11aa297611b36406b099b4e1b86). Cloudflare Main/HLS observations use `c1fb6dc0`. The later SDK video-receive-only change does not affect those publications or HLS decoding.
-- The rejected VP8/RTMP attempt used `c1fb6dc0`; it was not rerun on `36711adf` and is not a successful receive route.
-- Fixture generator: `578c0aa845e1eaf98fa3d1e7c6ebc35506eaae4c`; SHA-256 `9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`. The same verified fixture was reused.
-- [View sanitized measurements](https://github.com/HaishinKit/HaishinKit.swift/blob/4f8e546cf8a1b9a75da4aa5fd68a7fab835fbef5/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json).
-- Pin sources, verify the fixture hash, run routes sequentially, and retain PTS/marker order, PCM checks and retries. Graphs use sanitized numeric observations. Endpoints, credentials and recordings are excluded.
-
-## Support this work
-
-The service subscriptions needed for this report are funded by sponsorship. We plan to use support through [GitHub Sponsors](https://github.com/sponsors/shogo4405) for service fees, streaming and data transfer, devices, mobile connectivity, testing, and report writing. Results will be public, with updates at the same URL for each minor release. Previous editions remain in Git history.
+[Sanitized per-trial numeric data](https://github.com/HaishinKit/HaishinKit.swift/blob/ce0ef4cdebf1eba7dd39c38d1ec12defebbf0595/HaishinKit/Sources/Docs.docc/Resources/streaming-2.3.3-measurements.json) retains controls, failed attempts and missing values. Measured SDK: `3f209822387d64e404a1998c428402aca77912b8`; source SHA-256: `9586eb2dc7f64adb3d423a98b1ff451e1d03d9df0a227da01608eca95f16cfd1`. Verification tools, raw endpoint logs, timestamps and recordings stay private.
