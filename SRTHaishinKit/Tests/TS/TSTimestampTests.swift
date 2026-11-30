@@ -1,8 +1,32 @@
+import CoreMedia
 import Foundation
 import Testing
 @testable import SRTHaishinKit
 
 @Suite struct TSTimestampTests {
+    @Test func pesHeaderKeepsTheDtsPrefixBeforeItsTimestampOrigin() {
+        var header = PESOptionalHeader()
+        header.setTimestamp(.zero, presentationTimeStamp: .zero,
+                            decodeTimeStamp: CMTime(value: -1, timescale: 1))
+        #expect(header.ptsDtsIndicator == 3)
+        #expect(header.optionalFields[0] & 0xf0 == 0x30)
+        #expect(header.optionalFields[5] & 0xf0 == 0x10)
+        #expect(TSTimestamp.decode(header.optionalFields, offset: 5) == (Int64(1) << 33) - 90_000)
+    }
+
+    @Test(arguments: [-9_000, -6_000, -1, 1 << 33, (1 << 33) + 37] as [Int64])
+    func wrappingPreservesTheTimestampPrefix(value: Int64) {
+        for prefix in [0x10, 0x20, 0x30] as [UInt8] {
+            let bytes = TSTimestamp.encode(value, prefix)
+            #expect(bytes[0] & 0xf0 == prefix)
+            #expect(TSTimestamp.decode(bytes) == value & ((Int64(1) << 33) - 1))
+            #expect(bytes[0] & 1 == 1)
+            #expect(bytes[2] & 1 == 1)
+            #expect(bytes[4] & 1 == 1)
+        }
+        #expect(TSTimestamp.encode(-1, 0x10) == Data([0x1f, 0xff, 0xff, 0xff, 0xff]))
+    }
+
     @Test func incompleteOptionalTimestampsAreRejectedBeforeByteAccess() {
         for (indicator, count): (UInt8, Int) in [(2, 4), (3, 9), (1, 10)] {
             var header = PESOptionalHeader()

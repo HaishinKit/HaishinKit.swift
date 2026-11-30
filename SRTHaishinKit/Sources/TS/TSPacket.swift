@@ -145,7 +145,7 @@ enum TSTimestamp {
 
     static func encode(_ b: Int64, _ m: UInt8) -> Data {
         var data = Data(count: dataSize)
-        data[0] = UInt8(truncatingIfNeeded: b >> 29) | 0x01 | m
+        data[0] = (UInt8(truncatingIfNeeded: b >> 29) & 0x0e) | 0x01 | m
         data[1] = UInt8(truncatingIfNeeded: b >> 22)
         data[2] = UInt8(truncatingIfNeeded: b >> 14) | 0x01
         data[3] = UInt8(truncatingIfNeeded: b >> 7)
