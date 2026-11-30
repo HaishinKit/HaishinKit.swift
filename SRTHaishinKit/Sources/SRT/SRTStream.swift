@@ -6,6 +6,29 @@ import libsrt
 
 /// Publishes or plays an MPEG-2 transport stream over an SRT connection.
 public actor SRTStream {
+    /// The playback buffering duration, in seconds. The default is zero.
+    ///
+    /// Set this value with ``setBufferTime(_:)`` before playback. It does not affect publishing
+    /// or configure the server buffer. Video retains the existing bounded, PTS-sorted queue.
+    public private(set) var bufferTime: TimeInterval = 0
+
+    /// Sets the local playback buffering duration.
+    ///
+    /// Video frames remain queued for at least this duration; an attached audio player delays
+    /// its playback until this much decoded audio is queued. Without an audio player, video uses its own clock.
+    /// Buffering adds latency and cannot guarantee ordering when frames arrive later than the
+    /// configured window or when the bounded video queue overflows. Per-frame waiting can batch
+    /// multiple frames into one display tick, where a view may display only the latest frame.
+    /// Stop playback before changing it.
+    /// - Parameter seconds: A finite duration from 0 through 1 second; use `0.3` for 300 milliseconds.
+    /// - Throws: ``Error/invalidBufferTime`` for an invalid duration, or ``Error/invalidState``
+    ///   while a playback request or playback is active.
+    public func setBufferTime(_ seconds: TimeInterval) async throws {
+        guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
+        guard readyState != .play, readyState != .playing else { throw Error.invalidState }
+        bufferTime = seconds
+    }
+
     static let supportedAudioCodecs: [AudioCodecSettings.Format] = [.aac]
     static let supportedVideoCodecs: [VideoCodecSettings.Format] = VideoCodecSettings.Format.allCases
 
@@ -30,6 +53,10 @@ public actor SRTStream {
 
     /// Errors that can occur when configuring the stream.
     public enum Error: Swift.Error {
+        /// The playback buffer duration is outside 0...1 seconds or nonfinite.
+        case invalidBufferTime
+        /// Buffering cannot be changed while playback is starting or active.
+        case invalidState
         /// The requested audio or video codec is not supported.
         case unsupportedCodec
     }
@@ -118,14 +145,17 @@ public actor SRTStream {
             }
             return
         }
+        let playbackBufferTime = bufferTime
+        readyState = .playing
         await connection.recv()
-        Task {
-            await incoming.startRunning()
+        guard readyState == .playing else { return }
+        Task { [playbackBufferTime] in
+            guard readyState == .playing else { return }
+            await incoming.startRunning(bufferTime: playbackBufferTime)
             for await buffer in reader.output {
                 await incoming.append(buffer.1)
             }
         }
-        readyState = .playing
     }
 
     /// Stops publishing or playback, clears media buffers, and returns to the idle state.
