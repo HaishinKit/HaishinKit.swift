@@ -58,6 +58,7 @@ Task { MainActor in
 Task {
   stream.attachAudioPlayer(audioPlayer)
   do {
+    try await stream.setBufferTime(0.3) // 300 ms local playback buffering
     try await connection.connect("srt://host:port")
     await stream.publish()
   } catch {
@@ -71,7 +72,7 @@ Task {
 let connection = SRTConnection()
 let stream = SRTStream(connection: connection)
 let hkView = MTHKView(frame: view.bounds)
-let audioPlayer = AudioPlayer(AVAudioEngine())
+let audioPlayer = AudioPlayer(audioEngine: AVAudioEngine())
 
 Task { MainActor in
   await stream.addOutput(hkView)
@@ -124,3 +125,16 @@ $ ffmpeg -stream_loop -1 -re -i input.mp4 -c copy -f mpegts 'srt://0.0.0.0:9998?
 ### libsrt.xcframework
 - libsrt.xcframework is licensed under MPLv2.0.
 - This is a build of https://github.com/Haivision/srt as an xcframework.
+
+### Playback buffering
+
+Set ``SRTStream/setBufferTime(_:)`` before playback. Values are seconds in `0...1`;
+the default is zero. Each video frame stays in the existing PTS-sorted queue for
+at least this duration. An attached audio player waits for that duration of decoded
+audio before starting playback. This is local media buffering, separate from the
+SRT socket latency option. Stop playback before changing it. Publishing is unaffected.
+
+The video queue is bounded to 90 frames. Late arrivals can still exceed the window,
+and per-frame waiting may batch several frames into one display tick. A view may
+show only its latest frame; ordered callbacks do not establish smooth display or
+perceptual A/V synchronization.
