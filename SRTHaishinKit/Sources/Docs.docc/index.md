@@ -58,7 +58,6 @@ Task { MainActor in
 Task {
   stream.attachAudioPlayer(audioPlayer)
   do {
-    try await stream.setBufferTime(0.3) // 300 ms local playback buffering
     try await connection.connect("srt://host:port")
     await stream.publish()
   } catch {
@@ -85,6 +84,7 @@ Task {
   await stream.attachAudioPlayer(audioPlayer)
 
   do {
+    try await stream.setBufferTime(0.3) // 300 ms local playback buffering
     try await connection.connect("srt://host:port")
     await stream.play()
   } catch {
@@ -92,6 +92,27 @@ Task {
   }
 }
 ```
+
+### Playback buffering
+
+Set ``SRTStream/setBufferTime(_:)`` before playback. Values are seconds in `0...1`;
+the default is zero. Each video frame stays in the existing PTS-sorted queue for
+at least this duration. An attached audio player waits for that duration of decoded
+audio before starting playback. This is local media buffering, separate from the
+SRT socket latency option. Stop playback before changing it. Publishing is unaffected.
+
+The video queue is bounded to 90 frames. Late arrivals can still exceed the window,
+and per-frame waiting may batch several frames into one display tick. A view may
+show only its latest frame; ordered callbacks do not establish smooth display or
+perceptual A/V synchronization.
+
+A short macOS/MediaMTX 1.21.4 HEVC B-frame comparison on development source
+`0a52a2c9` produced 319 PTS backsteps across 855 frames without buffering, and
+zero backsteps across 845 and 837 frames with `0.3` seconds, including stop/republication.
+Decoded stereo PCM passed in all three trials. These are playback queue-output
+measurements, not physical display or perceptual A/V synchronization measurements.
+Recovery from mid-stream frame/packet loss and receiver bandwidth shortage is
+reserved for future changes and was not part of these trials.
 
 ### Specify socket options.
 - On the HaishinKit side, the default settings of libsrt are used.
@@ -125,16 +146,3 @@ $ ffmpeg -stream_loop -1 -re -i input.mp4 -c copy -f mpegts 'srt://0.0.0.0:9998?
 ### libsrt.xcframework
 - libsrt.xcframework is licensed under MPLv2.0.
 - This is a build of https://github.com/Haivision/srt as an xcframework.
-
-### Playback buffering
-
-Set ``SRTStream/setBufferTime(_:)`` before playback. Values are seconds in `0...1`;
-the default is zero. Each video frame stays in the existing PTS-sorted queue for
-at least this duration. An attached audio player waits for that duration of decoded
-audio before starting playback. This is local media buffering, separate from the
-SRT socket latency option. Stop playback before changing it. Publishing is unaffected.
-
-The video queue is bounded to 90 frames. Late arrivals can still exceed the window,
-and per-frame waiting may batch several frames into one display tick. A view may
-show only its latest frame; ordered callbacks do not establish smooth display or
-perceptual A/V synchronization.
