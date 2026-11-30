@@ -1,4 +1,5 @@
 import CoreMedia
+import Dispatch
 import Foundation
 
 final actor MediaLink {
@@ -18,7 +19,7 @@ final actor MediaLink {
         }
     }
     private var bufferTime: TimeInterval = 0
-    private var arrivals: [ObjectIdentifier: TimeInterval] = [:]
+    private var arrivals: [ObjectIdentifier: DispatchTime] = [:]
     private var duration: TimeInterval = MediaLink.duration
     private var presentationTimeStampOrigin: CMTime = .invalid
     private lazy var displayLink = DisplayLinkChoreographer()
@@ -33,15 +34,15 @@ final actor MediaLink {
     }
 
     func enqueue(_ sampleBuffer: CMSampleBuffer) {
-        guard isRunning else {
+        guard isRunning, let storage else {
             return
         }
         if presentationTimeStampOrigin == .invalid {
             presentationTimeStampOrigin = sampleBuffer.presentationTimeStamp
         }
         do {
-            try storage?.enqueue(sampleBuffer)
-            if bufferTime > 0 { arrivals[ObjectIdentifier(sampleBuffer)] = ProcessInfo.processInfo.systemUptime }
+            try storage.enqueue(sampleBuffer)
+            if bufferTime > 0 { arrivals[ObjectIdentifier(sampleBuffer)] = .now() }
         } catch {
             logger.error(error)
         }
@@ -74,7 +75,7 @@ final actor MediaLink {
         while !storage.isEmpty {
             guard let first = storage.head else { break }
             if bufferTime > 0, let arrival = arrivals[ObjectIdentifier(first)],
-               ProcessInfo.processInfo.systemUptime - arrival < bufferTime { break }
+               Double(DispatchTime.now().uptimeNanoseconds - arrival.uptimeNanoseconds) / 1_000_000_000 < bufferTime { break }
             if first.presentationTimeStamp.seconds - presentationTimeStampOrigin.seconds <= currentTime {
                 continutation?.yield(first)
                 frameCount += 1
