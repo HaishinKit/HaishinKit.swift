@@ -1,12 +1,14 @@
 import AVFAudio
 import CoreMedia
 import Foundation
+import HaishinKit
 
 struct RTPTimestamp {
     static let startedAt: Double = -1
 
     private let rate: Double
     private var startedAt = Self.startedAt
+    private var receiveClock = MediaTimestampUnwrapper(bits: 32)
 
     init(_ rate: Double) {
         self.rate = rate
@@ -16,8 +18,8 @@ struct RTPTimestamp {
         return AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: Double(timestamp) / rate))
     }
 
-    func convert(_ timestamp: UInt32) -> CMTime {
-        return CMTime(value: CMTimeValue(timestamp), timescale: CMTimeScale(rate))
+    mutating func convert(_ timestamp: UInt32) -> CMTime {
+        return CMTime(value: receiveClock.unwrap(UInt64(timestamp)), timescale: CMTimeScale(rate))
     }
 
     mutating func convert(_ when: AVAudioTime) -> UInt32 {
@@ -45,5 +47,10 @@ struct RTPTimestamp {
 
     mutating func reset() {
         startedAt = Self.startedAt
+        resetReceiveClock()
+    }
+
+    mutating func resetReceiveClock() {
+        receiveClock = MediaTimestampUnwrapper(bits: 32)
     }
 }

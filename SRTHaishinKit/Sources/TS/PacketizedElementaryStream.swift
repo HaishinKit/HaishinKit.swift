@@ -321,7 +321,7 @@ struct PacketizedElementaryStream: PESPacketHeader {
         return data.count
     }
 
-    mutating func makeSampleBuffer(_ streamType: ESStreamType, previousPresentationTimeStamp: CMTime, formatDescription: CMFormatDescription?) -> CMSampleBuffer? {
+    mutating func makeSampleBuffer(_ streamType: ESStreamType, previousPresentationTimeStamp: CMTime, formatDescription: CMFormatDescription?, timingInfo: CMSampleTimingInfo? = nil) -> CMSampleBuffer? {
         var blockBuffer: CMBlockBuffer?
         var sampleSizes: [Int] = []
         switch streamType {
@@ -341,7 +341,7 @@ struct PacketizedElementaryStream: PESPacketHeader {
             break
         }
         var sampleBuffer: CMSampleBuffer?
-        var timing = optionalPESHeader?.makeSampleTimingInfo(previousPresentationTimeStamp) ?? .invalid
+        var timing = timingInfo ?? optionalPESHeader?.makeSampleTimingInfo(previousPresentationTimeStamp) ?? .invalid
         guard let blockBuffer, CMSampleBufferCreate(
                 allocator: kCFAllocatorDefault,
                 dataBuffer: blockBuffer,

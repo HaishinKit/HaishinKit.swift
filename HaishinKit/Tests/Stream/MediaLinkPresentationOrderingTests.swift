@@ -3,9 +3,27 @@ import CoreVideo
 import Testing
 @testable import HaishinKit
 
-/// A reproducible acceptance case for the separate presentation-ordering work.
 @Suite struct MediaLinkPresentationOrderingTests {
-    @Test func lateBFramesNeedOrderingWithoutDiscardingAValidTimeline() async throws {
+    @Test func bitstreamLookaheadOrdersReferenceAndBFramesWithoutDropping() throws {
+        let buffer = try VideoFrameReorderBuffer(depth: 2)
+        var actual: [CMSampleBuffer] = []
+        for index: Int64 in [0, 3, 1, 2, 6, 4, 5] {
+            actual += try buffer.append(frame(index))
+        }
+        actual += buffer.finish()
+        #expect(actual.map(\.presentationTimeStamp) == (0...6).map { CMTime(value: Int64($0), timescale: 30) })
+        #expect(buffer.finish().isEmpty)
+    }
+
+    @Test func zeroDepthHasNoExtraFrameWaitAndCancellationRejectsLateOutput() throws {
+        let buffer = try VideoFrameReorderBuffer(depth: 0)
+        #expect(try buffer.append(frame(0)).count == 1)
+        buffer.invalidate()
+        #expect(try buffer.append(frame(1)).isEmpty)
+        #expect(buffer.finish().isEmpty)
+    }
+
+    @Test func aNewEpochRebasesForwardOrBackwardAndRejectsOnlyRetiredEpochs() async throws {
         let link = MediaLink()
         let output = await link.dequeue
         let reader = Task { () -> [CMTime] in
@@ -14,22 +32,23 @@ import Testing
             return times
         }
         await link.startRunning()
-        await link.enqueue(try frame(0))
+        let first = try frame(18_000) // 600 seconds before the seek.
+        VideoPlaybackTimeline.setDecoded(1, on: first)
+        await link.enqueue(first)
         await link.advanceFrame(0)
-        // A reference picture can complete before the intervening B pictures.
-        await link.enqueue(try frame(3))
-        await link.advanceFrame(0.25)
+        let rewound = try frame(300)
+        VideoPlaybackTimeline.setDecoded(2, on: rewound)
+        await link.enqueue(rewound)
         await link.advanceFrame(0)
-        await link.enqueue(try frame(1))
-        await link.enqueue(try frame(2))
+        let stale = try frame(18_001)
+        VideoPlaybackTimeline.setDecoded(1, on: stale)
+        await link.enqueue(stale)
+        let forward = try frame(54_000)
+        VideoPlaybackTimeline.setDecoded(3, on: forward)
+        await link.enqueue(forward)
         await link.advanceFrame(0)
         await link.stopRunning()
-        let actual = await reader.value
-        // Keep this visible as an unresolved acceptance condition. A future fix
-        // must remove this annotation and preserve seek/wrap behavior as well.
-        withKnownIssue("Presentation ordering is deferred from PR #2033; do not restore a global PTS high-water filter.") {
-            #expect(actual == (0...3).map { CMTime(value: Int64($0), timescale: 30) })
-        }
+        #expect(await reader.value == [first.presentationTimeStamp, rewound.presentationTimeStamp, forward.presentationTimeStamp])
     }
 
     private func frame(_ index: Int64) throws -> CMSampleBuffer {

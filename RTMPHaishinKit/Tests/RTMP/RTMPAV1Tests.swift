@@ -42,7 +42,7 @@ import VideoToolbox
         let pts = CMTime(value: 1234, timescale: 1000)
         let sample = try #require(frame.makeSampleBuffer(pts, formatDesciption: format))
         #expect(sample.presentationTimeStamp == pts)
-        #expect(sample.decodeTimeStamp == .invalid)
+        #expect(sample.decodeTimeStamp == pts)
         #expect(!sample.isNotSync)
         #expect(try sample.dataBuffer?.dataBytes() == Data(frameData.dropFirst(5)))
         var interData = interframe

@@ -9,12 +9,22 @@ extension VTDecompressionSession: VTSessionConvertible {
 
     @inline(__always)
     func convert(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {
+        try decode(sampleBuffer, flags: Self.defaultDecodeFlags, output: output)
+    }
+
+    func convertForPresentation(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {
+        // With both flags clear, decompression and its callback complete before
+        // this call returns. See VTDecompressionSessionDecodeFrame's contract.
+        try decode(sampleBuffer, flags: [], output: output)
+    }
+
+    func decode(_ sampleBuffer: CMSampleBuffer, flags: VTDecodeFrameFlags, output: @escaping VideoCodecOutputHandler) throws {
         var flagsOut: VTDecodeInfoFlags = []
         var _: VTEncodeInfoFlags = []
         let status = VTDecompressionSessionDecodeFrame(
             self,
             sampleBuffer: sampleBuffer,
-            flags: Self.defaultDecodeFlags,
+            flags: flags,
             infoFlagsOut: &flagsOut,
             outputHandler: { status, _, imageBuffer, presentationTimeStamp, duration in
                 guard let imageBuffer else {

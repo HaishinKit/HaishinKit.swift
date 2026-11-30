@@ -38,9 +38,20 @@ package final actor IncomingStream {
         }
     }
 
+    /// Checks the receive-run identity on this executor before accepting video.
+    package func appendVideo(_ buffer: CMSampleBuffer, ifCurrent: @Sendable () -> Bool) {
+        guard ifCurrent() else { return }
+        videoCodec.append(buffer)
+    }
+
     /// Appends an audio buffer for playback.
     public func append(_ buffer: AVAudioBuffer, when: AVAudioTime) {
         audioCodec.append(buffer, when: when)
+    }
+
+    /// Drains a completed RTMP video epoch without stopping audio or the display clock.
+    package func finishVideo(sourceEpoch: Int64) {
+        videoCodec.finishDecoding(sourceEpoch: sourceEpoch)
     }
 
     /// Attaches an audio player.

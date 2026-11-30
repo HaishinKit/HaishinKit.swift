@@ -16,6 +16,8 @@ final class TypedBlockQueue<T: AnyObject> {
         queue.isEmpty
     }
 
+    var count: CMItemCount { queue.bufferCount }
+
     @inlinable @inline(__always) var duration: CMTime {
         queue.duration
     }

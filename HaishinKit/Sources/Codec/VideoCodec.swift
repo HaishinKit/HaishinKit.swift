@@ -5,6 +5,8 @@ final class VideoCodec {
     private let legacy = VideoToolboxCodec()
     private var strategy: (any VideoCodecConvertible)?
     private var decodingCodec: VideoCodecType?
+    private var decodeSourceEpoch: Int64?
+    private var lastDecodeTime: CMTime?
     private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
     private var running = false
     private var lastPresentationTime: CMTime?
@@ -59,6 +61,8 @@ final class VideoCodec {
             legacy.settings = settings
         }
         decodingCodec = nil
+        decodeSourceEpoch = nil
+        lastDecodeTime = nil
         self.settings = settings
     }
 
@@ -67,6 +71,19 @@ final class VideoCodec {
         do {
             if sample.formatDescription?.isCompressed == true {
                 guard let format = sample.formatDescription else { throw VideoCodecError.invalidInput }
+                let epoch = VideoPlaybackTimeline.source(of: sample)
+                if let epoch, let current = decodeSourceEpoch, epoch < current { return }
+                let time = sample.decodeTimeStamp
+                let sourceChanged = epoch != nil && decodeSourceEpoch != nil && epoch != decodeSourceEpoch
+                let rewound = time.isNumeric && lastDecodeTime.map { $0.isNumeric && time < $0 } == true
+                if sourceChanged || rewound {
+                    // Cancel only the previous video timeline. Invalidated callback
+                    // contexts cannot enqueue old native output into the new one.
+                    resetOutputContext()
+                    strategy?.invalidate(); strategy = nil; decodingCodec = nil
+                }
+                decodeSourceEpoch = epoch
+                if time.isNumeric { lastDecodeTime = time }
                 let type = VideoCodecType(rawValue: format.mediaSubType.rawValue)
                 if decodingCodec != type {
                     let factory = try VideoCodecRegistry.shared.resolve(type, operation: .decode, preferBuiltin: true)
@@ -103,8 +120,17 @@ final class VideoCodec {
         running = false
         resetOutputContext()
         strategy?.invalidate(); strategy = nil; decodingCodec = nil; lastPresentationTime = nil
+        decodeSourceEpoch = nil; lastDecodeTime = nil
         legacy.stopRunning()
         continuation?.finish(); continuation = nil
+    }
+
+    func finishDecoding(sourceEpoch: Int64) {
+        guard running, decodingCodec != nil, decodeSourceEpoch == sourceEpoch, let continuation else { return }
+        do { try strategy?.finish(output: outputHandler(for: .decode, continuation)) }
+        catch { logger.warn("Video decoder could not drain the completed timeline:", error) }
+        strategy?.invalidate(); strategy = nil; decodingCodec = nil
+        // Do not invalidate the context until drained output has been enqueued.
     }
 
     private func outputHandler(for operation: VideoCodecOperation, _ output: AsyncStream<CMSampleBuffer>.Continuation) -> VideoCodecOutputHandler {

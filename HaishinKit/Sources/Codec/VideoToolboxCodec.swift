@@ -37,6 +37,8 @@ final class VideoToolboxCodec {
     var frameInterval = VideoToolboxCodec.frameInterval
     private var startedAt: CMTime = .zero
     private var externalOutput: VideoCodecOutputHandler?
+    private var reorderBuffer: VideoFrameReorderBuffer?
+    private var decoderOutput: VideoCodecOutputHandler?
     private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
     private var invalidateSession = true
     private var presentationTimeStamp: CMTime = .zero
@@ -65,19 +67,13 @@ final class VideoToolboxCodec {
             return
         }
         do {
-            inputFormat = sampleBuffer.formatDescription
-            if invalidateSession {
-                if sampleBuffer.formatDescription?.isCompressed == true {
-                    session = try VTSessionMode.decompression.makeSession(self)
-                } else {
-                    session = try VTSessionMode.compression.makeSession(self)
-                }
-            }
-            guard let session, let output = currentOutput else {
+            guard let output = currentOutput else {
                 return
             }
+            try prepareSession(sampleBuffer)
+            guard let session else { return }
             if sampleBuffer.formatDescription?.isCompressed == true {
-                try session.convert(sampleBuffer, output: output)
+                try decode(sampleBuffer, session: session, output: output)
             } else {
                 if useFrame(sampleBuffer.presentationTimeStamp) {
                     try session.convert(sampleBuffer, output: output)
@@ -93,6 +89,41 @@ final class VideoToolboxCodec {
         if let externalOutput { return externalOutput }
         guard let continuation else { return nil }
         return { continuation.yield($0) }
+    }
+
+    private func prepareSession(_ sample: CMSampleBuffer) throws {
+        inputFormat = sample.formatDescription
+        guard invalidateSession else { return }
+        // A format change drains the previous format in presentation order.
+        if reorderBuffer != nil { try drainDecoder() }
+        let decoding = sample.formatDescription?.isCompressed == true
+        session = try (decoding ? VTSessionMode.decompression : .compression).makeSession(self)
+        reorderBuffer?.invalidate()
+        reorderBuffer = decoding ? try VideoFrameReorderBuffer(depth: inputFormat.map(VideoReorderDepth.value) ?? 16) : nil
+        decoderOutput = nil
+    }
+
+    private func decode(_ sample: CMSampleBuffer, session: any VTSessionConvertible, output: @escaping VideoCodecOutputHandler) throws {
+        decoderOutput = output
+        guard let reorderBuffer, reorderBuffer.depth > 0 else {
+            try session.convertForPresentation(sample, output: output)
+            return
+        }
+        let receiver: VideoCodecOutputHandler = { frame in
+            do { for ready in try reorderBuffer.append(frame) { output(ready) } }
+            catch { logger.error("Decoded video could not enter the presentation reorder queue:", error) }
+        }
+        // The SPS bound applies to decode order, not arbitrarily delayed
+        // asynchronous completions. A zero bound adds no reorder buffering.
+        try session.convertForPresentation(sample, output: receiver)
+    }
+
+    private func drainDecoder() throws {
+        let status = session?.completeFrames() ?? noErr
+        guard status == noErr else { throw VTSessionError.failedToConvert(status: status) }
+        if let reorderBuffer, let decoderOutput {
+            for frame in reorderBuffer.finish() { decoderOutput(frame) }
+        }
     }
 
     func makeImageBufferAttributes(_ mode: VTSessionMode) -> [NSString: AnyObject]? {
@@ -208,6 +239,9 @@ extension VideoToolboxCodec: Runner {
             return
         }
         isRunning = false
+        reorderBuffer?.invalidate()
+        reorderBuffer = nil
+        decoderOutput = nil
         session = nil
         invalidateSession = true
         inputFormat = nil
@@ -293,17 +327,15 @@ extension VideoToolboxCodec: VideoCodecConvertible {
             guard sampleBuffer.imageBuffer == nil, format.mediaSubType.rawValue == registeredCodec.rawValue else { throw VideoCodecError.invalidInput }
         } else if sampleBuffer.imageBuffer == nil || format.isHDR { throw VideoCodecError.invalidInput }
         if !isRunning { startRunning() }
-        inputFormat = format
-        if invalidateSession {
-            session = try (registeredOperation == .encode ? VTSessionMode.compression : .decompression).makeSession(self)
-        }
+        try prepareSession(sampleBuffer)
         guard let session else { throw VideoCodecError.invalidState }
-        try session.convert(sampleBuffer, output: output)
+        if registeredOperation == .decode {
+            try decode(sampleBuffer, session: session, output: output)
+        } else { try session.convert(sampleBuffer, output: output) }
     }
 
     func finish(output: VideoCodecOutputHandler) throws {
-        let status = session?.completeFrames() ?? noErr
-        if status != noErr { throw VTSessionError.failedToConvert(status: status) }
+        try drainDecoder()
     }
 
     func invalidate() { stopRunning() }

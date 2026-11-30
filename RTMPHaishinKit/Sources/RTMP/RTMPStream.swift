@@ -220,6 +220,8 @@ public actor RTMPStream {
     private var dataTimestamps: [String: Date] = .init()
     private var audioTimestamp: RTMPTimestamp<AVAudioTime> = .init()
     private var videoTimestamp: RTMPTimestamp<CMTime> = .init()
+    private var videoSourceEpoch: Int64 = 0
+    private var incomingVideoTask: Task<Void, Never>?
     private var requestTimeout = RTMPConnection.defaultRequestTimeout
     private var expectedResponse: Code?
     package var bitRateStrategy: (any StreamBitRateStrategy)?
@@ -306,6 +308,7 @@ public actor RTMPStream {
             vpxConfiguration = nil
             audioTimestamp.clear()
             videoTimestamp.clear()
+            videoSourceEpoch = VideoPlaybackTimeline.newSource()
             let response = try await withCheckedThrowingContinuation { continuation in
                 readyState = .play
                 expectedResponse = Code.playStart
@@ -448,6 +451,7 @@ public actor RTMPStream {
         outgoing.stopRunning()
         av1Configuration = nil
         vpxConfiguration = nil
+        videoSourceEpoch = VideoPlaybackTimeline.newSource()
         return try await withCheckedThrowingContinuation { continutation in
             self.continuation = continutation
             switch readyState {
@@ -591,6 +595,14 @@ public actor RTMPStream {
             let response = RTMPResponse(message)
             switch message.commandName {
             case "onStatus":
+                if let code = response.status?.code {
+                    if code == Code.seekNotify.rawValue || code == Code.playReset.rawValue {
+                        videoSourceEpoch = VideoPlaybackTimeline.newSource()
+                    } else if code == Code.playStop.rawValue {
+                        let epoch = videoSourceEpoch
+                        enqueueVideo(sourceEpoch: epoch) { await $0.finishVideo(sourceEpoch: epoch) }
+                    }
+                }
                 switch response.status?.level {
                 case "status":
                     // During playback, only NetStream.Play.Start is awaited, as it follows the next sequence.
@@ -727,7 +739,10 @@ public actor RTMPStream {
                         inBand: Data(message.payload.dropFirst(5)))
                 }
                 let videoFormat = videoFormat
-                Task { await incoming.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat) }
+                let epoch = videoSourceEpoch
+                enqueueVideo(sourceEpoch: epoch) {
+                    await $0.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat, sourceEpoch: epoch)
+                }
             case RTMPVideoPacketType.sequenceEnd.rawValue:
                 av1Configuration = nil
                 vpxConfiguration = nil
@@ -743,10 +758,25 @@ public actor RTMPStream {
                 videoFormat = message.makeFormatDescription()
             case RTMPAVCPacketType.nal.rawValue:
                 let videoFormat = videoFormat
-                Task { await incoming.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat) }
+                let epoch = videoSourceEpoch
+                enqueueVideo(sourceEpoch: epoch) {
+                    await $0.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat, sourceEpoch: epoch)
+                }
             default:
                 break
             }
+        }
+    }
+
+    private func enqueueVideo(sourceEpoch: Int64, operation: @escaping @Sendable (IncomingStream) async -> Void) {
+        let previous = incomingVideoTask
+        let incoming = self.incoming
+        // Independent Tasks do not promise arrival order across actor hops.
+        // Chain only video delivery and its drain, preserving the network order.
+        incomingVideoTask = Task { [weak self] in
+            await previous?.value
+            guard let self, await self.videoSourceEpoch == sourceEpoch, !Task.isCancelled else { return }
+            await operation(incoming)
         }
     }
 

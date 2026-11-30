@@ -72,3 +72,45 @@ import Testing
         #expect(await output.next() == nil)
     }
 }
+
+extension TSReaderTests {
+    @Test(arguments: [false, true])
+    func realPESPacketsDistinguishWrapFromDeclaredDiscontinuity(discontinuity: Bool) async throws {
+        let mapPID: UInt16 = 4096, videoPID: UInt16 = 256
+        let pat = TSProgramAssociation(); pat.programs = [1: mapPID]
+        let pmt = TSProgramMap(); pmt.PCRPID = videoPID
+        var video = ESSpecificData(); video.streamType = .h264; video.elementaryPID = videoPID
+        pmt.elementaryStreamSpecificData = [video]
+        let modulus = Int64(1) << 33
+        var packets = pat.arrayOfPackets(0) + pmt.arrayOfPackets(mapPID)
+        for (index, time) in [modulus - 100, 100].enumerated() {
+            var header = PESOptionalHeader()
+            header.ptsDtsIndicator = 2; header.pesHeaderLength = 5
+            header.optionalFields = TSTimestamp.encode(time, 0x20)
+            var annexB = Data()
+            let units = [Data([103, 77, 64, 13, 218, 5, 7, 236, 4, 64, 0, 0, 3, 0, 64, 0, 0, 7, 131, 197, 10, 168]),
+                Data([104, 239, 60, 128]), Data([0x65]) + Data(repeating: 0x80, count: 400)]
+            for unit in units { annexB.append(contentsOf: [0, 0, 0, 1]); annexB.append(unit) }
+            let length = header.data.count + annexB.count
+            let bytes = Data([0, 0, 1, 0xe0, UInt8(length >> 8), UInt8(length & 255)]) + header.data + annexB
+            let pes = try #require(PacketizedElementaryStream(bytes))
+            var group = pes.arrayOfPackets(videoPID, PCR: 0)
+            if index == 1 && discontinuity { group[0].adaptationField?.discontinuityIndicator = true }
+            packets += group
+        }
+        let reader = TSReader()
+        var iterator = reader.output.makeAsyncIterator()
+        let bytes = packets.reduce(into: Data()) { $0.append($1.data) }
+        #expect(reader.read(bytes) == bytes.count)
+        reader.clear()
+        let firstPair = try #require(await iterator.next())
+        let secondPair = try #require(await iterator.next())
+        let first = firstPair.1, second = secondPair.1
+        #expect(first.presentationTimeStamp.value == modulus - 100)
+        #expect(second.presentationTimeStamp.value == (discontinuity ? 100 : modulus + 100))
+        let firstEpoch = try #require(VideoPlaybackTimeline.source(of: first))
+        let secondEpoch = try #require(VideoPlaybackTimeline.source(of: second))
+        #expect(discontinuity ? secondEpoch > firstEpoch : secondEpoch == firstEpoch)
+        #expect(await iterator.next() == nil)
+    }
+}

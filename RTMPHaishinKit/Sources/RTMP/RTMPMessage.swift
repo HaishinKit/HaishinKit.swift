@@ -614,7 +614,8 @@ struct RTMPVideoMessage: RTMPMessage {
         var timing = CMSampleTimingInfo(
             duration: .invalid,
             presentationTimeStamp: compositionTime == 0 ? presentationTimeStamp : CMTimeAdd(presentationTimeStamp, .init(value: CMTimeValue(compositionTime), timescale: 1000)),
-            decodeTimeStamp: compositionTime == 0 ? .invalid : presentationTimeStamp
+            // RTMP's message clock is DTS, including packets with zero CTS.
+            decodeTimeStamp: presentationTimeStamp
         )
         guard CMSampleBufferCreate(
                 allocator: kCFAllocatorDefault,

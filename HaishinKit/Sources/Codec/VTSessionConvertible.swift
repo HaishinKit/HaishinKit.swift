@@ -12,8 +12,15 @@ protocol VTSessionConvertible {
     func setOption(_ option: VTSessionOption) -> OSStatus
     func setOptions(_ options: Set<VTSessionOption>) -> OSStatus
     func convert(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws
+    func convertForPresentation(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws
     func completeFrames() -> OSStatus
     func invalidate()
+}
+
+extension VTSessionConvertible {
+    func convertForPresentation(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {
+        try convert(sampleBuffer, output: output)
+    }
 }
 
 extension VTSessionConvertible where Self: VTSession {

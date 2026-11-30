@@ -46,6 +46,8 @@ final class TSReader {
     private var formatDescriptions: [UInt16: CMFormatDescription] = [:]
     private var packetizedElementaryStreams: [UInt16: PacketizedElementaryStream] = [:]
     private var previousPresentationTimeStamps: [UInt16: CMTime] = [:]
+    private var clocks: [UInt16: PESClock] = [:]
+    private var sourceEpochs: [UInt16: Int64] = [:]
 
     /// Create a  new instance.
     init() {
@@ -80,10 +82,25 @@ final class TSReader {
         formatDescriptions.removeAll()
         packetizedElementaryStreams.removeAll()
         previousPresentationTimeStamps.removeAll()
+        clocks.removeAll()
+        sourceEpochs.removeAll()
         continuation = nil
     }
 
     private func readPacketizedElementaryStream(_ packet: TSPacket) {
+        if packet.adaptationField?.discontinuityIndicator == true {
+            // A declared discontinuity cancels the incomplete old PES; it is not
+            // a normal clock wrap and must not be blended with the new timeline.
+            let programPIDs = pmt.values.filter { $0.PCRPID == packet.pid }
+                .flatMap { $0.elementaryStreamSpecificData.map(\.elementaryPID) }
+            for pid in Set(programPIDs + [packet.pid]) {
+                packetizedElementaryStreams[pid] = nil
+                previousPresentationTimeStamps[pid] = nil
+                clocks[pid] = nil
+                sourceEpochs[pid] = VideoPlaybackTimeline.newSource()
+            }
+        }
+        guard packet.payloadFlag else { return }
         if packet.payloadUnitStartIndicator {
             if let sampleBuffer = makeSampleBuffer(packet.pid, forUpdate: true) {
                 continuation?.yield((packet.pid, sampleBuffer))
@@ -131,11 +148,20 @@ final class TSReader {
         default:
             break
         }
+        let previous = previousPresentationTimeStamps[id] ?? .invalid
+        var clock = clocks[id] ?? PESClock()
+        let timing = pes.optionalPESHeader.flatMap { clock.timing($0, previous: previous) }
         let sampleBuffer = pes.makeSampleBuffer(
             data.streamType,
-            previousPresentationTimeStamp: previousPresentationTimeStamps[id] ?? .invalid,
-            formatDescription: formatDescriptions[id]
+            previousPresentationTimeStamp: previous,
+            formatDescription: formatDescriptions[id], timingInfo: timing
         )
+        if let sampleBuffer {
+            clocks[id] = clock
+            let epoch = sourceEpochs[id] ?? VideoPlaybackTimeline.newSource()
+            sourceEpochs[id] = epoch
+            VideoPlaybackTimeline.setSource(epoch, on: sampleBuffer)
+        }
         sampleBuffer?.isNotSync = isNotSync
         previousPresentationTimeStamps[id] = sampleBuffer?.presentationTimeStamp
         return sampleBuffer

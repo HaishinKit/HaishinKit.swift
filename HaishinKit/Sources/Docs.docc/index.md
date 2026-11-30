@@ -104,6 +104,7 @@ try session.connect {
 
 - <doc:av1-playback>
 - <doc:video-codec-registration>
+- <doc:video-playback-order>
 
 ### Example applications
 

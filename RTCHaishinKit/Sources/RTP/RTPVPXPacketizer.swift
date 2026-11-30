@@ -11,6 +11,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     }
 
     let ssrc: UInt32
+    private var sourceEpoch = VideoPlaybackTimeline.newSource()
     let payloadType: UInt8
     let codec: Codec
     weak var delegate: T?
@@ -57,6 +58,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
             if let previous = lastSourcePacketAt, now < previous { lastSourcePacketAt = now; return }
             guard let previous = lastSourcePacketAt, now.isFinite, now - previous >= 1,
                   let descriptor = descriptor(packet.payload), descriptor.start else { return }
+            sourceEpoch = VideoPlaybackTimeline.newSource()
             sourceTimestampAnchor = nil
             if let previousFrame = lastFramePacketAt {
                 let elapsed = CMTime(seconds: max(0, now - previousFrame), preferredTimescale: 90000)
@@ -178,6 +180,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
             sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1,
             sampleSizeArray: &size, sampleBufferOut: &sample) == noErr, let sample else { return }
         sample.isNotSync = !header.isKeyframe
+        VideoPlaybackTimeline.setSource(sourceEpoch, on: sample)
         lastFramePacketAt = lastSourcePacketAt
         delegate?.packetizer(self, didOutput: sample)
     }
@@ -338,5 +341,14 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
 }
 
 extension RTPVPXPacketizer: RTPJitterBufferDelegate {
+    func jitterBufferDidRestart(_ buffer: RTPJitterBuffer<RTPVPXPacketizer>) {
+        sourceEpoch = VideoPlaybackTimeline.newSource()
+        lastReceivedTimestamp = nil
+        sourceTimestampAnchor = nil
+        expectedSequence = nil
+        needsKeyframe = true
+        formatDescription = nil
+        resetFrame()
+    }
     func jitterBuffer(_ buffer: RTPJitterBuffer<RTPVPXPacketizer>, sequenced: RTPPacket) { decode(sequenced) }
 }

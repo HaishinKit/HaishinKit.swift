@@ -19,6 +19,10 @@ final actor MediaLink {
     }
     private var duration: TimeInterval = MediaLink.duration
     private var presentationTimeStampOrigin: CMTime = .invalid
+    private var decodedEpoch: Int64?
+    private var minimumDecodedEpoch: Int64 = 0
+    private var audioClockOffset: TimeInterval = 0
+    private var needsAudioRebase = false
     private lazy var displayLink = DisplayLinkChoreographer()
     private weak var audioPlayer: AudioPlayerNode?
 
@@ -34,6 +38,17 @@ final actor MediaLink {
         guard isRunning else {
             return
         }
+        if let epoch = VideoPlaybackTimeline.decoded(of: sampleBuffer) {
+            guard epoch >= minimumDecodedEpoch, decodedEpoch.map({ epoch >= $0 }) ?? true else { return }
+            if let previous = decodedEpoch, previous != epoch {
+                try? storage?.reset()
+                duration = 0
+                presentationTimeStampOrigin = .invalid
+                audioClockOffset = 0
+                needsAudioRebase = true
+            }
+            decodedEpoch = epoch
+        }
         if presentationTimeStampOrigin == .invalid {
             presentationTimeStampOrigin = sampleBuffer.presentationTimeStamp
         }
@@ -46,22 +61,34 @@ final actor MediaLink {
 
     func setAudioPlayer(_ audioPlayer: AudioPlayerNode?) {
         self.audioPlayer = audioPlayer
+        audioClockOffset = 0
+        needsAudioRebase = false
     }
 
-    private func getCurrentTime(_ timestamp: TimeInterval) async -> TimeInterval {
+    private func getCurrentTime(_ timestamp: TimeInterval) async -> TimeInterval? {
         // The video-only clock is relative to the first decoded frame. Startup
         // time must not make later B frames overdue before their references arrive.
         guard audioPlayer != nil || presentationTimeStampOrigin.isValid else { return 0 }
-        defer {
-            duration += timestamp
+        let epoch = decodedEpoch
+        let audioTime = await audioPlayer?.currentTime
+        guard isRunning, epoch == decodedEpoch else { return nil }
+        var current = duration
+        if let audioTime {
+            if needsAudioRebase {
+                audioClockOffset = audioTime - duration
+                needsAudioRebase = false
+            }
+            current = audioTime - audioClockOffset
         }
-        return await audioPlayer?.currentTime ?? duration
+        duration += timestamp
+        return current
     }
 
     // One display tick, kept separate from the platform display-link driver.
     func advanceFrame(_ elapsed: TimeInterval) async {
         guard isRunning, let storage else { return }
-        let currentTime = await getCurrentTime(elapsed)
+        let epoch = decodedEpoch
+        guard let currentTime = await getCurrentTime(elapsed), epoch == decodedEpoch, isRunning else { return }
         var frameCount = 0
         while !storage.isEmpty {
             guard let first = storage.head else { break }
@@ -100,6 +127,10 @@ extension MediaLink: AsyncRunner {
         continutation = nil
         displayLink.stopRunning()
         presentationTimeStampOrigin = .invalid
+        if let epoch = decodedEpoch { minimumDecodedEpoch = epoch + 1 }
+        decodedEpoch = nil
+        audioClockOffset = 0
+        needsAudioRebase = false
         try? storage?.reset()
         isRunning = false
     }

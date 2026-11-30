@@ -175,3 +175,43 @@ import Testing
         return try #require(result)
     }
 }
+
+extension VideoCodecCounterTests {
+    @Test func rewindAndSourceReplacementCancelOldDecoderCallbacks() async throws {
+        let outputs = VideoCodecTestOutputQueue()
+        let type = VideoCodecType(rawValue: 0x74544c31)
+        try await VideoCodecRegistry.shared.register(VideoCodecDecoderTestFactory(identifier: UUID().uuidString, codec: type, outputs: outputs))
+        let codec = VideoCodec()
+        let stream = codec.outputStream
+        let reader = Task { () -> [CMTime] in
+            var times: [CMTime] = []
+            for await sample in stream { times.append(sample.presentationTimeStamp) }
+            return times
+        }
+        codec.startRunning()
+        let epoch1 = VideoPlaybackTimeline.newSource(), epoch2 = VideoPlaybackTimeline.newSource()
+        func input(_ time: Int64, epoch: Int64) throws -> CMSampleBuffer {
+            let raw = try packet(bytes: 10, type: type)
+            var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30),
+                presentationTimeStamp: CMTime(value: time, timescale: 1), decodeTimeStamp: CMTime(value: time, timescale: 1))
+            var result: CMSampleBuffer?
+            try #require(CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: raw,
+                sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &result) == noErr)
+            let sample = try #require(result)
+            VideoPlaybackTimeline.setSource(epoch, on: sample)
+            return sample
+        }
+        codec.append(try input(600, epoch: epoch1))
+        outputs.emit(0, sample: try frame(index: 1))
+        codec.append(try input(10, epoch: epoch1)) // DTS rewind, even without an explicit status marker.
+        outputs.emit(0, sample: try frame(index: 99))
+        outputs.emit(1, sample: try frame(index: 2))
+        codec.append(try input(1800, epoch: epoch2))
+        outputs.emit(1, sample: try frame(index: 98))
+        outputs.emit(2, sample: try frame(index: 3))
+        codec.append(try input(601, epoch: epoch1)) // Old queued compressed input must be rejected too.
+        outputs.emit(2, sample: try frame(index: 4))
+        codec.stopRunning()
+        #expect(await reader.value == (1...4).map { CMTime(value: Int64($0), timescale: 30) })
+    }
+}

@@ -7,10 +7,12 @@ final class VideoCodecOutputContext: @unchecked Sendable {
     private let lock = NSLock()
     private var active = true
     private let operation: VideoCodecOperation
+    private let generation: Int64
     private var statistics: VideoCodecOutputStatistics?
 
     init(generation: Int64, operation: VideoCodecOperation) {
         self.operation = operation
+        self.generation = generation
         statistics = operation == .encode ? .init(generation: generation, totalBytes: 0, totalOutputBuffers: 0) : nil
     }
 
@@ -34,6 +36,7 @@ final class VideoCodecOutputContext: @unchecked Sendable {
             guard active else { return }
             statistics?.totalBytes += Int64(bytes)
             statistics?.totalOutputBuffers += 1
+            if operation == .decode { VideoPlaybackTimeline.setDecoded(generation, on: sample) }
             output.yield(sample)
         }
     }

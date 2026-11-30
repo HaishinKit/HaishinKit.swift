@@ -24,6 +24,11 @@ final class RTPH264Packetizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     private var fragmentedStarted = false
     private var fragmentedTimestamp: UInt32 = 0
     private var timestamp: RTPTimestamp = .init(90000)
+    private var receivingSSRC: UInt32?
+    private var lastSourcePacketAt: TimeInterval?
+    private var sourceEpoch = VideoPlaybackTimeline.newSource()
+    private var needsKeyframe = false
+    private var acceptsParameterChanges = false
 
     private lazy var jitterBuffer: RTPJitterBuffer<RTPH264Packetizer> = {
         let jitterBuffer = RTPJitterBuffer<RTPH264Packetizer>()
@@ -37,7 +42,36 @@ final class RTPH264Packetizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     }
 
     func append(_ packet: RTPPacket) {
-        jitterBuffer.append(packet)
+        append(packet, now: Date.timeIntervalSinceReferenceDate)
+    }
+
+    func append(_ packet: RTPPacket, now: TimeInterval) {
+        guard packet.payloadType == payloadType, !packet.payload.isEmpty else { return }
+        if let receivingSSRC, receivingSSRC != packet.ssrc {
+            // Match the VPX receiver's inactive-source replacement policy.
+            if let previous = lastSourcePacketAt, now < previous { lastSourcePacketAt = now; return }
+            guard let previous = lastSourcePacketAt, now.isFinite, now - previous >= 1 else { return }
+            resetReceivingSource(clearParameterSets: true)
+            jitterBuffer = RTPJitterBuffer<RTPH264Packetizer>()
+            jitterBuffer.delegate = self
+        }
+        receivingSSRC = packet.ssrc
+        lastSourcePacketAt = now
+        jitterBuffer.append(packet, now: now)
+    }
+
+    private func resetReceivingSource(clearParameterSets: Bool) {
+        sourceEpoch = VideoPlaybackTimeline.newSource()
+        timestamp.resetReceiveClock()
+        buffer.removeAll(keepingCapacity: true)
+        accessUnitTimestamp = nil
+        fragmentedBuffer.removeAll(keepingCapacity: true)
+        fragmentedStarted = false
+        needsKeyframe = true
+        acceptsParameterChanges = true
+        if clearParameterSets {
+            sequenceParameterSets = nil; pictureParameterSets = nil; formatDescription = nil
+        }
     }
 
     func append(_ buffer: CMSampleBuffer, lambda: (RTPPacket) -> Void) {
@@ -169,11 +203,13 @@ _ packet: RTPPacket) {
             buffer.append(RTPH264Packetizer_startCode)
             buffer.append(packet.payload)
         case 7: // sps
-            if sequenceParameterSets == nil {
+            if sequenceParameterSets == nil || acceptsParameterChanges {
+                if sequenceParameterSets != packet.payload { formatDescription = nil }
                 sequenceParameterSets = packet.payload
             }
         case 8: // pps
-            if pictureParameterSets == nil {
+            if pictureParameterSets == nil || acceptsParameterChanges {
+                if pictureParameterSets != packet.payload { formatDescription = nil }
                 pictureParameterSets = packet.payload
             }
         default:
@@ -235,6 +271,8 @@ _ packet: RTPPacket) {
         }
         let presentationTimeStamp: CMTime = self.timestamp.convert(timestamp)
         let units = nalUnitReader.read(&buffer, type: H264NALUnit.self)
+        let isKeyframe = units.contains { $0.type == .idr }
+        guard !needsKeyframe || isKeyframe else { return nil }
         var blockBuffer: CMBlockBuffer?
         ISOTypeBufferUtil.toNALFileFormat(&buffer)
         blockBuffer = buffer.makeBlockBuffer()
@@ -261,7 +299,10 @@ _ packet: RTPPacket) {
                 sampleBufferOut: &sampleBuffer) == noErr else {
             return nil
         }
-        sampleBuffer?.isNotSync = !units.contains { $0.type == .idr }
+        needsKeyframe = false
+        acceptsParameterChanges = false
+        sampleBuffer?.isNotSync = !isKeyframe
+        if let sampleBuffer { VideoPlaybackTimeline.setSource(sourceEpoch, on: sampleBuffer) }
         return sampleBuffer
     }
 
@@ -301,6 +342,9 @@ _ packet: RTPPacket) {
 }
 
 extension RTPH264Packetizer: RTPJitterBufferDelegate {
+    func jitterBufferDidRestart(_ buffer: RTPJitterBuffer<RTPH264Packetizer>) {
+        resetReceivingSource(clearParameterSets: false)
+    }
     // MARK: RTPJitterBufferDelegate
     func jitterBuffer(_ buffer: RTPJitterBuffer<RTPH264Packetizer>, sequenced: RTPPacket) {
         decode(sequenced)

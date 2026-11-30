@@ -33,6 +33,7 @@ public actor RTCStream {
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private var direction: RTCDirection = .inactive
     nonisolated let videoSendState = RTCVideoSendState()
+    private nonisolated let videoInputQueue = RTCVideoInputQueue()
     private var negotiatedVideoCodec: VideoCodecType?
     private var sendingTasks: [Task<Void, Never>] = []
 
@@ -54,7 +55,9 @@ public actor RTCStream {
         switch direction {
         case .recvonly, .sendrecv:
             await incoming.startRunning()
+            videoInputQueue.setEnabled(true)
         default:
+            videoInputQueue.setEnabled(false)
             await incoming.stopRunning()
         }
     }
@@ -243,8 +246,10 @@ extension RTCStream: RTCTrackDelegate {
     }
 
     nonisolated func track(_ track: RTCTrack, didOutput buffer: CMSampleBuffer) {
-        Task {
-            await incoming.append(buffer)
+        let queue = videoInputQueue
+        queue.append { [weak self] generation in
+            guard let self else { return }
+            await self.incoming.appendVideo(buffer, ifCurrent: { queue.isCurrent(generation) })
         }
     }
 
