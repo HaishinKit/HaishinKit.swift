@@ -1,4 +1,5 @@
 import CoreMedia
+import Dispatch
 import Foundation
 
 final actor MediaLink {
@@ -17,6 +18,8 @@ final actor MediaLink {
             oldValue?.finish()
         }
     }
+    private var bufferTime: TimeInterval = 0
+    private var arrivals: [ObjectIdentifier: DispatchTime] = [:]
     private var duration: TimeInterval = MediaLink.duration
     private var presentationTimeStampOrigin: CMTime = .invalid
     private lazy var displayLink = DisplayLinkChoreographer()
@@ -31,17 +34,22 @@ final actor MediaLink {
     }
 
     func enqueue(_ sampleBuffer: CMSampleBuffer) {
-        guard isRunning else {
+        guard isRunning, let storage else {
             return
         }
         if presentationTimeStampOrigin == .invalid {
             presentationTimeStampOrigin = sampleBuffer.presentationTimeStamp
         }
         do {
-            try storage?.enqueue(sampleBuffer)
+            try storage.enqueue(sampleBuffer)
+            if bufferTime > 0 { arrivals[ObjectIdentifier(sampleBuffer)] = .now() }
         } catch {
             logger.error(error)
         }
+    }
+
+    func setBufferTime(_ seconds: TimeInterval) {
+        bufferTime = seconds
     }
 
     func setAudioPlayer(_ audioPlayer: AudioPlayerNode?) {
@@ -55,7 +63,8 @@ final actor MediaLink {
         defer {
             duration += timestamp
         }
-        return await audioPlayer?.currentTime ?? duration
+        if let time = await audioPlayer?.currentTime { return time }
+        return duration - bufferTime
     }
 
     // One display tick, kept separate from the platform display-link driver.
@@ -65,10 +74,13 @@ final actor MediaLink {
         var frameCount = 0
         while !storage.isEmpty {
             guard let first = storage.head else { break }
+            if bufferTime > 0, let arrival = arrivals[ObjectIdentifier(first)],
+               Double(DispatchTime.now().uptimeNanoseconds - arrival.uptimeNanoseconds) / 1_000_000_000 < bufferTime { break }
             if first.presentationTimeStamp.seconds - presentationTimeStampOrigin.seconds <= currentTime {
                 continutation?.yield(first)
                 frameCount += 1
                 _ = storage.dequeue()
+                arrivals[ObjectIdentifier(first)] = nil
             } else {
                 if 2 < frameCount { logger.info("Multiple video frames delivered in one display tick: \(frameCount).") }
                 break
@@ -101,6 +113,7 @@ extension MediaLink: AsyncRunner {
         displayLink.stopRunning()
         presentationTimeStampOrigin = .invalid
         try? storage?.reset()
+        arrivals.removeAll(keepingCapacity: true)
         isRunning = false
     }
 }
