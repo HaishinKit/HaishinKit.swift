@@ -26,7 +26,9 @@ public actor RTMPStream {
     /// Video frames remain queued for at least this duration; an attached audio player delays
     /// its playback until this much decoded audio is queued. Without an audio player, video uses its own clock.
     /// Buffering adds latency and cannot guarantee ordering when frames arrive later than the
-    /// configured window or when the bounded video queue overflows. Stop playback before changing it.
+    /// configured window or when the bounded video queue overflows. Per-frame waiting can batch
+    /// multiple frames into one display tick, where a view may display only the latest frame.
+    /// Stop playback before changing it.
     /// - Parameter seconds: A finite duration from 0 through 1 second; use `0.3` for 300 milliseconds.
     /// - Throws: ``Error/invalidBufferTime`` for an invalid duration, or ``Error/invalidState``
     ///   while a playback request or playback is active.

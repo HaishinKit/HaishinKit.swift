@@ -120,6 +120,10 @@ A 300 ms window reduced queue-output PTS backsteps from 422/862 frames to 0/858 
 in a short OBS VideoToolbox H.264 Main+B comparison. A subsequent 30-second run
 using `setBufferTime(0.3)` delivered 872 frames with zero PTS backsteps. Neither
 observation guarantees ordering for all sources.
+Per-frame waiting can deliver several frames in one display tick. A view such as
+`MTHKView` may draw only the latest frame in that tick; ordered output does not by
+itself establish smooth display pacing. A subsequent OBS trial on `5f5f0d51`
+produced one PTS backstep across 890 frames, with its cause still unconfirmed.
 Stop playback before changing the duration. Without an attached audio player, video
 uses its own playback clock. Display scanout and perceptual A/V synchronization were
 not measured by the queue-output comparison.
