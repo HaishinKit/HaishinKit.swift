@@ -23,7 +23,14 @@ import Testing
             await node.enqueue(input, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
             if index == 10 {
                 // Eleven packets exceed the legacy packet-count threshold, but are only 235 ms.
-                #expect(await node.currentTime == nil)
+                for _ in 0..<8 { await Task.yield() }
+                var earlyPeak: Float = 0
+                for _ in 0..<4 {
+                    if try engine.renderOffline(1024, to: output) == .success, let samples = output.floatChannelData?.pointee {
+                        for frame in 0..<Int(output.frameLength) { earlyPeak = max(earlyPeak, abs(samples[frame])) }
+                    }
+                }
+                #expect(earlyPeak < 0.00001)
             }
         }
         var peak: Float = 0

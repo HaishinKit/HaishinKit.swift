@@ -111,7 +111,7 @@ connection.connect("rtmp://username:password@localhost/appName/instanceName")
 ### Playback buffering
 
 Set ``RTMPStream/setBufferTime(_:)`` before requesting playback. The default is zero for
-compatibility. Video frames remain in the existing PTS-sorted queue for at least the
+compatibility. Accepted values are 0 through 1 second, inclusive. Video frames remain in the existing PTS-sorted queue for at least the
 configured duration, and an attached audio player waits until the configured duration of
 decoded audio is queued before starting playback. The audio clock still controls video delivery. This adds latency; it does
 not change codec decoding order, publishing, or the server buffer. The video queue

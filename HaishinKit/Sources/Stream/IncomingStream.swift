@@ -44,11 +44,11 @@ package final actor IncomingStream {
         audioCodec.append(buffer, when: when)
     }
 
-    /// Sets the playback delay, in seconds, before starting a receive run.
-    package func setBufferTime(_ seconds: TimeInterval) async {
-        bufferTime = seconds
-        await mediaLink.setBufferTime(seconds)
-        await audioPlayerNode?.setBufferTime(seconds)
+    /// Starts playback with a configuration captured by the requesting stream.
+    package func startRunning(bufferTime: TimeInterval) {
+        guard !isRunning else { return }
+        self.bufferTime = bufferTime
+        startRunning()
     }
 
     /// Attaches an audio player.
@@ -70,7 +70,8 @@ extension IncomingStream: AsyncRunner {
         videoCodec.startRunning()
         audioCodec.startRunning()
         isRunning = true
-        Task {
+        Task { [bufferTime] in
+            await mediaLink.setBufferTime(bufferTime)
             await mediaLink.startRunning()
             for await video in await mediaLink.dequeue {
                 await stream?.didReceive(video)
@@ -81,7 +82,8 @@ extension IncomingStream: AsyncRunner {
                 await mediaLink.enqueue(video)
             }
         }
-        Task {
+        Task { [bufferTime] in
+            await audioPlayerNode?.setBufferTime(bufferTime)
             await audioPlayerNode?.startRunning()
             for await audio in audioCodec.outputStream {
                 await audioPlayerNode?.enqueue(audio.0, when: audio.1)

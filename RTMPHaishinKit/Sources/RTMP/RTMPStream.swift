@@ -27,14 +27,13 @@ public actor RTMPStream {
     /// its playback until this much decoded audio is queued. Without an audio player, video uses its own clock.
     /// Buffering adds latency and cannot guarantee ordering when frames arrive later than the
     /// configured window or when the bounded video queue overflows. Stop playback before changing it.
-    /// - Parameter seconds: A finite, nonnegative duration in seconds; use `0.3` for 300 milliseconds.
+    /// - Parameter seconds: A finite duration from 0 through 1 second; use `0.3` for 300 milliseconds.
     /// - Throws: ``Error/invalidBufferTime`` for an invalid duration, or ``Error/invalidState``
     ///   while a playback request or playback is active.
     public func setBufferTime(_ seconds: TimeInterval) async throws {
-        guard seconds.isFinite, seconds >= 0 else { throw Error.invalidBufferTime }
+        guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
         guard readyState != .play, readyState != .playing else { throw Error.invalidState }
         bufferTime = seconds
-        await incoming.setBufferTime(seconds)
     }
 
     /// The error domain code.
@@ -45,7 +44,7 @@ public actor RTMPStream {
         case requestTimedOut
         /// A request fails.
         case requestFailed(response: RTMPResponse)
-        /// The playback buffer duration is negative or nonfinite.
+        /// The playback buffer duration is outside 0...1 seconds or nonfinite.
         case invalidBufferTime
         /// An unsupported codec.
         case unsupportedCodec
@@ -330,12 +329,13 @@ public actor RTMPStream {
             vpxConfiguration = nil
             audioTimestamp.clear()
             videoTimestamp.clear()
+            let playbackBufferTime = bufferTime
             let response = try await withCheckedThrowingContinuation { continuation in
                 readyState = .play
                 expectedResponse = Code.playStart
                 self.continuation = continuation
                 Task {
-                    await incoming.startRunning()
+                    await incoming.startRunning(bufferTime: playbackBufferTime)
                     try? await Task.sleep(nanoseconds: requestTimeout * 1_000_000)
                     self.continuation.map {
                         $0.resume(throwing: Error.requestTimedOut)

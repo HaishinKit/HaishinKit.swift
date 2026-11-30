@@ -70,9 +70,10 @@ import Testing
             return times
         }
         await link.startRunning()
+        await link.advanceFrame(100)
         await link.enqueue(try frame(seconds: 3))
         // Even an overdue reference must remain buffered for the configured window.
-        await link.advanceFrame(100)
+        await link.advanceFrame(0)
         await link.enqueue(try frame(seconds: 1))
         try await Task.sleep(nanoseconds: 350_000_000)
         await link.advanceFrame(0)
