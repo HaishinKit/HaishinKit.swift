@@ -3,6 +3,21 @@ import Testing
 @testable import SRTHaishinKit
 
 @Suite struct TSTimestampTests {
+    @Test func incompleteOptionalTimestampsAreRejectedBeforeByteAccess() {
+        for (indicator, count): (UInt8, Int) in [(2, 4), (3, 9), (1, 10)] {
+            var header = PESOptionalHeader()
+            header.ptsDtsIndicator = indicator
+            header.optionalFields = Data(repeating: 0, count: count)
+            #expect(header.makeSampleTimingInfo(.invalid) == nil)
+        }
+        var pts = PESOptionalHeader()
+        pts.ptsDtsIndicator = 2
+        pts.optionalFields = TSTimestamp.encode(1, 0x20)
+        #expect(pts.makeSampleTimingInfo(.invalid)?.presentationTimeStamp.value == 1)
+        pts.ptsDtsIndicator = 3
+        pts.optionalFields += TSTimestamp.encode(0, 0x10)
+        #expect(pts.makeSampleTimingInfo(.invalid)?.decodeTimeStamp.value == 0)
+    }
     @Test func decodesTheLowSevenBitsFromTheFifthByte() {
         // Independent five-byte PTS vectors, including a nonzero data offset.
         #expect(TSTimestamp.decode(Data([0x21, 0, 1, 0, 3])) == 1)
