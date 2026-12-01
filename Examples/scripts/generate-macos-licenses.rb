@@ -6,7 +6,7 @@ root, packages, output = ARGV
 abort 'Usage: generate-macos-licenses.rb ROOT SOURCE_PACKAGES OUTPUT' unless output
 state = JSON.parse(File.read(File.join(packages, 'workspace-state.json'))).fetch('object')
 versions = state.fetch('dependencies').map do |dependency|
-  version = dependency.dig('state', 'checkoutState', 'version')
+  version = dependency.dig('state', 'checkoutState', 'version') || dependency.dig('state', 'checkoutState', 'revision')
   [dependency.fetch('packageRef').fetch('identity'), version] if version
 end.to_h
 read = ->(path) { text = File.read(path, encoding: 'UTF-8'); abort "Empty license: #{path}" if text.strip.empty?; text }
@@ -18,7 +18,7 @@ add = lambda do |name, identity, url, paths|
                text: paths.map { |path| "#{File.basename(path)}\n\n#{read.call(path)}" }.join("\n\n————————————————————————\n\n") }
 end
 add.call('HaishinKit', nil, 'https://github.com/HaishinKit/HaishinKit.swift', [File.join(root, 'LICENSE.md')])
-add.call('MCPHaishinKit', nil, 'Local development package (unpublished)', [File.expand_path('../MCPHaishinKit/LICENSE.md', root)])
+add.call('MCPHaishinKit', 'mcphaishinkit', 'https://github.com/HaishinKit/MCPHaishinKit', [checkout.call('MCPHaishinKit', 'LICENSE.md')])
 add.call('MCP Swift SDK', 'swift-sdk', 'https://github.com/modelcontextprotocol/swift-sdk', [checkout.call('swift-sdk', 'LICENSE')])
 add.call('Swift System', 'swift-system', 'https://github.com/apple/swift-system', [checkout.call('swift-system', 'LICENSE.txt')])
 add.call('Swift Log', 'swift-log', 'https://github.com/apple/swift-log', [checkout.call('swift-log', 'LICENSE.txt'), checkout.call('swift-log', 'NOTICE.txt')])

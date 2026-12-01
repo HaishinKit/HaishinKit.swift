@@ -200,12 +200,12 @@ are available offline and follow the dependencies resolved for that build.
 
 ## Local MCP streaming verification
 
-The ordinary macOS sample can load the adjacent local `MCPHaishinKit` Swift package.
-This optional package is not part of the core SDK and has no published repository
-or release yet. Keep it beside this checkout; the workspace references
-`../../MCPHaishinKit`. Its local manifest currently points back to this development
-checkout. This local-only dependency must be replaced with a versioned dependency
-before distributing the sample from CI.
+The ordinary macOS sample links the optional
+[MCPHaishinKit package](https://github.com/HaishinKit/MCPHaishinKit).
+The Xcode project pins a tested development commit; no MCP release tag is required
+and no adjacent checkout is needed. The workspace's local HaishinKit SDK overrides
+the package's published SDK dependency while developing the example. Core SDK
+platform minimums are unchanged; the macOS sample already requires a newer OS.
 
 Both Debug and Release sample configurations start an authenticated IPv4-loopback
 endpoint on port 18081. **Debug → MCP** shows the endpoint and token-copy control.

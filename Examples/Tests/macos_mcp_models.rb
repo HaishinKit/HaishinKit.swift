@@ -4,8 +4,7 @@ require 'fileutils'
 require 'json'
 require 'tmpdir'
 root = File.expand_path('../..', __dir__)
-mcp = File.expand_path('../MCPHaishinKit', root)
-abort 'The adjacent local MCPHaishinKit package is required.' unless File.file?(File.join(mcp, 'Package.swift'))
+mcp_revision = '216a064f460289418a4966426082ed231e84f3fa'
 Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   sources = File.join(directory, 'Tests', 'Models')
   FileUtils.mkdir_p(sources)
@@ -42,7 +41,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     import PackageDescription
     let package = Package(name: "MacMcpModels", platforms: [.macOS(.v14)], dependencies: [
         .package(name: "HaishinKit", path: #{JSON.generate(root)}),
-        .package(path: #{JSON.generate(mcp)})
+        .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)})
     ], targets: [.testTarget(name: "Models", dependencies: [
         .product(name: "HaishinKit", package: "HaishinKit"),
         .product(name: "RTMPHaishinKit", package: "HaishinKit"),

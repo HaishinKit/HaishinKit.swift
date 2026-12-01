@@ -1,5 +1,5 @@
 {
-  "originHash" : "c00810e4e02071ff7ffcb6102f1172c4dacf2756d1f6ad8121b0950403d1af57",
+  "originHash" : "cb744a2c535cf1635768ae567f9dfb905d2db417465a2dbc392f6aa11ff72f06",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -62,6 +62,14 @@
       "state" : {
         "revision" : "f4db77d7feacba0c2360b84a40c38a6ce8ff399d",
         "version" : "4.6.1"
+      }
+    },
+    {
+      "identity" : "mcphaishinkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/HaishinKit/MCPHaishinKit.git",
+      "state" : {
+        "revision" : "216a064f460289418a4966426082ed231e84f3fa"
       }
     },
     {
