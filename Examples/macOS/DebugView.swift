@@ -8,6 +8,7 @@ import SwiftUI
 struct DebugView: View {
     @EnvironmentObject private var preference: PreferenceViewModel
     @AppStorage("macos.debug.verboseLogging") private var verboseLogging = true
+    @StateObject private var lifecyclePublisher = PublishViewModel()
     @ObservedObject var mcp: SampleMcpController
     @Binding var appearance: String
     @State private var serverHost = "127.0.0.1"
@@ -102,7 +103,7 @@ struct DebugView: View {
                         .keyboardShortcut(.cancelAction)
                 }.padding()
                 Divider()
-                PublishView()
+                PublishView(model: lifecyclePublisher)
             }
             .frame(width: 1000, height: 700)
         }

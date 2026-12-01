@@ -40,8 +40,8 @@ enum VideoEffectItem: String, CaseIterable, Identifiable, Sendable {
 struct PublishView: View {
     @Binding var sceneOpenRequest: SceneOpenRequest?
 
-    @MainActor init(sceneOpenRequest: Binding<SceneOpenRequest?> = .constant(nil), model: PublishViewModel? = nil) {
-        self.model = model ?? PublishViewModel()
+    @MainActor init(sceneOpenRequest: Binding<SceneOpenRequest?> = .constant(nil), model: PublishViewModel) {
+        self.model = model
         _sceneOpenRequest = sceneOpenRequest
     }
     @EnvironmentObject private var preference: PreferenceViewModel
@@ -184,5 +184,5 @@ struct PublishView: View {
 }
 
 #Preview {
-    PublishView().environmentObject(PreferenceViewModel())
+    PublishView(model: PublishViewModel()).environmentObject(PreferenceViewModel())
 }

@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Darwin
 import HaishinKit
 import MCP
 import MCPHaishinKit
@@ -63,10 +64,20 @@ final class SampleMcpController: ObservableObject {
             if let index = CommandLine.arguments.firstIndex(of: "--mcp-config"), CommandLine.arguments.indices.contains(index+1) {
                 let url = URL(fileURLWithPath: CommandLine.arguments[index+1])
                 let data = try JSONSerialization.data(withJSONObject: ["endpoint": endpoint, "bearerToken": token, "hostHeader": "127.0.0.1:18081"])
-                try data.write(to: url, options: [.atomic])
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                try Self.writePrivateConfiguration(data, to: url)
             }
         } catch { issue = String(localized: "Could not start local MCP server") }
+    }
+    // Create the staging inode with 0600 before any credential bytes are written.
+    private static func writePrivateConfiguration(_ data: Data, to url: URL) throws {
+        let temporary = url.deletingLastPathComponent().appendingPathComponent(".mcp-" + UUID().uuidString)
+        let descriptor = Darwin.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode_t(0o600))
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close(); try? FileManager.default.removeItem(at: temporary) }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+        guard Darwin.rename(temporary.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
     private func string() -> Value { .object(["type": .string("string")]) }
     private func integer(_ min: Int, _ max: Int) -> Value { .object(["type": .string("integer"), "minimum": .int(min), "maximum": .int(max)]) }

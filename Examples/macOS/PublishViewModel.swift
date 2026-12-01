@@ -17,6 +17,7 @@ final class PublishViewModel: ObservableObject {
     private let recorder = StreamRecorder()
     private var recordingBusy = false
     private var sourceBusy = false
+    private var lifecycleRevision = 0
     private var candidateRecording: URL?
     private(set) var signalRecording: URL?
 
@@ -27,7 +28,9 @@ final class PublishViewModel: ObservableObject {
         sourceBusy = true; defer { sourceBusy = false }
         screenCapture.isEnabled = false
         stopRunning()
+        let operation = lifecycleRevision
         await shutdownTask?.value
+        guard operation == lifecycleRevision, !Task.isCancelled else { throw CancellationError() }
         self.source = source
         startRunning(preference)
         await startupTask?.value
@@ -233,10 +236,12 @@ final class PublishViewModel: ObservableObject {
     }
 
     func startRunning(_ preference: PreferenceViewModel) {
+        lifecycleRevision += 1
+        let operation = lifecycleRevision
         let previousShutdown = shutdownTask
         startupTask = Task {
             await previousShutdown?.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, operation == lifecycleRevision else { return }
             captureIsStarting = true
             defer { captureIsStarting = false }
             if source == .testSignal {
@@ -280,13 +285,17 @@ final class PublishViewModel: ObservableObject {
     }
 
     func openSceneFileWhenReady(_ url: URL) async {
+        guard source == .camera, !sourceBusy, !isRecordingSignal else { return }
+        let operation = lifecycleRevision
         await startupTask?.value
         while (captureIsStarting || sceneEditor.busy) && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, source == .camera, !sourceBusy, !isRecordingSignal, operation == lifecycleRevision else { return }
         sceneEditor.openSceneFile(url)
     }
 
     func stopRunning() {
+        lifecycleRevision += 1
+        let previousShutdown = shutdownTask
         let stoppingSource = source
         mcpFrames.clear()
         preview.closeFloatingPreview()
@@ -296,6 +305,7 @@ final class PublishViewModel: ObservableObject {
         let startup = startupTask
         let publishing = publishingTask
         shutdownTask = Task {
+            await previousShutdown?.value
             await startup?.value
             await publishing?.value
             telemetryTask?.cancel()
