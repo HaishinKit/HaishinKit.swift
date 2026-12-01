@@ -174,7 +174,10 @@ final class PreferenceViewModel: ObservableObject {
         return newSettings
     }
 
-    func makeURL() -> URL? {
+    func makeURL() -> URL? { Self.makeURL(uri: uri, streamName: streamName) }
+
+    /// Builds an ephemeral destination without saving it to user preferences.
+    static func makeURL(uri: String, streamName: String) -> URL? {
         guard var components = URLComponents(string: uri),
               components.scheme == "rtmp" || components.scheme == "rtmps" else {
             return URL(string: uri)

@@ -128,8 +128,9 @@ final class SampleMcpController: ObservableObject {
                   ["rtmp","rtmps","srt","http","https"].contains(scheme), url.host != nil else { throw MCPError.invalidParams("Invalid endpoint or stream active") }
             guard (args["bearerToken"]?.stringValue ?? "").isEmpty else { throw MCPError.invalidParams("HTTP bearer signaling is not yet supported by this Swift session") }
             var configured = url
-            if ["rtmp","rtmps"].contains(scheme), let stream = args["streamName"]?.stringValue, !stream.isEmpty {
-                guard let combined = URL(string: text.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/" + stream) else { throw MCPError.invalidParams("Invalid stream name") }; configured = combined
+            if ["rtmp","rtmps"].contains(scheme) {
+                guard let value = PreferenceViewModel.makeURL(uri: text, streamName: args["streamName"]?.stringValue ?? "") else { throw MCPError.invalidParams("Invalid stream name") }
+                configured = value
             }
             var config = HTTPSessionConfiguration()
             config.iceServers = args["iceServers"]?.arrayValue?.compactMap(\.stringValue) ?? []

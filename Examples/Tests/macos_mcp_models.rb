@@ -1,0 +1,56 @@
+#!/usr/bin/env ruby
+# Run through scripts/with_xcode.rb. Tests the actual sample models without device input.
+require 'fileutils'
+require 'json'
+require 'tmpdir'
+root = File.expand_path('../..', __dir__)
+mcp = File.expand_path('../MCPHaishinKit', root)
+abort 'The adjacent local MCPHaishinKit package is required.' unless File.file?(File.join(mcp, 'Package.swift'))
+Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
+  sources = File.join(directory, 'Tests', 'Models')
+  FileUtils.mkdir_p(sources)
+  %w[PublishViewModel.swift SceneEditorModel.swift SceneFile.swift ScreenCaptureSource.swift MacCaptureCoordinator.swift MacMicrophoneCapture.swift PreviewController.swift PublishTelemetry.swift].each do |name|
+    FileUtils.cp(File.join(root, 'Examples/macOS', name), sources)
+  end
+  %w[ExampleTestSignal.swift SampleLottie.swift SampleCodecs.swift Preference.swift].each { |name| FileUtils.cp(File.join(root, 'Examples', name), sources) }
+  FileUtils.cp(File.join(root, 'Examples/iOS/PreferenceViewModel.swift'), sources)
+  FileUtils.cp(File.join(root, 'Examples/iOS/VisualEffect.swift'), sources)
+  capture = File.join(sources, 'ScreenCaptureSource.swift')
+  File.write(capture, File.read(capture).split('struct ScreenSourceControls: View').first)
+  FileUtils.cp(File.join(__dir__, 'MacMcpModelTests.swift'), sources)
+  enums = File.read(File.join(root, 'Examples/macOS/PublishView.swift')).split('struct PublishView: View').first
+  File.write(File.join(sources, 'SourceEnums.swift'), enums)
+  model = File.join(sources, 'PublishViewModel.swift')
+  text = File.read(model)
+  # Replace only device activation and introduce deterministic suspension at actor boundaries.
+  # Source ownership, lifecycle, recording and scene code remain the actual sample implementation.
+  text.sub!('lazy var sceneEditor = SceneEditorModel(mixer: mixer)', 'lazy var sceneEditor = SampleMcpModelHooks.makeEditor(mixer)') || abort('Editor seam changed')
+  text.sub!(/captureIssue = await MacCaptureCoordinator.shared.activate\([^\n]+\)/, 'captureIssue = await SampleMcpModelHooks.activateCamera()') || abort('Camera seam changed')
+  text.sub!('do { try await recorder.startRecording(url, settings:', 'do { await SampleMcpModelHooks.beforeRecording(); try await recorder.startRecording(url, settings:') || abort('Recorder seam changed')
+  text << <<~SWIFT
+    extension PublishViewModel {
+        var testedRunning: Bool { sourceIsRunning }
+        var testedRecorderRunning: Bool { get async { await recorder.isRecording } }
+        func awaitTestedShutdown() async { await shutdownTask?.value }
+        func holdTestedShutdown() { shutdownTask = Task { await SampleMcpModelHooks.holdShutdown() } }
+    }
+  SWIFT
+  File.write(model, text)
+  File.write(File.join(directory, 'Package.swift'), <<~SWIFT)
+    // swift-tools-version:6.2
+    import PackageDescription
+    let package = Package(name: "MacMcpModels", platforms: [.macOS(.v14)], dependencies: [
+        .package(name: "HaishinKit", path: #{JSON.generate(root)}),
+        .package(path: #{JSON.generate(mcp)})
+    ], targets: [.testTarget(name: "Models", dependencies: [
+        .product(name: "HaishinKit", package: "HaishinKit"),
+        .product(name: "RTMPHaishinKit", package: "HaishinKit"),
+        .product(name: "RTCHaishinKit", package: "HaishinKit"),
+        .product(name: "LottieHaishinKit", package: "HaishinKit"),
+        .product(name: "VPXHaishinKit", package: "HaishinKit"),
+        .product(name: "AOMHaishinKit", package: "HaishinKit"),
+        .product(name: "MCPHaishinKit", package: "MCPHaishinKit")
+    ])], swiftLanguageModes: [.v5])
+  SWIFT
+  Dir.chdir(directory) { abort 'macOS MCP model regression tests failed.' unless system('swift', 'test') }
+end

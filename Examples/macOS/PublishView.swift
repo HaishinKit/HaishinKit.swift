@@ -52,7 +52,14 @@ struct PublishView: View {
     var body: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: 16) {
-                StudioEditingPreview(source: model, preview: model.preview, editor: model.sceneEditor)
+                Group {
+                    if model.source == .testSignal {
+                        StudioPreviewSurface(controller: model.preview, renderer: model.preview.renderer)
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    } else {
+                        StudioEditingPreview(source: model, preview: model.preview, editor: model.sceneEditor)
+                    }
+                }
                 .frame(minHeight: 160)
                 .background(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -60,8 +67,10 @@ struct PublishView: View {
                 HStack {
                     PreviewControls(controller: model.preview)
                     Spacer()
-                    SceneCanvasCaption(editor: model.sceneEditor, frameRate: model.mixerFPS.rawValue)
-                        .monospacedDigit()
+                    Group {
+                        if model.source == .testSignal { Text(verbatim: "1280 × 720 · 30 fps · SDR") }
+                        else { SceneCanvasCaption(editor: model.sceneEditor, frameRate: model.mixerFPS.rawValue) }
+                    }.monospacedDigit()
                 }.font(.callout).foregroundStyle(.secondary)
                 Text(String(localized: "Tinted area is outside the video canvas.")).font(.caption).foregroundStyle(.secondary)
                 HStack {
@@ -107,7 +116,7 @@ struct PublishView: View {
                                 Text(String(localized: "Original")).tag(VideoEffectItem.none)
                                 Text(String(localized: "Monochrome")).tag(VideoEffectItem.monochrome)
                             }
-                        }
+                        }.disabled(model.source == .testSignal)
                         StudioSection(title: String(localized: "Encoder"), subtitle: String(localized: "Settings for the next broadcast")) {
                             Picker(String(localized: "Resolution"), selection: $model.outputResolution) {
                                 ForEach(OutputResolution.allCases) { Text($0.rawValue).tag($0) }

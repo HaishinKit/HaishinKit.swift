@@ -16,6 +16,8 @@ final class PublishViewModel: ObservableObject {
     private let signal = ExampleTestSignal()
     private let recorder = StreamRecorder()
     private var recordingBusy = false
+    private var recordingWaiters: [CheckedContinuation<Void, Never>] = []
+    private var sourceIsRunning = false
     private var sourceBusy = false
     private var lifecycleRevision = 0
     private var candidateRecording: URL?
@@ -24,7 +26,7 @@ final class PublishViewModel: ObservableObject {
     func prepareMcpTestSource() { if readyState == .closed && !isBusy { source = .testSignal } }
 
     func setSource(_ source: Source, preference: PreferenceViewModel) async throws {
-        guard !sourceBusy, !isBusy, readyState == .closed, !isRecordingSignal else { throw CocoaError(.validationMissingMandatoryProperty) }
+        guard !sourceBusy, !recordingBusy, !isBusy, readyState == .closed, !isRecordingSignal else { throw CocoaError(.validationMissingMandatoryProperty) }
         sourceBusy = true; defer { sourceBusy = false }
         screenCapture.isEnabled = false
         stopRunning()
@@ -37,8 +39,14 @@ final class PublishViewModel: ObservableObject {
     }
 
     func recordSignal(start: Bool) async throws {
-        guard !recordingBusy, source == .testSignal, !captureIsStarting else { throw CocoaError(.validationMissingMandatoryProperty) }
-        recordingBusy = true; defer { recordingBusy = false }
+        guard !recordingBusy, (!start || sourceIsRunning), source == .testSignal, !captureIsStarting else { throw CocoaError(.validationMissingMandatoryProperty) }
+        let operation = lifecycleRevision
+        recordingBusy = true
+        defer {
+            recordingBusy = false
+            let waiters = recordingWaiters; recordingWaiters.removeAll()
+            waiters.forEach { $0.resume() }
+        }
         if start {
             guard !isRecordingSignal else { throw CocoaError(.validationMultipleErrors) }
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
@@ -48,10 +56,16 @@ final class PublishViewModel: ObservableObject {
                 .video: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1280, AVVideoHeightKey: 720,
                     AVVideoCompressionPropertiesKey: [AVVideoProfileLevelKey: AVVideoProfileLevelH264BaselineAutoLevel,
                         AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 3_000_000, AVVideoMaxKeyFrameIntervalDurationKey: 2] as [String: any Sendable]]
-            ]) }
-            catch { try? FileManager.default.removeItem(at: url); candidateRecording = nil; throw error }
-            await mixer.addOutput(recorder)
-            isRecordingSignal = true
+            ])
+                guard operation == lifecycleRevision, !Task.isCancelled else { throw CancellationError() }
+                await mixer.addOutput(recorder)
+                guard operation == lifecycleRevision, !Task.isCancelled else { throw CancellationError() }
+                isRecordingSignal = true
+            } catch {
+                await mixer.removeOutput(recorder)
+                if await recorder.isRecording { _ = try? await recorder.stopRecording() }
+                try? FileManager.default.removeItem(at: url); candidateRecording = nil; throw error
+            }
         } else {
             guard isRecordingSignal else { throw CocoaError(.validationMultipleErrors) }
             defer { isRecordingSignal = false }
@@ -62,6 +76,11 @@ final class PublishViewModel: ObservableObject {
             if let previous = signalRecording { try? FileManager.default.removeItem(at: previous) }
             signalRecording = url; candidateRecording = nil
         }
+    }
+
+    private func waitForRecordingOperation() async {
+        guard recordingBusy else { return }
+        await withCheckedContinuation { recordingWaiters.append($0) }
     }
 
     @Published private(set) var isBusy = false
@@ -220,7 +239,7 @@ final class PublishViewModel: ObservableObject {
                     video.profileLevel = AVVideoProfileLevelH264BaselineAutoLevel
                     video.allowFrameReordering = false
                 }
-                video.expectedFrameRate = mixerFPS.frameRate
+                video.expectedFrameRate = source == .testSignal ? 30 : mixerFPS.frameRate
                 video.isHardwareAcceleratedEnabled = useHardwareEncoder
                 outputCodec.softwareCodec.apply(to: &video)
                 try await session.stream.setVideoSettings(video)
@@ -261,6 +280,8 @@ final class PublishViewModel: ObservableObject {
                 mcpFrames.activate()
                 await mixer.addOutput(mcpFrames)
                 try? signal.start(mixer: mixer)
+                guard !Task.isCancelled, operation == lifecycleRevision else { return }
+                sourceIsRunning = true
                 captureIssue = nil
                 return
             }
@@ -273,6 +294,8 @@ final class PublishViewModel: ObservableObject {
             mcpFrames.activate()
                 await mixer.addOutput(mcpFrames)
             await sceneEditor.start()
+            guard !Task.isCancelled, operation == lifecycleRevision else { return }
+            sourceIsRunning = true
         }
     }
 
@@ -295,6 +318,7 @@ final class PublishViewModel: ObservableObject {
 
     func stopRunning() {
         lifecycleRevision += 1
+        sourceIsRunning = false
         let previousShutdown = shutdownTask
         let stoppingSource = source
         mcpFrames.clear()
@@ -313,6 +337,8 @@ final class PublishViewModel: ObservableObject {
             networkReport = nil
             measuredFPS = nil
             signal.stop()
+            sourceIsRunning = false
+            await waitForRecordingOperation()
             if isRecordingSignal { try? await recordSignal(start: false) }
             await mixer.removeOutput(mcpFrames)
             mcpFrames.clear()
