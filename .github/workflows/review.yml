@@ -70,7 +70,7 @@ jobs:
         run: /usr/bin/ruby scripts/with_xcode.rb --github-env
       - name: Build macOS sample Debug and Release
         run: |
-          xcodebuild -workspace Examples/Examples.xcworkspace -scheme 'Example macOS' -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath build/macos-mcp CODE_SIGNING_ALLOWED=NO build
-          xcodebuild -workspace Examples/Examples.xcworkspace -scheme 'Example macOS' -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/macos-mcp CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -workspace Examples/Examples.xcworkspace -scheme 'Example macOS' -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath build/macos-mcp ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -workspace Examples/Examples.xcworkspace -scheme 'Example macOS' -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/macos-mcp ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
       - name: Test macOS sample models without device input
         run: /usr/bin/ruby Examples/Tests/macos_mcp_models.rb
