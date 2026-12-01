@@ -12,17 +12,17 @@
 
 The receiver is HaishinKit. Video/audio codec columns describe publishing settings; independent profile observations are retained in the measurement details.
 
-| Publish protocol | Receive protocol | Video codec | Audio codec | Result | Notes |
-|---|---|---|---|---|---|
-| RTMP | RTMP | H.264 | AAC | OK | Also passed after stop/republication with a fresh session |
-| SRT | SRT | H.264 | AAC | OK | Also passed after stop/republication with a fresh session |
-| WHIP | WHEP | H.264 | Opus | OK | Also passed after stop/republication with a fresh session |
-| RTMP | RTMP | AV1 | AAC | OK | Decoder hardware/software selection was not independently identified |
-| RTMP | RTMP | VP9 | AAC | OK | |
-| WHIP | WHEP | VP8 | Opus | OK | |
-| WHIP | WHEP | VP9 | Opus | OK | |
-| SRT | SRT | HEVC | AAC | OK | No B frames |
-| RTMP | RTMP | VP8 | AAC | Excluded | Previously rejected by the same MediaMTX version; not retried here |
+| Publisher | Publish protocol | Receive protocol | Video codec | Audio codec | Receiver | Result | Notes |
+|---|---|---|---|---|---|---|---|
+| HaishinKit.swift | RTMP | RTMP | H.264 | AAC | HaishinKit.swift | OK | Also passed after stop/republication with a fresh session |
+| HaishinKit.swift | SRT | SRT | H.264 | AAC | HaishinKit.swift | OK | Also passed after stop/republication with a fresh session |
+| HaishinKit.swift | WHIP | WHEP | H.264 | Opus | HaishinKit.swift | OK | Also passed after stop/republication with a fresh session |
+| HaishinKit.swift | RTMP | RTMP | AV1 | AAC | HaishinKit.swift | OK | Decoder hardware/software selection was not independently identified |
+| HaishinKit.swift | RTMP | RTMP | VP9 | AAC | HaishinKit.swift | OK |  |
+| HaishinKit.swift | WHIP | WHEP | VP8 | Opus | HaishinKit.swift | OK |  |
+| HaishinKit.swift | WHIP | WHEP | VP9 | Opus | HaishinKit.swift | OK |  |
+| HaishinKit.swift | SRT | SRT | HEVC | AAC | HaishinKit.swift | OK | No B frames |
+| HaishinKit.swift | RTMP | RTMP | VP8 | AAC | HaishinKit.swift | Excluded | Previously rejected by the same MediaMTX version; not retried here |
 
 ### B frames and playback buffering
 
@@ -40,13 +40,13 @@ The receiver is HaishinKit and the audio codec is AAC. Video codec/profile names
 
 Codec arrows mean **publishing setting → independently identified receiving codec**. The retained results do not independently identify receiving codecs; those cells remain unverified even where decoded video/PCM passed. HLS output and SDK playback are separate observation boundaries.
 
-| Publish protocol | Receive protocol | Video codec: publish → receive | Audio codec: publish → receive | Receiver | Result | Notes |
-|---|---|---|---|---|---|---|
-| RTMPS | HLS | H.264 → Unverified | AAC → Unverified | FFmpeg | OK | Passed on the second startup request |
-| SRT | HLS | H.264 → Unverified | AAC → Unverified | FFmpeg | OK | |
-| WHIP | WHEP | H.264 → Unverified | Opus → Unverified | HaishinKit | OK | |
-| RTMPS | HLS | H.264 Main, no B frames → Unverified | AAC → Unverified | FFmpeg | OK | Passed on the second startup request |
-| RTMPS | HLS | H.264 Main, reordering enabled → Unverified | AAC → Unverified | FFmpeg | OK | |
+| Publisher | Publish protocol | Receive protocol | Video codec | Audio codec | Receiver | Result | Notes |
+|---|---|---|---|---|---|---|---|
+| HaishinKit.swift | RTMPS | HLS | H.264 → Unverified | AAC → Unverified | FFmpeg | OK | Passed on the second startup request |
+| HaishinKit.swift | SRT | HLS | H.264 → Unverified | AAC → Unverified | FFmpeg | OK |  |
+| HaishinKit.swift | WHIP | WHEP | H.264 → Unverified | Opus → Unverified | HaishinKit.swift | OK |  |
+| HaishinKit.swift | RTMPS | HLS | H.264 Main, no B frames → Unverified | AAC → Unverified | FFmpeg | OK | Passed on the second startup request |
+| HaishinKit.swift | RTMPS | HLS | H.264 Main, reordering enabled → Unverified | AAC → Unverified | FFmpeg | OK |  |
 
 The hosted input's actual Main Profile was not independently inspected. Failed startup attempts remain in the per-trial data; successful retries do not turn them into first-attempt successes.
 

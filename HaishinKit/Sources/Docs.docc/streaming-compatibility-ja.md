@@ -12,17 +12,17 @@
 
 受信側はHaishinKitです。映像・音声Codec欄は配信設定を示し、独立に確認したプロファイル情報は測定詳細に残しています。
 
-| 配信プロトコル | 受信プロトコル | 映像Codec | 音声Codec | 結果 | 注記 |
-|---|---|---|---|---|---|
-| RTMP | RTMP | H.264 | AAC | OK | 新しい接続で停止・再配信後も確認 |
-| SRT | SRT | H.264 | AAC | OK | 新しい接続で停止・再配信後も確認 |
-| WHIP | WHEP | H.264 | Opus | OK | 新しい接続で停止・再配信後も確認 |
-| RTMP | RTMP | AV1 | AAC | OK | デコーダーのハードウェア／ソフトウェア選択は独立に未確認 |
-| RTMP | RTMP | VP9 | AAC | OK | |
-| WHIP | WHEP | VP8 | Opus | OK | |
-| WHIP | WHEP | VP9 | Opus | OK | |
-| SRT | SRT | HEVC | AAC | OK | Bフレームなし |
-| RTMP | RTMP | VP8 | AAC | 対象外 | 以前の試験で同じMediaMTX版が拒否。今回は再試験せず |
+| 配信側 | 配信プロトコル | 受信プロトコル | 映像Codec | 音声Codec | 受信側 | 結果 | 注記 |
+|---|---|---|---|---|---|---|---|
+| HaishinKit.swift | RTMP | RTMP | H.264 | AAC | HaishinKit.swift | OK | 新しい接続で停止・再配信後も確認 |
+| HaishinKit.swift | SRT | SRT | H.264 | AAC | HaishinKit.swift | OK | 新しい接続で停止・再配信後も確認 |
+| HaishinKit.swift | WHIP | WHEP | H.264 | Opus | HaishinKit.swift | OK | 新しい接続で停止・再配信後も確認 |
+| HaishinKit.swift | RTMP | RTMP | AV1 | AAC | HaishinKit.swift | OK | デコーダーのハードウェア／ソフトウェア選択は独立に未確認 |
+| HaishinKit.swift | RTMP | RTMP | VP9 | AAC | HaishinKit.swift | OK |  |
+| HaishinKit.swift | WHIP | WHEP | VP8 | Opus | HaishinKit.swift | OK |  |
+| HaishinKit.swift | WHIP | WHEP | VP9 | Opus | HaishinKit.swift | OK |  |
+| HaishinKit.swift | SRT | SRT | HEVC | AAC | HaishinKit.swift | OK | Bフレームなし |
+| HaishinKit.swift | RTMP | RTMP | VP8 | AAC | HaishinKit.swift | 対象外 | 以前の試験で同じMediaMTX版が拒否。今回は再試験せず |
 
 ### Bフレームと再生バッファ
 
@@ -40,13 +40,13 @@
 
 Codec欄の矢印は**配信設定 → 受信側で独立に確認したCodec**です。保存済みの結果から受信Codecを独立に識別できないため、動画・PCMが通過した行でも受信Codecは未確認としています。HLSとSDK再生は観測点を分けて扱います。
 
-| 配信プロトコル | 受信プロトコル | 映像Codec：配信→受信 | 音声Codec：配信→受信 | 受信側 | 結果 | 注記 |
-|---|---|---|---|---|---|---|
-| RTMPS | HLS | H.264 → 未確認 | AAC → 未確認 | FFmpeg | OK | 2回目の起動要求で通過 |
-| SRT | HLS | H.264 → 未確認 | AAC → 未確認 | FFmpeg | OK | |
-| WHIP | WHEP | H.264 → 未確認 | Opus → 未確認 | HaishinKit | OK | |
-| RTMPS | HLS | H.264 Main・Bなし → 未確認 | AAC → 未確認 | FFmpeg | OK | 2回目の起動要求で通過 |
-| RTMPS | HLS | H.264 Main・並べ替えあり → 未確認 | AAC → 未確認 | FFmpeg | OK | |
+| 配信側 | 配信プロトコル | 受信プロトコル | 映像Codec | 音声Codec | 受信側 | 結果 | 注記 |
+|---|---|---|---|---|---|---|---|
+| HaishinKit.swift | RTMPS | HLS | H.264 → 未確認 | AAC → 未確認 | FFmpeg | OK | 2回目の起動要求で通過 |
+| HaishinKit.swift | SRT | HLS | H.264 → 未確認 | AAC → 未確認 | FFmpeg | OK |  |
+| HaishinKit.swift | WHIP | WHEP | H.264 → 未確認 | Opus → 未確認 | HaishinKit.swift | OK |  |
+| HaishinKit.swift | RTMPS | HLS | H.264 Main・Bなし → 未確認 | AAC → 未確認 | FFmpeg | OK | 2回目の起動要求で通過 |
+| HaishinKit.swift | RTMPS | HLS | H.264 Main・並べ替えあり → 未確認 | AAC → 未確認 | FFmpeg | OK |  |
 
 Cloudflare入力側の実際のMain Profileは独立に観測していません。初回起動失敗も試行別データに残し、成功した再試行と区別しています。
 
