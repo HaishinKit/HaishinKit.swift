@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import HaishinKit
+import RTCHaishinKit
 import Testing
 
 struct ModelTestLogger: Sendable { func error<T>(_ value: T) {} }
@@ -88,4 +89,19 @@ let logger = ModelTestLogger()
         #expect(!model.testedRunning)
         SampleMcpModelHooks.holdRecord = false
     }
+    @Test func testSignalUsesIndependentStereoChannelsForWHIP() async throws {
+        await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        let previous = preference.audioFormat
+        defer { preference.audioFormat = previous }
+        preference.audioFormat = .opus
+        model.prepareMcpTestSource()
+        #expect(await model.makeSession(preference,endpoint:URL(string:"http://127.0.0.1:1/unused/whip")))
+        let settings = await model.testedAudioSettings
+        #expect(settings?.channelMap == [0,1])
+        #expect(settings?.downmix == false)
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+    }
+
 }

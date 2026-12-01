@@ -222,6 +222,10 @@ final class PublishViewModel: ObservableObject {
             if let session {
                 var audio = await preference.makeAudioCodecSettings(session.stream.audioSettings)
                 audio.bitRate = audioBitRate
+                if source == .testSignal {
+                    audio.downmix = false
+                    audio.channelMap = [0, 1]
+                }
                 try await session.stream.setAudioSettings(audio)
             }
         } catch {
