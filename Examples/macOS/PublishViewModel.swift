@@ -25,6 +25,7 @@ final class PublishViewModel: ObservableObject {
     func setSource(_ source: Source, preference: PreferenceViewModel) async throws {
         guard !sourceBusy, !isBusy, readyState == .closed, !isRecordingSignal else { throw CocoaError(.validationMissingMandatoryProperty) }
         sourceBusy = true; defer { sourceBusy = false }
+        screenCapture.isEnabled = false
         stopRunning()
         await shutdownTask?.value
         self.source = source
@@ -117,7 +118,7 @@ final class PublishViewModel: ObservableObject {
         }
     }
 
-    func startPublishing(_ preference: PreferenceViewModel) {
+    func startPublishing(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) {
         guard !isBusy, !isChangingDynamicRange, readyState == .closed, encodingConfigurationIssue == nil else { return }
         isBusy = true
         publishingTask = Task {
@@ -130,7 +131,7 @@ final class PublishViewModel: ObservableObject {
             measuredFPS = nil
             activeEncodingDescription = nil
             session = nil
-            guard await makeSession(preference), let session, !Task.isCancelled else { return }
+            guard await makeSession(preference, endpoint: endpoint, configuration: configuration), let session, !Task.isCancelled else { return }
             do {
                 try await session.connect {
                     Task { @MainActor in
@@ -160,12 +161,12 @@ final class PublishViewModel: ObservableObject {
         }
     }
 
-    func makeSession(_ preference: PreferenceViewModel) async -> Bool {
+    func makeSession(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) async -> Bool {
         // Make session.
         do {
-            session = try await StreamSessionBuilderFactory.shared.make(mcpURL ?? preference.makeURL())
+            session = try await StreamSessionBuilderFactory.shared.make(endpoint ?? preference.makeURL())
                 .setMode(.publish)
-                .setConfiguration(mcpConfiguration)
+                .setConfiguration(configuration)
                 .build()
             guard let session else {
                 return false
@@ -239,7 +240,7 @@ final class PublishViewModel: ObservableObject {
             captureIsStarting = true
             defer { captureIsStarting = false }
             if source == .testSignal {
-                await sceneEditor.stop()
+                screenCapture.isEnabled = false
                 let screen = await mixer.screen
                 await Task { @ScreenActor in
                     for child in ScreenObjectSnapshotFactory().make(screen).children { screen.removeChild(screen.findById(child.id)) }
@@ -252,17 +253,20 @@ final class PublishViewModel: ObservableObject {
                 await mixer.startRunning()
                 try? await mixer.setFrameRate(30)
                 await mixer.addOutput(preview)
+                mcpFrames.activate()
                 await mixer.addOutput(mcpFrames)
                 try? signal.start(mixer: mixer)
                 captureIssue = nil
                 return
             }
+            screenCapture.isEnabled = true
             captureIssue = await MacCaptureCoordinator.shared.activate(mixer, frameRate: currentFPS.frameRate, useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: UserDefaults.standard.bool(forKey: "macos.capture.microphoneEnabled"))
             guard !Task.isCancelled else { return }
             await configureCaptureFrameRate(currentFPS.frameRate)
             try? await mixer.setFrameRate(mixerFPS.frameRate)
             await mixer.addOutput(preview)
-            await mixer.addOutput(mcpFrames)
+            mcpFrames.activate()
+                await mixer.addOutput(mcpFrames)
             await sceneEditor.start()
         }
     }
@@ -283,6 +287,8 @@ final class PublishViewModel: ObservableObject {
     }
 
     func stopRunning() {
+        let stoppingSource = source
+        mcpFrames.clear()
         preview.closeFloatingPreview()
 
         startupTask?.cancel()
@@ -301,7 +307,7 @@ final class PublishViewModel: ObservableObject {
             await mixer.removeOutput(mcpFrames)
             mcpFrames.clear()
             await mixer.removeOutput(preview)
-            await sceneEditor.stop()
+            if stoppingSource == .camera { await sceneEditor.stop() }
             await screenCapture.stop(restoreCamera: false)
             try? await session?.close()
             await MacCaptureCoordinator.shared.deactivate(mixer)

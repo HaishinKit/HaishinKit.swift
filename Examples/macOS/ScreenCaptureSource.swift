@@ -17,6 +17,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
     private var consumer: Task<Void, Never>?
     private var observing = false
     private var active = true
+    var isEnabled = true
     var frameRate: Int = 30
 
     init(mixer: MediaMixer) {
@@ -24,6 +25,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
     }
 
     func chooseContent() {
+        guard isEnabled else { return }
         active = true
         errorMessage = nil
         let picker = SCContentSharingPicker.shared
@@ -60,7 +62,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
             SCContentSharingPicker.shared.isActive = false
             observing = false
         }
-        if restoreCamera {
+        if restoreCamera && isEnabled {
             let camera = AVCaptureDevice.authorizationStatus(for: .video) == .authorized ? AVCaptureDevice.default(for: .video) : nil
             do { try await mixer.attachVideo(camera, track: 0) }
             catch { errorMessage = error.localizedDescription }
@@ -69,7 +71,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
     }
 
     private func capture(_ filter: SCContentFilter) async {
-        guard active, !isBusy else { return }
+        guard isEnabled, active, !isBusy else { return }
         isBusy = true
         let operation = revision
         defer { if revision == operation { isBusy = false } }

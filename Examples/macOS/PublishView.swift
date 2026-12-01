@@ -72,7 +72,7 @@ struct PublishView: View {
                         Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
                     }.disabled(locked || model.captureIsStarting || model.isRecordingSignal)
                     if model.source == .testSignal {
-                        Button(model.isRecordingSignal ? "Stop signal recording" : "Record test signal") {
+                        Button(model.isRecordingSignal ? String(localized: "Stop signal recording") : String(localized: "Record test signal")) {
                             Task { try? await model.recordSignal(start: !model.isRecordingSignal) }
                         }.disabled(model.captureIsStarting)
                     }
@@ -89,13 +89,13 @@ struct PublishView: View {
                         StudioSection(title: String(localized: "Destination"), subtitle: String(localized: "Where your broadcast goes")) {
                             ConnectionFields().disabled(locked)
                         }
-                        SceneObjectInspector(model: model.sceneEditor)
-                        ScreenSourceControls(source: model.screenCapture).disabled(model.captureIsStarting)
+                        SceneObjectInspector(model: model.sceneEditor).disabled(model.source == .testSignal)
+                        ScreenSourceControls(source: model.screenCapture).disabled(model.captureIsStarting || model.source == .testSignal)
                         if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
                             Button(String(localized: "Request camera access")) { model.requestCameraAccess(preference) }
                                 .disabled(model.captureIsStarting || locked)
                         }
-                        MixerSettingsView(model: model, editor: model.sceneEditor).disabled(model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
+                        MixerSettingsView(model: model, editor: model.sceneEditor).disabled(model.source == .testSignal || model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
                         StudioSection(title: String(localized: "Capture"), subtitle: String(localized: "Input frame rate and effects")) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(String(localized: "Frame rate")).font(.callout.weight(.medium))

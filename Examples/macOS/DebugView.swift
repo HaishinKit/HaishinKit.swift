@@ -29,7 +29,7 @@ struct DebugView: View {
     var body: some View {
         Form {
             Section("MCP · Local sample control") {
-                Text(mcp.endpoint.isEmpty ? "Starting local MCP…" : mcp.endpoint).textSelection(.enabled)
+                Text(mcp.endpoint.isEmpty ? String(localized: "Starting local MCP…") : mcp.endpoint).textSelection(.enabled)
                 SecureField("Bearer token", text: .constant(mcp.token))
                 Button("Copy MCP token") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(mcp.token, forType: .string) }.disabled(mcp.token.isEmpty)
                 Text("Available in Debug and Release. IPv4 loopback only. Capture can expose the visible composition to an authorized client.").font(.caption)

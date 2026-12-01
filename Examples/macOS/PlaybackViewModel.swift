@@ -33,7 +33,7 @@ final class PlaybackViewModel: ObservableObject {
     private let audioPlayer = AudioPlayer(audioEngine: AVAudioEngine())
 
 
-    func start(_ preference: PreferenceViewModel, endpoint: URL? = nil) {
+    func start(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) {
         guard !isBusy, readyState == .closed else { return }
         isBusy = true
         if metricsEnabled { mcpMetrics.start() }
@@ -43,7 +43,7 @@ final class PlaybackViewModel: ObservableObject {
             defer { isBusy = false }
             stateTask?.cancel()
             session = nil
-            await makeSession(preference, endpoint: endpoint)
+            await makeSession(preference, endpoint: endpoint, configuration: configuration)
             guard let session, !Task.isCancelled else { return }
             do {
                 try await session.connect {
@@ -65,6 +65,7 @@ final class PlaybackViewModel: ObservableObject {
         guard !isBusy, readyState == .closed, (1...65535).contains(port) else { return }
         isBusy = true
         receiverFinished = false
+        if metricsEnabled { mcpMetrics.start() }
         let previousStop = stopTask
         connectionTask = Task {
             await previousStop?.value
@@ -77,6 +78,9 @@ final class PlaybackViewModel: ObservableObject {
             let stream = SRTStream(connection: connection)
             receiver = connection
             receiverStream = stream
+            mcpFrames.activate()
+            await stream.addOutput(mcpFrames)
+            await stream.addOutput(mcpMetrics)
             await stream.addOutput(preview)
             await stream.attachAudioPlayer(audioPlayer)
             guard !Task.isCancelled else { return }
@@ -104,6 +108,10 @@ final class PlaybackViewModel: ObservableObject {
                         guard let self else { return }
                         if !(await connection.connected) {
                             self.readyState = .closed
+                            self.mcpMetrics.stop()
+                            await stream.removeOutput(self.mcpFrames)
+                            await stream.removeOutput(self.mcpMetrics)
+                            self.mcpFrames.clear()
                             self.receiverSummary = nil
                             return
                         }
@@ -119,6 +127,7 @@ final class PlaybackViewModel: ObservableObject {
                 discovery.stopAdvertising()
                 isWaitingForSender = false
                 readyState = .closed
+                mcpMetrics.stop(); mcpFrames.clear()
                 guard !Task.isCancelled else { return }
                 self.error = error
                 isShowError = true
@@ -140,6 +149,14 @@ final class PlaybackViewModel: ObservableObject {
         discovery.stopAdvertising()
         announcementTask?.cancel()
         stopTask = Task {
+            if let receiverStream {
+                await receiverStream.removeOutput(mcpFrames)
+                await receiverStream.removeOutput(mcpMetrics)
+            }
+            if let session {
+                await session.stream.removeOutput(mcpFrames)
+                await session.stream.removeOutput(mcpMetrics)
+            }
             if let receiver {
                 while await receiver.uri == nil && !receiverFinished {
                     try? await Task.sleep(for: .milliseconds(20))
@@ -148,6 +165,7 @@ final class PlaybackViewModel: ObservableObject {
             }
             try? await session?.close()
             await connection?.value
+            mcpFrames.clear()
             defer { isBusy = false; isWaitingForSender = false }
             receiver = nil
             receiverStream = nil
@@ -162,15 +180,16 @@ final class PlaybackViewModel: ObservableObject {
         }
     }
 
-    private func makeSession(_ preference: PreferenceViewModel, endpoint: URL? = nil) async {
+    private func makeSession(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) async {
         do {
-            session = try await StreamSessionBuilderFactory.shared.make(endpoint ?? mcpURL ?? preference.makeURL())
+            session = try await StreamSessionBuilderFactory.shared.make(endpoint ?? preference.makeURL())
                 .setMode(.playback)
-                .setConfiguration(mcpConfiguration)
+                .setConfiguration(configuration)
                 .build()
             guard let session else {
                 return
             }
+            mcpFrames.activate()
             await session.stream.addOutput(preview)
             await session.stream.addOutput(mcpFrames)
             await session.stream.addOutput(mcpMetrics)
@@ -179,8 +198,16 @@ final class PlaybackViewModel: ObservableObject {
                 var attempted = false
                 for await readyState in await session.readyState {
                     if readyState != .closed { attempted = true }
+                    guard !Task.isCancelled else { return }
                     self?.readyState = readyState
-                    if readyState == .closed && attempted { self?.mcpMetrics.stop() }
+                    if readyState == .closed && attempted {
+                        self?.mcpMetrics.stop()
+                        if let self {
+                            await session.stream.removeOutput(self.mcpFrames)
+                            await session.stream.removeOutput(self.mcpMetrics)
+                            self.mcpFrames.clear()
+                        }
+                    }
                 }
             }
         } catch {

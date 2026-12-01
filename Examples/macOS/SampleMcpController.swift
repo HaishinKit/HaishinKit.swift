@@ -18,15 +18,17 @@ final class SampleMcpController: ObservableObject {
     var selected: ContentView.Tab = .playback
     private var preference: PreferenceViewModel?
     private var server: McpServer?
+    private var revision = 0
     private var starting = false
     private var operating = false
     private var schemas: [String: ([String:Value], [String])] = [:]
 
-    func stop() async { await server?.stop(); server = nil; endpoint = ""; token = ""; navigate = nil }
+    func stop() async { revision += 1; await server?.stop(); server = nil; endpoint = ""; token = ""; navigate = nil }
 
     func start(preference: PreferenceViewModel) async {
         self.preference = preference
         guard server == nil, !starting else { return }
+        let operation = revision
         starting = true; defer { starting = false }
         do {
             let configuration = try McpServer.Configuration(port: 18081)
@@ -53,7 +55,9 @@ final class SampleMcpController: ObservableObject {
                     return try await self.call(name, arguments)
                 }
             }
+            guard revision == operation else { return }
             try await server.start()
+            guard revision == operation else { await server.stop(); return }
             self.server = server; endpoint = server.endpoint.absoluteString; token = configuration.bearerToken; issue = nil
             // Optional local test automation export. Never log a credential or enable export without this explicit launch argument.
             if let index = CommandLine.arguments.firstIndex(of: "--mcp-config"), CommandLine.arguments.indices.contains(index+1) {
@@ -62,7 +66,7 @@ final class SampleMcpController: ObservableObject {
                 try data.write(to: url, options: [.atomic])
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             }
-        } catch { issue = "Could not start local MCP server" }
+        } catch { issue = String(localized: "Could not start local MCP server") }
     }
     private func string() -> Value { .object(["type": .string("string")]) }
     private func integer(_ min: Int, _ max: Int) -> Value { .object(["type": .string("integer"), "minimum": .int(min), "maximum": .int(max)]) }
@@ -94,7 +98,7 @@ final class SampleMcpController: ObservableObject {
         }
     }
     private func call(_ name: String, _ args: [String:Value]) async throws -> CallTool.Result {
-        guard let preference else { throw MCPError.invalidRequest("Sample not ready") }
+        guard server != nil, let preference else { throw MCPError.invalidRequest("Sample not ready") }
         try validate(name, args)
         if name == "sample_stream_status" { return try result(status()) }
         guard !operating else { throw MCPError.invalidRequest("Another sample operation is in progress") }
@@ -130,8 +134,8 @@ final class SampleMcpController: ObservableObject {
             try await publish.setSource(source, preference: preference)
         case "sample_start_stream":
             guard stopped else { throw MCPError.invalidRequest("Stream is not stopped") }
-            if selected == .publish { guard !publish.captureIsStarting else { throw MCPError.invalidRequest("Source starting") }; publish.startPublishing(preference) }
-            else if selected == .playback { playback.start(preference) }
+            if selected == .publish { guard !publish.captureIsStarting else { throw MCPError.invalidRequest("Source starting") }; publish.startPublishing(preference, endpoint: publish.mcpURL, configuration: publish.mcpConfiguration) }
+            else if selected == .playback { playback.start(preference, endpoint: playback.mcpURL, configuration: playback.mcpConfiguration) }
             else { throw MCPError.invalidRequest("Select a stream screen") }
         case "sample_stop_stream":
             if selected == .publish { publish.stopPublishing() } else { playback.stop() }
@@ -145,6 +149,7 @@ final class SampleMcpController: ObservableObject {
             }
             return try result(playback.mcpMetrics.snapshot())
         case "capture_frame":
+            guard selected == .publish || (selected == .playback && playback.readyState == .open) else { throw MCPError.invalidRequest("No approved visible media screen") }
             let frame = selected == .publish ? publish.mcpFrames : playback.mcpFrames
             return try await Task.detached { try frame.capture(maxWidth: args["maxWidth"]?.intValue ?? 1280, quality: args["quality"]?.intValue ?? 85) }.value
         case "sample_record_signal":

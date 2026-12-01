@@ -18,6 +18,11 @@ add = lambda do |name, identity, url, paths|
                text: paths.map { |path| "#{File.basename(path)}\n\n#{read.call(path)}" }.join("\n\n————————————————————————\n\n") }
 end
 add.call('HaishinKit', nil, 'https://github.com/HaishinKit/HaishinKit.swift', [File.join(root, 'LICENSE.md')])
+add.call('MCPHaishinKit', nil, 'Local development package (unpublished)', [File.expand_path('../MCPHaishinKit/LICENSE.md', root)])
+add.call('MCP Swift SDK', 'swift-sdk', 'https://github.com/modelcontextprotocol/swift-sdk', [checkout.call('swift-sdk', 'LICENSE')])
+add.call('Swift System', 'swift-system', 'https://github.com/apple/swift-system', [checkout.call('swift-system', 'LICENSE.txt')])
+add.call('Swift Log', 'swift-log', 'https://github.com/apple/swift-log', [checkout.call('swift-log', 'LICENSE.txt'), checkout.call('swift-log', 'NOTICE.txt')])
+add.call('EventSource', 'eventsource', 'https://github.com/mattt/eventsource', [checkout.call('eventsource', 'LICENSE.md')])
 add.call('Logboard', 'logboard', 'https://github.com/shogo4405/Logboard', [checkout.call('Logboard', 'LICENSE.md')])
 add.call('Lottie', 'lottie-ios', 'https://github.com/airbnb/lottie-ios', [checkout.call('lottie-ios', 'LICENSE')])
 entries << { name: '8-bit Cat — Yaamin Mohamed', version: 'Sample asset',
