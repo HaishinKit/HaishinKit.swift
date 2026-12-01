@@ -1395,7 +1395,7 @@
 
 /* Begin XCRemoteSwiftPackageReference section */
 		D08000052F00000000941209 /* Sparkle */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/sparkle-project/Sparkle"; requirement = {kind = exactVersion; version = 2.10.1; }; };
-        DAA000000000000000000004 /* MCPHaishinKit */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/HaishinKit/MCPHaishinKit.git"; requirement = {kind = revision; revision = 216a064f460289418a4966426082ed231e84f3fa; }; };
+        DAA000000000000000000004 /* MCPHaishinKit */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/HaishinKit/MCPHaishinKit.git"; requirement = {kind = revision; revision = cafe63474b2d01e35d418b3cf2deb0da900a19c7; }; };
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */

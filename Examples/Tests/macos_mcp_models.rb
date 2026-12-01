@@ -4,7 +4,9 @@ require 'fileutils'
 require 'json'
 require 'tmpdir'
 root = File.expand_path('../..', __dir__)
-mcp_revision = '216a064f460289418a4966426082ed231e84f3fa'
+project = File.read(File.join(root, 'Examples/Examples.xcodeproj/project.pbxproj'))
+mcp_revision = project[/repositoryURL = "https:\/\/github\.com\/HaishinKit\/MCPHaishinKit\.git"; requirement = \{kind = revision; revision = ([a-f0-9]{40});/, 1]
+abort 'The sample must pin an MCPHaishinKit revision.' unless mcp_revision
 Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   sources = File.join(directory, 'Tests', 'Models')
   FileUtils.mkdir_p(sources)
