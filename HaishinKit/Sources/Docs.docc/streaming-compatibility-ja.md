@@ -36,33 +36,6 @@
 | SRT | SRT | HEVC・Bあり | 0ms | NG | 比較条件。映像番号・PTSの逆戻りあり |
 | SRT | SRT | HEVC・Bあり | 300ms | OK | 新しい接続で停止・再配信後も確認 |
 
-## Cloudflare Stream
-
-Codec欄の矢印は**配信設定 → 受信側で独立に確認したCodec**です。保存済みの結果から受信Codecを独立に識別できないため、動画・PCMが通過した行でも受信Codecは未確認としています。HLSとSDK再生は観測点を分けて扱います。
-
-| 配信側 | 配信プロトコル | 受信プロトコル | 映像Codec | 音声Codec | 受信側 | 結果 | 注記 |
-|---|---|---|---|---|---|---|---|
-| HaishinKit.swift | RTMPS | HLS | H.264 → 未確認 | AAC → 未確認 | FFmpeg | OK | 2回目の起動要求で通過 |
-| HaishinKit.swift | SRT | HLS | H.264 → 未確認 | AAC → 未確認 | FFmpeg | OK |  |
-| HaishinKit.swift | WHIP | WHEP | H.264 → 未確認 | Opus → 未確認 | HaishinKit.swift | OK |  |
-| HaishinKit.swift | RTMPS | HLS | H.264 Main・Bなし → 未確認 | AAC → 未確認 | FFmpeg | OK | 2回目の起動要求で通過 |
-| HaishinKit.swift | RTMPS | HLS | H.264 Main・並べ替えあり → 未確認 | AAC → 未確認 | FFmpeg | OK |  |
-
-Cloudflare入力側の実際のMain Profileは独立に観測していません。初回起動失敗も試行別データに残し、成功した再試行と区別しています。
-
-## 測定詳細
-
-既存の実測結果を表示し直したもので、今回の文書更新による接続試験の再実施はありません。受け入れ条件は21/21試行が通過しました。バッファなしBフレームの比較条件2試行はNGとして別集計です。
-
-### 条件と制約
-
-- arm64 macOS 27.2.1、Xcode 27.2、MediaMTX 1.21.4。Cloudflareは既存の試験用入力で別に測定しています。
-- 同じSwift製SDR信号、720p30、約3Mbps、keyframe 2秒。RTMP/SRTはAAC、WHIPはOpus、48kHz stereo、左440Hz／右880Hzの復号PCMを確認します。
-- SDKの基本・追加コーデックは20秒、Main/Bフレーム条件は30秒の受信要求です。Cloudflare HLSは15秒、WHEPは20秒です。起動待ちを含むため実際の復号観測区間は短くなる場合があり、枚数から直接FPSを比較できません。
-- SDK受信には`AudioPlayer`を接続。映像の観測点は既存のPTS順キュー後の`StreamOutput`、音声は復号PCMです。バッファ設定ゼロでは、音声の開始は従来どおりPCMバッファ10個の蓄積を待ちます。
-- 停止・再配信では接続とStreamを作り直します。同じインスタンスでの停止・設定変更・再開の競合と受信ループ重複は、既知の制約として残っています。今回の試験では検証しません。途中のフレーム／パケット欠落と受信側の帯域不足への対処も、ご指定により今後の範囲です。
-- 実表示、スピーカーの実音、音声時計の進行、体感A/V同期、HDR、実機、長時間の時刻一周、回線損失耐性は未測定です。有限の待ち時間で全ての遅延フレームの順序を保証できず、同じ表示更新に複数枚がまとまる場合もあります。
-
 ### ローカル基本3方式と再配信
 
 | 経路・条件 | 結果 | 映像枚数 | 番号／PTS逆戻り | 遅延 中央値／p95 ms |
@@ -86,6 +59,8 @@ Cloudflare入力側の実際のMain Profileは独立に観測していません�
 
 RTMP/VP8は、同じMediaMTX 1.21.4が以前の`0f91f162`測定で`vp08`を拒否したため、今回は再試験せず対象外としています。成功件数には含めません。VP8のWHIP/WHEPは別に確認しています。HEVCは並べ替え設定が渡るprofile指定のVideoToolbox経路を使用し、以前の共通ファクトリー経路による「Bなし」の条件誤りは流用していません。AV1の受信がハードウェアかソフトウェアかは独立に識別していません。
 
+![追加コーデックのローカル遅延。](streaming-codec-latency.png)
+
 ### Bフレームと300msバッファ
 
 RTMPStream／SRTStreamでは再生前に`try await stream.setBufferTime(0.3)`を設定します。単位は秒、範囲は0〜1、既定値は0で、SRTソケットのlatencyとは別の設定です。
@@ -104,7 +79,21 @@ RTMPStream／SRTStreamでは再生前に`try await stream.setBufferTime(0.3)`を
 
 ![Bフレームの先頭100出力。逆戻り件数は各試行の全区間です。](streaming-main-frame-order.png)
 
-### Cloudflare：試行別の数値
+## Cloudflare Stream
+
+Codec欄の矢印は**配信設定 → 受信側で独立に確認したCodec**です。保存済みの結果から受信Codecを独立に識別できないため、動画・PCMが通過した行でも受信Codecは未確認としています。HLSとSDK再生は観測点を分けて扱います。
+
+| 配信側 | 配信プロトコル | 受信プロトコル | 映像Codec | 音声Codec | 受信側 | 結果 | 注記 |
+|---|---|---|---|---|---|---|---|
+| HaishinKit.swift | RTMPS | HLS | H.264 → 未確認 | AAC → 未確認 | FFmpeg | OK | 2回目の起動要求で通過 |
+| HaishinKit.swift | SRT | HLS | H.264 → 未確認 | AAC → 未確認 | FFmpeg | OK |  |
+| HaishinKit.swift | WHIP | WHEP | H.264 → 未確認 | Opus → 未確認 | HaishinKit.swift | OK |  |
+| HaishinKit.swift | RTMPS | HLS | H.264 Main・Bなし → 未確認 | AAC → 未確認 | FFmpeg | OK | 2回目の起動要求で通過 |
+| HaishinKit.swift | RTMPS | HLS | H.264 Main・並べ替えあり → 未確認 | AAC → 未確認 | FFmpeg | OK |  |
+
+Cloudflare入力側の実際のMain Profileは独立に観測していません。初回起動失敗も試行別データに残し、成功した再試行と区別しています。
+
+### 試行別の測定
 
 | 経路・条件 | 結果 | 映像枚数 | 番号／PTS逆戻り | 遅延 中央値／p95 ms |
 |---|---|---:|---:|---:|
@@ -116,9 +105,18 @@ RTMPStream／SRTStreamでは再生前に`try await stream.setBufferTime(0.3)`を
 
 RTMPS/SRTはFFmpegのHLS復号、WHIPはSDKのWHEPで観測しています。HLSのバッファと追い付き復号はSDK再生と別の測定点です。RTMPSのBaselineとMain/BなしのHLSは、いずれも2回目の起動要求で通過しました。データには初回起動失敗と再試行を残し、遅延値は選択した成功要求からの値です。Mainは送信設定値で、入力SPS・sliceは独立に観測していません。HLSのPTS順序は未測定で、0回とはしません。HLSの成功はSDKのRTMP再生順序の代用ではありません。
 
-![ローカルSDK出力とCloudflare HLS/WHEPの遅延。軸と観測点は別です。](streaming-local-hosted-latency.png)
+## 共通の測定条件と証拠
 
-![追加コーデックのローカル遅延。](streaming-codec-latency.png)
+既存の実測結果を表示し直したもので、今回の文書更新による接続試験の再実施はありません。受け入れ条件は21/21試行が通過しました。バッファなしBフレームの比較条件2試行はNGとして別集計です。
+
+### 条件と制約
+
+- arm64 macOS 27.2.1、Xcode 27.2、MediaMTX 1.21.4。Cloudflareは既存の試験用入力で別に測定しています。
+- 同じSwift製SDR信号、720p30、約3Mbps、keyframe 2秒。RTMP/SRTはAAC、WHIPはOpus、48kHz stereo、左440Hz／右880Hzの復号PCMを確認します。
+- SDKの基本・追加コーデックは20秒、Main/Bフレーム条件は30秒の受信要求です。Cloudflare HLSは15秒、WHEPは20秒です。起動待ちを含むため実際の復号観測区間は短くなる場合があり、枚数から直接FPSを比較できません。
+- SDK受信には`AudioPlayer`を接続。映像の観測点は既存のPTS順キュー後の`StreamOutput`、音声は復号PCMです。バッファ設定ゼロでは、音声の開始は従来どおりPCMバッファ10個の蓄積を待ちます。
+- 停止・再配信では接続とStreamを作り直します。同じインスタンスでの停止・設定変更・再開の競合と受信ループ重複は、既知の制約として残っています。今回の試験では検証しません。途中のフレーム／パケット欠落と受信側の帯域不足への対処も、ご指定により今後の範囲です。
+- 実表示、スピーカーの実音、音声時計の進行、体感A/V同期、HDR、実機、長時間の時刻一周、回線損失耐性は未測定です。有限の待ち時間で全ての遅延フレームの順序を保証できず、同じ表示更新に複数枚がまとまる場合もあります。
 
 ### 過去のOBS・送信TS診断
 
@@ -127,6 +125,8 @@ RTMPS/SRTはFFmpegのHLS復号、WHIPはSDKのWHEPで観測しています。HLS
 マージ前に直接採取した通常のHEVC+B、H.264 Main+B、HEVCのBなし送信TSでは、不正な時刻識別ビットとPCR逆戻りは0件、明示DTSのあるパケットに負のPTS−DTSはありませんでした。HEVCにFFmpeg警告はなく、H.264は`Increasing reorder buffer to 2`という警告を出して復号を完了しています。別途再現した負値／33bit境界の識別ビット不具合は測定対象のコードで修正済みですが、バッファなし再生の逆戻りとの因果関係は実証していません。追加のPTS上乗せは行っていません。MediaMTX読出しTSと送信直後のTSは区別します。
 
 ### 出力間隔と証拠
+
+![ローカルSDK出力とCloudflare HLS/WHEPの遅延。軸と観測点は別です。](streaming-local-hosted-latency.png)
 
 ![SDK出力間隔。実画面のフリーズ回数ではなく、軸の範囲は独立しています。](streaming-callback-intervals.png)
 

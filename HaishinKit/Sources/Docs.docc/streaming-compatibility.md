@@ -36,33 +36,6 @@ The receiver is HaishinKit and the audio codec is AAC. Video codec/profile names
 | SRT | SRT | HEVC, B frames | 0 ms | NG | Comparison control: marker/PTS backsteps |
 | SRT | SRT | HEVC, B frames | 300 ms | OK | Also passed after stop/republication with a fresh session |
 
-## Cloudflare Stream
-
-Codec arrows mean **publishing setting → independently identified receiving codec**. The retained results do not independently identify receiving codecs; those cells remain unverified even where decoded video/PCM passed. HLS output and SDK playback are separate observation boundaries.
-
-| Publisher | Publish protocol | Receive protocol | Video codec | Audio codec | Receiver | Result | Notes |
-|---|---|---|---|---|---|---|---|
-| HaishinKit.swift | RTMPS | HLS | H.264 → Unverified | AAC → Unverified | FFmpeg | OK | Passed on the second startup request |
-| HaishinKit.swift | SRT | HLS | H.264 → Unverified | AAC → Unverified | FFmpeg | OK |  |
-| HaishinKit.swift | WHIP | WHEP | H.264 → Unverified | Opus → Unverified | HaishinKit.swift | OK |  |
-| HaishinKit.swift | RTMPS | HLS | H.264 Main, no B frames → Unverified | AAC → Unverified | FFmpeg | OK | Passed on the second startup request |
-| HaishinKit.swift | RTMPS | HLS | H.264 Main, reordering enabled → Unverified | AAC → Unverified | FFmpeg | OK |  |
-
-The hosted input's actual Main Profile was not independently inspected. Failed startup attempts remain in the per-trial data; successful retries do not turn them into first-attempt successes.
-
-## Measurement details
-
-These existing measurements are reformatted here; no new connection trial was performed for this documentation update. The configured acceptance conditions passed 21/21 trials. Two unbuffered B-frame controls are NG and excluded from that acceptance count.
-
-### Conditions and limits
-
-- arm64 macOS 27.2.1, Xcode 27.2; localhost MediaMTX 1.21.4 and the existing Cloudflare Stream test input, reported separately.
-- Same Swift-generated SDR source: 1280×720 at 30 fps, approximately 3 Mbps, keyframe interval 2 seconds. RTMP/SRT use AAC 48 kHz stereo; WHIP uses Opus. Decoded PCM is checked against L=440 Hz / R=880 Hz.
-- Basic/additional SDK receive requests last 20 seconds; Main/B-frame requests last 30 seconds. Hosted HLS requests last 15 seconds and WHEP 20 seconds. Actual decoded observation windows can be shorter because startup is included; frame counts are not directly comparable FPS measurements.
-- SDK receivers attach `AudioPlayer`; video is observed at `StreamOutput` after the existing PTS-sorted `MediaLink` queue. Audio metrics describe decoded PCM. A zero buffer retains the legacy ten-PCM-buffer audio startup rule.
-- Every stop/republication trial uses a fresh connection and stream. Same-instance close/change/play races and duplicate receiver loops remain known limitations; these trials do not verify that path. Mid-stream frame/packet loss and insufficient receiver bandwidth are deferred by request.
-- Physical display, audible output, player-clock progress, perceptual A/V sync, HDR, real devices, long-running timestamp wrap and loss resilience are unmeasured. A finite window cannot guarantee ordering of every late frame. Per-frame waiting can batch outputs, and a view may draw only the latest image in a display tick.
-
 ### Local basic routes and restart
 
 | Route / condition | Result | Frames | Marker / PTS backsteps | Median / p95 latency, ms |
@@ -86,6 +59,8 @@ These existing measurements are reformatted here; no new connection trial was pe
 
 RTMP/VP8 is excluded: unchanged MediaMTX 1.21.4 rejected `vp08` in the earlier `0f91f162` matrix. It was not retried or counted as successful in this rerun. VP8 WHIP/WHEP is tested separately. HEVC uses the profile-based VideoToolbox path so the requested B-frame control is applied; the earlier common-factory no-B setup error is not reused as acceptance evidence. AV1's hardware/software decoder selection was not independently identified.
 
+![Additional local codec latency.](streaming-codec-latency.png)
+
 ### B-frame playback and 300 ms buffering
 
 Before playback, use `try await stream.setBufferTime(0.3)` on RTMPStream or SRTStream. The configured duration is seconds in 0...1, defaults to zero, and is distinct from SRT socket latency.
@@ -104,7 +79,21 @@ Zero-buffer B-frame rows are explicit comparison controls. The 300 ms rows are t
 
 ![First 100 B-frame outputs; count annotations cover each complete trial.](streaming-main-frame-order.png)
 
-### Cloudflare measurements
+## Cloudflare Stream
+
+Codec arrows mean **publishing setting → independently identified receiving codec**. The retained results do not independently identify receiving codecs; those cells remain unverified even where decoded video/PCM passed. HLS output and SDK playback are separate observation boundaries.
+
+| Publisher | Publish protocol | Receive protocol | Video codec | Audio codec | Receiver | Result | Notes |
+|---|---|---|---|---|---|---|---|
+| HaishinKit.swift | RTMPS | HLS | H.264 → Unverified | AAC → Unverified | FFmpeg | OK | Passed on the second startup request |
+| HaishinKit.swift | SRT | HLS | H.264 → Unverified | AAC → Unverified | FFmpeg | OK |  |
+| HaishinKit.swift | WHIP | WHEP | H.264 → Unverified | Opus → Unverified | HaishinKit.swift | OK |  |
+| HaishinKit.swift | RTMPS | HLS | H.264 Main, no B frames → Unverified | AAC → Unverified | FFmpeg | OK | Passed on the second startup request |
+| HaishinKit.swift | RTMPS | HLS | H.264 Main, reordering enabled → Unverified | AAC → Unverified | FFmpeg | OK |  |
+
+The hosted input's actual Main Profile was not independently inspected. Failed startup attempts remain in the per-trial data; successful retries do not turn them into first-attempt successes.
+
+### Per-trial measurements
 
 | Route / condition | Result | Frames | Marker / PTS backsteps | Median / p95 latency, ms |
 |---|---|---:|---:|---:|
@@ -116,9 +105,18 @@ Zero-buffer B-frame rows are explicit comparison controls. The 300 ms rows are t
 
 RTMPS/SRT are observed through FFmpeg HLS decoding; WHIP is observed through SDK WHEP. HLS buffering and catch-up are different from native SDK playback. Baseline and Main/no-B RTMPS HLS each required a second startup attempt. The data records failed startup attempts as well as the successful retry, and latency figures start at the selected successful request. Hosted Main is the requested encoder profile; ingress SPS/slices were not independently inspected. HLS PTS-order metrics are unmeasured, not zero. HLS success does not prove native RTMP playback order.
 
-![Marker-to-output latency for local SDK and hosted HLS/WHEP; separate axes and boundaries.](streaming-local-hosted-latency.png)
+## Shared measurement conditions and evidence
 
-![Additional local codec latency.](streaming-codec-latency.png)
+These existing measurements are reformatted here; no new connection trial was performed for this documentation update. The configured acceptance conditions passed 21/21 trials. Two unbuffered B-frame controls are NG and excluded from that acceptance count.
+
+### Conditions and limits
+
+- arm64 macOS 27.2.1, Xcode 27.2; localhost MediaMTX 1.21.4 and the existing Cloudflare Stream test input, reported separately.
+- Same Swift-generated SDR source: 1280×720 at 30 fps, approximately 3 Mbps, keyframe interval 2 seconds. RTMP/SRT use AAC 48 kHz stereo; WHIP uses Opus. Decoded PCM is checked against L=440 Hz / R=880 Hz.
+- Basic/additional SDK receive requests last 20 seconds; Main/B-frame requests last 30 seconds. Hosted HLS requests last 15 seconds and WHEP 20 seconds. Actual decoded observation windows can be shorter because startup is included; frame counts are not directly comparable FPS measurements.
+- SDK receivers attach `AudioPlayer`; video is observed at `StreamOutput` after the existing PTS-sorted `MediaLink` queue. Audio metrics describe decoded PCM. A zero buffer retains the legacy ten-PCM-buffer audio startup rule.
+- Every stop/republication trial uses a fresh connection and stream. Same-instance close/change/play races and duplicate receiver loops remain known limitations; these trials do not verify that path. Mid-stream frame/packet loss and insufficient receiver bandwidth are deferred by request.
+- Physical display, audible output, player-clock progress, perceptual A/V sync, HDR, real devices, long-running timestamp wrap and loss resilience are unmeasured. A finite window cannot guarantee ordering of every late frame. Per-frame waiting can batch outputs, and a view may draw only the latest image in a display tick.
 
 ### Earlier OBS and sender diagnostics
 
@@ -127,6 +125,8 @@ Earlier on `0f91f162`, OBS VideoToolbox HEVC/SRT with B-frames produced zero SDK
 Pre-merge direct publisher captures in the normal HEVC+B, H.264 Main+B and HEVC no-B configurations had zero malformed timestamp prefixes or backwards PCR, and no negative PTS−DTS where DTS was explicit. HEVC decoded without FFmpeg warnings; H.264 reported `Increasing reorder buffer to 2` but completed. The separately reproduced signed/33-bit boundary prefix defect is fixed in the measured code; it was not established as the cause of the native unbuffered playback backsteps. No additional presentation-time offset was added. MediaMTX read-side captures and direct publisher bytes remain distinct observations.
 
 ### Output intervals and evidence
+
+![Marker-to-output latency for local SDK and hosted HLS/WHEP; separate axes and boundaries.](streaming-local-hosted-latency.png)
 
 ![SDK output intervals; independent axes, not physical display-freeze counts.](streaming-callback-intervals.png)
 
