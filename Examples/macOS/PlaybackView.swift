@@ -2,7 +2,7 @@ import HaishinKit
 import SwiftUI
 
 struct PlaybackView: View {
-    @StateObject private var model = PlaybackViewModel()
+    @ObservedObject var model: PlaybackViewModel
     @EnvironmentObject private var preference: PreferenceViewModel
 
     var body: some View {
@@ -75,7 +75,7 @@ struct PlaybackView: View {
 }
 
 #Preview {
-    PlaybackView().environmentObject(PreferenceViewModel())
+    PlaybackView(model: PlaybackViewModel()).environmentObject(PreferenceViewModel())
 }
 
 private struct PlaybackPreview: View {

@@ -197,3 +197,44 @@ The first release containing this updater requires a manual installation.
 **Configuration → Licenses** contains searchable, selectable license text and
 source-availability notices for the components used by the app. These notices
 are available offline and follow the dependencies resolved for that build.
+
+## Local MCP streaming verification
+
+The ordinary macOS sample can load the adjacent local `MCPHaishinKit` Swift package.
+This optional package is not part of the core SDK and has no published repository
+or release yet. Keep it beside this checkout; the workspace references
+`../../MCPHaishinKit`. Its local manifest currently points back to this development
+checkout. This local-only dependency must be replaced with a versioned dependency
+before distributing the sample from CI.
+
+Both Debug and Release sample configurations start an authenticated IPv4-loopback
+endpoint on port 18081. **Debug → MCP** shows the endpoint and token-copy control.
+The token changes with a new sample window. Only one window can bind this fixed
+port at once; another window displays a listener error and keeps its own media
+models. No token is logged. An explicit `--mcp-config PRIVATE_PATH` launch option
+exports configuration for local test clients; keep that file private and delete it
+when finished. The package does not start capture or request permissions itself.
+
+The sample tools mirror Android: `sample_open_stream`, `sample_configure_stream`,
+`sample_set_source`, `sample_start_stream`, `sample_stop_stream`,
+`sample_stream_status`, `sample_record_signal`, `sample_read_signal_recording`,
+`sample_measure_playback`, and `capture_frame`. Inspect tool schemas for exact
+arguments. Opening Publish through MCP selects the camera-free test source;
+manual navigation retains the normal source choice. Destinations supplied through
+MCP remain in memory without overwriting saved preferences. HTTP bearer signaling
+is rejected explicitly because the current Swift HTTP session does not support it.
+
+The test source provides changing 720p30 SDR video and stereo 48 kHz L440/R880 tones
+through the same MediaMixer used by the screen. Test-signal H.264 publishing and
+recording disable B frames; recording uses the normal `StreamRecorder` with H.264
+Baseline/AAC. The source selector and recording button invoke the same model actions
+as MCP. Scene editing is disabled while this temporary source is selected.
+
+Playback measurement is opt-in. Unlike Android's pre-scheduling decoder observer,
+Swift's current public StreamOutput provides paced video and PCM after AudioPlayer
+enqueue. Frame totals, delivery FPS, maximum callback gap, delivery-order PTS
+backsteps, PCM frames/bytes, RMS and complete one-second L440/R880 tone windows are
+available. No physical display, speaker, perceptual A/V sync, decoder identity or
+one-way latency is established; unavailable fields remain null. Stopping preserves
+the snapshot and ignores subsequent callbacks. Verify generated MP4 video changes,
+PCM tones and packet PTS independently before approving it as a common fixture.

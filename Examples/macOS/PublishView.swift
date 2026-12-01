@@ -40,11 +40,12 @@ enum VideoEffectItem: String, CaseIterable, Identifiable, Sendable {
 struct PublishView: View {
     @Binding var sceneOpenRequest: SceneOpenRequest?
 
-    init(sceneOpenRequest: Binding<SceneOpenRequest?> = .constant(nil)) {
+    @MainActor init(sceneOpenRequest: Binding<SceneOpenRequest?> = .constant(nil), model: PublishViewModel? = nil) {
+        self.model = model ?? PublishViewModel()
         _sceneOpenRequest = sceneOpenRequest
     }
     @EnvironmentObject private var preference: PreferenceViewModel
-    @StateObject private var model = PublishViewModel()
+    @ObservedObject var model: PublishViewModel
 
     private var locked: Bool { model.isBusy || model.isChangingDynamicRange || model.readyState != .closed }
 
@@ -63,8 +64,21 @@ struct PublishView: View {
                         .monospacedDigit()
                 }.font(.callout).foregroundStyle(.secondary)
                 Text(String(localized: "Tinted area is outside the video canvas.")).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Picker("Source", selection: Binding(get: { model.source }, set: { source in
+                        Task { try? await model.setSource(source, preference: preference) }
+                    })) {
+                        Text("Camera / microphone").tag(PublishViewModel.Source.camera)
+                        Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
+                    }.disabled(locked || model.captureIsStarting || model.isRecordingSignal)
+                    if model.source == .testSignal {
+                        Button(model.isRecordingSignal ? "Stop signal recording" : "Record test signal") {
+                            Task { try? await model.recordSignal(start: !model.isRecordingSignal) }
+                        }.disabled(model.captureIsStarting)
+                    }
+                }
                 PublishMetricsPanel(model: model)
-                SceneEditorView(model: model.sceneEditor)
+                SceneEditorView(model: model.sceneEditor).disabled(model.source == .testSignal)
             }
             .padding(24)
             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)

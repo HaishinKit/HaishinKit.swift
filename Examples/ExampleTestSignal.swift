@@ -2,7 +2,6 @@
 import CoreMedia
 import CoreVideo
 import HaishinKit
-import UIKit
 
 /// A deterministic 720p30 moving test image with 440/880 Hz stereo PCM.
 @MainActor

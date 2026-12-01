@@ -8,6 +8,7 @@ import SwiftUI
 struct DebugView: View {
     @EnvironmentObject private var preference: PreferenceViewModel
     @AppStorage("macos.debug.verboseLogging") private var verboseLogging = true
+    @ObservedObject var mcp: SampleMcpController
     @Binding var appearance: String
     @State private var serverHost = "127.0.0.1"
     @State private var serverPort = "8889"
@@ -27,6 +28,14 @@ struct DebugView: View {
 
     var body: some View {
         Form {
+            Section("MCP · Local sample control") {
+                Text(mcp.endpoint.isEmpty ? "Starting local MCP…" : mcp.endpoint).textSelection(.enabled)
+                SecureField("Bearer token", text: .constant(mcp.token))
+                Button("Copy MCP token") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(mcp.token, forType: .string) }.disabled(mcp.token.isEmpty)
+                Text("Available in Debug and Release. IPv4 loopback only. Capture can expose the visible composition to an authorized client.").font(.caption)
+                if let issue = mcp.issue { Text(issue).foregroundStyle(.red) }
+            }
+
             Section {
                 Picker(String(localized: "Appearance"), selection: $appearance) {
                     Text(String(localized: "System")).tag("system")

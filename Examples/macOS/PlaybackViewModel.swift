@@ -1,10 +1,17 @@
 @preconcurrency import AVKit
 import HaishinKit
+import MCPHaishinKit
+import RTCHaishinKit
 import SwiftUI
 import SRTHaishinKit
 
 @MainActor
 final class PlaybackViewModel: ObservableObject {
+    let mcpFrames = FrameCapture()
+    let mcpMetrics = PlaybackMetrics()
+    var metricsEnabled = false
+    var mcpURL: URL?
+    var mcpConfiguration: HTTPSessionConfiguration?
     @Published private(set) var isBusy = false
     @Published private(set) var readyState: StreamSessionReadyState = .closed
     @Published private(set) var error: Error?
@@ -29,6 +36,7 @@ final class PlaybackViewModel: ObservableObject {
     func start(_ preference: PreferenceViewModel, endpoint: URL? = nil) {
         guard !isBusy, readyState == .closed else { return }
         isBusy = true
+        if metricsEnabled { mcpMetrics.start() }
         let previousStop = stopTask
         connectionTask = Task {
             await previousStop?.value
@@ -46,6 +54,7 @@ final class PlaybackViewModel: ObservableObject {
                 if Task.isCancelled { try? await session.close() }
             } catch {
                 guard !Task.isCancelled else { return }
+                mcpMetrics.stop()
                 self.error = error
                 self.isShowError = true
             }
@@ -118,6 +127,8 @@ final class PlaybackViewModel: ObservableObject {
     }
 
     func stop() {
+        mcpMetrics.stop()
+        mcpFrames.clear()
         preview.closeFloatingPreview()
 
         connectionTask?.cancel()
@@ -153,17 +164,23 @@ final class PlaybackViewModel: ObservableObject {
 
     private func makeSession(_ preference: PreferenceViewModel, endpoint: URL? = nil) async {
         do {
-            session = try await StreamSessionBuilderFactory.shared.make(endpoint ?? preference.makeURL())
+            session = try await StreamSessionBuilderFactory.shared.make(endpoint ?? mcpURL ?? preference.makeURL())
                 .setMode(.playback)
+                .setConfiguration(mcpConfiguration)
                 .build()
             guard let session else {
                 return
             }
             await session.stream.addOutput(preview)
+            await session.stream.addOutput(mcpFrames)
+            await session.stream.addOutput(mcpMetrics)
             await session.stream.attachAudioPlayer(audioPlayer)
             stateTask = Task { [weak self] in
+                var attempted = false
                 for await readyState in await session.readyState {
+                    if readyState != .closed { attempted = true }
                     self?.readyState = readyState
+                    if readyState == .closed && attempted { self?.mcpMetrics.stop() }
                 }
             }
         } catch {

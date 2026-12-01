@@ -2,4 +2,5 @@
 <Workspace version="1.0">
    <FileRef location="group:Examples.xcodeproj"/>
    <FileRef location="group:.."/>
+   <FileRef location="group:../../MCPHaishinKit"/>
 </Workspace>
