@@ -186,3 +186,9 @@ struct PublishView: View {
 #Preview {
     PublishView(model: PublishViewModel()).environmentObject(PreferenceViewModel())
 }
+
+/// Owns a publisher only for the lifetime of the standalone lifecycle-test sheet.
+struct StandalonePublishView: View {
+    @StateObject private var model = PublishViewModel()
+    var body: some View { PublishView(model: model) }
+}
