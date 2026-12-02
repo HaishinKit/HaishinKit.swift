@@ -27,6 +27,8 @@ struct ContentView: View {
         }
     }
 
+    @StateObject private var mcp = SampleMcpController()
+    @EnvironmentObject private var preference: PreferenceViewModel
     @Binding var appearance: String
 
     @State private var selection: Tab? = .playback
@@ -62,10 +64,10 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 250)
         } detail: {
             switch selection ?? .playback {
-            case .playback: PlaybackView()
-            case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest)
+            case .playback: PlaybackView(model: mcp.playback)
+            case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
             case .settings: MacSettingsView()
-            case .debug: DebugView(appearance: $appearance)
+            case .debug: DebugView(mcp: mcp, appearance: $appearance)
             case .codecs:
                 CodecSupportView(showsDismissButton: false)
                     .navigationTitle(String(localized: "Device codecs", table: "CodecSupport"))
@@ -74,6 +76,13 @@ struct ContentView: View {
         }
         .frame(minWidth: 900, minHeight: 620)
         .tint(.accentColor)
+        .task {
+            let controller = mcp
+            controller.navigate = { selection = $0; controller.selected = $0 }
+            await controller.start(preference: preference)
+        }
+        .onChange(of: selection) { value in mcp.selected = value ?? .playback }
+        .onDisappear { Task { await mcp.stop() } }
         .onOpenURL { url in
             guard url.isFileURL, ["scene", "json"].contains(url.pathExtension.lowercased()) else { return }
             sceneOpenRequest = SceneOpenRequest(url: url)

@@ -40,18 +40,26 @@ enum VideoEffectItem: String, CaseIterable, Identifiable, Sendable {
 struct PublishView: View {
     @Binding var sceneOpenRequest: SceneOpenRequest?
 
-    init(sceneOpenRequest: Binding<SceneOpenRequest?> = .constant(nil)) {
+    @MainActor init(sceneOpenRequest: Binding<SceneOpenRequest?> = .constant(nil), model: PublishViewModel) {
+        self.model = model
         _sceneOpenRequest = sceneOpenRequest
     }
     @EnvironmentObject private var preference: PreferenceViewModel
-    @StateObject private var model = PublishViewModel()
+    @ObservedObject var model: PublishViewModel
 
     private var locked: Bool { model.isBusy || model.isChangingDynamicRange || model.readyState != .closed }
 
     var body: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: 16) {
-                StudioEditingPreview(source: model, preview: model.preview, editor: model.sceneEditor)
+                Group {
+                    if model.source == .testSignal {
+                        StudioPreviewSurface(controller: model.preview, renderer: model.preview.renderer)
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    } else {
+                        StudioEditingPreview(source: model, preview: model.preview, editor: model.sceneEditor)
+                    }
+                }
                 .frame(minHeight: 160)
                 .background(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -59,12 +67,27 @@ struct PublishView: View {
                 HStack {
                     PreviewControls(controller: model.preview)
                     Spacer()
-                    SceneCanvasCaption(editor: model.sceneEditor, frameRate: model.mixerFPS.rawValue)
-                        .monospacedDigit()
+                    Group {
+                        if model.source == .testSignal { Text(verbatim: "1280 × 720 · 30 fps · SDR") }
+                        else { SceneCanvasCaption(editor: model.sceneEditor, frameRate: model.mixerFPS.rawValue) }
+                    }.monospacedDigit()
                 }.font(.callout).foregroundStyle(.secondary)
                 Text(String(localized: "Tinted area is outside the video canvas.")).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Picker("Source", selection: Binding(get: { model.source }, set: { source in
+                        Task { try? await model.setSource(source, preference: preference) }
+                    })) {
+                        Text("Camera / microphone").tag(PublishViewModel.Source.camera)
+                        Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
+                    }.disabled(locked || model.captureIsStarting || model.isRecordingSignal)
+                    if model.source == .testSignal {
+                        Button(model.isRecordingSignal ? String(localized: "Stop signal recording") : String(localized: "Record test signal")) {
+                            Task { try? await model.recordSignal(start: !model.isRecordingSignal) }
+                        }.disabled(model.captureIsStarting)
+                    }
+                }
                 PublishMetricsPanel(model: model)
-                SceneEditorView(model: model.sceneEditor)
+                SceneEditorView(model: model.sceneEditor).disabled(model.source == .testSignal)
             }
             .padding(24)
             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
@@ -75,13 +98,13 @@ struct PublishView: View {
                         StudioSection(title: String(localized: "Destination"), subtitle: String(localized: "Where your broadcast goes")) {
                             ConnectionFields().disabled(locked)
                         }
-                        SceneObjectInspector(model: model.sceneEditor)
-                        ScreenSourceControls(source: model.screenCapture).disabled(model.captureIsStarting)
+                        SceneObjectInspector(model: model.sceneEditor).disabled(model.source == .testSignal)
+                        ScreenSourceControls(source: model.screenCapture).disabled(model.captureIsStarting || model.source == .testSignal)
                         if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
                             Button(String(localized: "Request camera access")) { model.requestCameraAccess(preference) }
                                 .disabled(model.captureIsStarting || locked)
                         }
-                        MixerSettingsView(model: model, editor: model.sceneEditor).disabled(model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
+                        MixerSettingsView(model: model, editor: model.sceneEditor).disabled(model.source == .testSignal || model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
                         StudioSection(title: String(localized: "Capture"), subtitle: String(localized: "Input frame rate and effects")) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(String(localized: "Frame rate")).font(.callout.weight(.medium))
@@ -93,7 +116,7 @@ struct PublishView: View {
                                 Text(String(localized: "Original")).tag(VideoEffectItem.none)
                                 Text(String(localized: "Monochrome")).tag(VideoEffectItem.monochrome)
                             }
-                        }
+                        }.disabled(model.source == .testSignal)
                         StudioSection(title: String(localized: "Encoder"), subtitle: String(localized: "Settings for the next broadcast")) {
                             Picker(String(localized: "Resolution"), selection: $model.outputResolution) {
                                 ForEach(OutputResolution.allCases) { Text($0.rawValue).tag($0) }
@@ -170,5 +193,11 @@ struct PublishView: View {
 }
 
 #Preview {
-    PublishView().environmentObject(PreferenceViewModel())
+    PublishView(model: PublishViewModel()).environmentObject(PreferenceViewModel())
+}
+
+/// Owns a publisher only for the lifetime of the standalone lifecycle-test sheet.
+struct StandalonePublishView: View {
+    @StateObject private var model = PublishViewModel()
+    var body: some View { PublishView(model: model) }
 }

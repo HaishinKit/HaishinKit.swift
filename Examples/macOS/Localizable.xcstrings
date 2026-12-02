@@ -2243,7 +2243,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ソース"
+            "value": "入力ソース"
           }
         }
       }
@@ -3159,6 +3159,106 @@
           "stringUnit": {
             "state": "translated",
             "value": "シーンのJSONは4 MiB以下にしてください。HTMLを短くしてください。"
+          }
+        }
+      }
+    },
+    "Camera / microphone": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラ／マイク"
+          }
+        }
+      }
+    },
+    "Test signal · L440 / R880": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テスト信号 · 左440／右880 Hz"
+          }
+        }
+      }
+    },
+    "Stop signal recording": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "信号の録画を停止"
+          }
+        }
+      }
+    },
+    "Record test signal": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テスト信号を録画"
+          }
+        }
+      }
+    },
+    "MCP · Local sample control": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP · ローカルサンプル操作"
+          }
+        }
+      }
+    },
+    "Starting local MCP…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルMCPを起動中…"
+          }
+        }
+      }
+    },
+    "Bearer token": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "認証トークン"
+          }
+        }
+      }
+    },
+    "Copy MCP token": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCPトークンをコピー"
+          }
+        }
+      }
+    },
+    "Could not start local MCP server": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルMCPサーバーを起動できませんでした"
+          }
+        }
+      }
+    },
+    "Available in Debug and Release. IPv4 loopback only. Capture can expose the visible composition to an authorized client.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Debug・Releaseの両方で利用できます。接続はこのMac内のみです。認証されたクライアントは表示中の合成映像を取得できます。"
           }
         }
       }

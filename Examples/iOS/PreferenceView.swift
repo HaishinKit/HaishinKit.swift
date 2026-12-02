@@ -120,7 +120,11 @@ struct PreferenceView: View {
                 }, label: {
                     Text("Memory release test for PublishView")
                 }).sheet(isPresented: $model.showPublishSheet, content: {
+                    #if os(macOS)
+                    StandalonePublishView()
+                    #else
                     PublishView()
+                    #endif
                 })
             } header: {
                 Text("Debug")

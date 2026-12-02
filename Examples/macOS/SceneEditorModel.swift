@@ -476,6 +476,8 @@ final class SceneEditorModel: ObservableObject {
     }
 
     func stop() async {
+        guard started else { return }
+        started = false
         refreshTask?.cancel()
         refreshTask = nil
         await operation?.value

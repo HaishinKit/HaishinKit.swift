@@ -1,11 +1,88 @@
 import AVFoundation
 import HaishinKit
+import MCPHaishinKit
 import RTCHaishinKit
 import RTMPHaishinKit
 import SwiftUI
 
 @MainActor
 final class PublishViewModel: ObservableObject {
+    enum Source: String, CaseIterable { case camera, testSignal = "test_signal" }
+    @Published private(set) var source: Source = .camera
+    @Published private(set) var isRecordingSignal = false
+    let mcpFrames = FrameCapture()
+    var mcpURL: URL?
+    var mcpConfiguration: HTTPSessionConfiguration?
+    private let signal = ExampleTestSignal()
+    private let recorder = StreamRecorder()
+    private var recordingBusy = false
+    private var recordingWaiters: [CheckedContinuation<Void, Never>] = []
+    private var sourceIsRunning = false
+    private var sourceBusy = false
+    private var lifecycleRevision = 0
+    private var candidateRecording: URL?
+    private(set) var signalRecording: URL?
+
+    func prepareMcpTestSource() { if readyState == .closed && !isBusy { source = .testSignal } }
+
+    func setSource(_ source: Source, preference: PreferenceViewModel) async throws {
+        guard !sourceBusy, !recordingBusy, !isBusy, readyState == .closed, !isRecordingSignal else { throw CocoaError(.validationMissingMandatoryProperty) }
+        sourceBusy = true; defer { sourceBusy = false }
+        screenCapture.isEnabled = false
+        stopRunning()
+        let operation = lifecycleRevision
+        await shutdownTask?.value
+        guard operation == lifecycleRevision, !Task.isCancelled else { throw CancellationError() }
+        self.source = source
+        startRunning(preference)
+        await startupTask?.value
+    }
+
+    func recordSignal(start: Bool) async throws {
+        guard !recordingBusy, (!start || sourceIsRunning), source == .testSignal, !captureIsStarting else { throw CocoaError(.validationMissingMandatoryProperty) }
+        let operation = lifecycleRevision
+        recordingBusy = true
+        defer {
+            recordingBusy = false
+            let waiters = recordingWaiters; recordingWaiters.removeAll()
+            waiters.forEach { $0.resume() }
+        }
+        if start {
+            guard !isRecordingSignal else { throw CocoaError(.validationMultipleErrors) }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+            candidateRecording = url
+            do { try await recorder.startRecording(url, settings: [
+                .audio: [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2],
+                .video: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1280, AVVideoHeightKey: 720,
+                    AVVideoCompressionPropertiesKey: [AVVideoProfileLevelKey: AVVideoProfileLevelH264BaselineAutoLevel,
+                        AVVideoAllowFrameReorderingKey: false, AVVideoAverageBitRateKey: 3_000_000, AVVideoMaxKeyFrameIntervalDurationKey: 2] as [String: any Sendable]]
+            ])
+                guard operation == lifecycleRevision, !Task.isCancelled else { throw CancellationError() }
+                await mixer.addOutput(recorder)
+                guard operation == lifecycleRevision, !Task.isCancelled else { throw CancellationError() }
+                isRecordingSignal = true
+            } catch {
+                await mixer.removeOutput(recorder)
+                if await recorder.isRecording { _ = try? await recorder.stopRecording() }
+                try? FileManager.default.removeItem(at: url); candidateRecording = nil; throw error
+            }
+        } else {
+            guard isRecordingSignal else { throw CocoaError(.validationMultipleErrors) }
+            defer { isRecordingSignal = false }
+            await mixer.removeOutput(recorder)
+            let url: URL
+            do { url = try await recorder.stopRecording() }
+            catch { if let candidateRecording { try? FileManager.default.removeItem(at: candidateRecording) }; candidateRecording = nil; throw error }
+            if let previous = signalRecording { try? FileManager.default.removeItem(at: previous) }
+            signalRecording = url; candidateRecording = nil
+        }
+    }
+
+    private func waitForRecordingOperation() async {
+        guard recordingBusy else { return }
+        await withCheckedContinuation { recordingWaiters.append($0) }
+    }
+
     @Published private(set) var isBusy = false
     @Published var videoBitRate = 2_500_000
     @Published var audioBitRate = 64_000
@@ -63,7 +140,7 @@ final class PublishViewModel: ObservableObject {
         }
     }
 
-    func startPublishing(_ preference: PreferenceViewModel) {
+    func startPublishing(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) {
         guard !isBusy, !isChangingDynamicRange, readyState == .closed, encodingConfigurationIssue == nil else { return }
         isBusy = true
         publishingTask = Task {
@@ -76,7 +153,7 @@ final class PublishViewModel: ObservableObject {
             measuredFPS = nil
             activeEncodingDescription = nil
             session = nil
-            guard await makeSession(preference), let session, !Task.isCancelled else { return }
+            guard await makeSession(preference, endpoint: endpoint, configuration: configuration), let session, !Task.isCancelled else { return }
             do {
                 try await session.connect {
                     Task { @MainActor in
@@ -106,11 +183,12 @@ final class PublishViewModel: ObservableObject {
         }
     }
 
-    func makeSession(_ preference: PreferenceViewModel) async -> Bool {
+    func makeSession(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) async -> Bool {
         // Make session.
         do {
-            session = try await StreamSessionBuilderFactory.shared.make(preference.makeURL())
+            session = try await StreamSessionBuilderFactory.shared.make(endpoint ?? preference.makeURL())
                 .setMode(.publish)
+                .setConfiguration(configuration)
                 .build()
             guard let session else {
                 return false
@@ -144,6 +222,10 @@ final class PublishViewModel: ObservableObject {
             if let session {
                 var audio = await preference.makeAudioCodecSettings(session.stream.audioSettings)
                 audio.bitRate = audioBitRate
+                if source == .testSignal {
+                    audio.downmix = false
+                    audio.channelMap = [0, 1]
+                }
                 try await session.stream.setAudioSettings(audio)
             }
         } catch {
@@ -157,7 +239,11 @@ final class PublishViewModel: ObservableObject {
                 video.bitRate = videoBitRate
                 video.videoSize = outputResolution.size
                 video.profileLevel = outputCodec.profileLevel
-                video.expectedFrameRate = mixerFPS.frameRate
+                if source == .testSignal && outputCodec == .h264 {
+                    video.profileLevel = AVVideoProfileLevelH264BaselineAutoLevel
+                    video.allowFrameReordering = false
+                }
+                video.expectedFrameRate = source == .testSignal ? 30 : mixerFPS.frameRate
                 video.isHardwareAcceleratedEnabled = useHardwareEncoder
                 outputCodec.softwareCodec.apply(to: &video)
                 try await session.stream.setVideoSettings(video)
@@ -173,18 +259,47 @@ final class PublishViewModel: ObservableObject {
     }
 
     func startRunning(_ preference: PreferenceViewModel) {
+        lifecycleRevision += 1
+        let operation = lifecycleRevision
         let previousShutdown = shutdownTask
         startupTask = Task {
             await previousShutdown?.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, operation == lifecycleRevision else { return }
             captureIsStarting = true
             defer { captureIsStarting = false }
+            if source == .testSignal {
+                screenCapture.isEnabled = false
+                let screen = await mixer.screen
+                await Task { @ScreenActor in
+                    for child in ScreenObjectSnapshotFactory().make(screen).children { screen.removeChild(screen.findById(child.id)) }
+                    try? screen.addChild(VideoScreenObject())
+                    screen.size = CGSize(width: 1280, height: 720)
+                }.value
+                var settings = await mixer.videoMixerSettings
+                settings.mode = .offscreen
+                await mixer.setVideoMixerSettings(settings)
+                await mixer.startRunning()
+                try? await mixer.setFrameRate(30)
+                await mixer.addOutput(preview)
+                mcpFrames.activate()
+                await mixer.addOutput(mcpFrames)
+                try? signal.start(mixer: mixer)
+                guard !Task.isCancelled, operation == lifecycleRevision else { return }
+                sourceIsRunning = true
+                captureIssue = nil
+                return
+            }
+            screenCapture.isEnabled = true
             captureIssue = await MacCaptureCoordinator.shared.activate(mixer, frameRate: currentFPS.frameRate, useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: UserDefaults.standard.bool(forKey: "macos.capture.microphoneEnabled"))
             guard !Task.isCancelled else { return }
             await configureCaptureFrameRate(currentFPS.frameRate)
             try? await mixer.setFrameRate(mixerFPS.frameRate)
             await mixer.addOutput(preview)
+            mcpFrames.activate()
+                await mixer.addOutput(mcpFrames)
             await sceneEditor.start()
+            guard !Task.isCancelled, operation == lifecycleRevision else { return }
+            sourceIsRunning = true
         }
     }
 
@@ -197,13 +312,20 @@ final class PublishViewModel: ObservableObject {
     }
 
     func openSceneFileWhenReady(_ url: URL) async {
+        guard source == .camera, !sourceBusy, !isRecordingSignal else { return }
+        let operation = lifecycleRevision
         await startupTask?.value
         while (captureIsStarting || sceneEditor.busy) && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, source == .camera, !sourceBusy, !isRecordingSignal, operation == lifecycleRevision else { return }
         sceneEditor.openSceneFile(url)
     }
 
     func stopRunning() {
+        lifecycleRevision += 1
+        sourceIsRunning = false
+        let previousShutdown = shutdownTask
+        let stoppingSource = source
+        mcpFrames.clear()
         preview.closeFloatingPreview()
 
         startupTask?.cancel()
@@ -211,17 +333,25 @@ final class PublishViewModel: ObservableObject {
         let startup = startupTask
         let publishing = publishingTask
         shutdownTask = Task {
+            await previousShutdown?.value
             await startup?.value
             await publishing?.value
             telemetryTask?.cancel()
             telemetryTask = nil
             networkReport = nil
             measuredFPS = nil
+            signal.stop()
+            sourceIsRunning = false
+            await waitForRecordingOperation()
+            if isRecordingSignal { try? await recordSignal(start: false) }
+            await mixer.removeOutput(mcpFrames)
+            mcpFrames.clear()
             await mixer.removeOutput(preview)
-            await sceneEditor.stop()
+            if stoppingSource == .camera { await sceneEditor.stop() }
             await screenCapture.stop(restoreCamera: false)
             try? await session?.close()
             await MacCaptureCoordinator.shared.deactivate(mixer)
+            await mixer.stopRunning()
             if let session {
                 await mixer.removeOutput(session.stream)
             }

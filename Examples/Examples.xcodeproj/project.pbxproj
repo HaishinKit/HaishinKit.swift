@@ -97,6 +97,8 @@
 		DA3000000000000000000010 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
 		DA3000000000000000000011 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
 		DA3000000000000000000012 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
+		DAA000000000000000000001 = {isa = PBXBuildFile; productRef = DAA000000000000000000002; };
+		DAA000000000000000000003 = {isa = PBXBuildFile; fileRef = D0A000002F00000000941209; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -303,6 +305,7 @@
 				CA0000012F00000000000002 /* AOMHaishinKit in Frameworks */,
 				BCFE62AA2E77179F00941209 /* RTMPHaishinKit in Frameworks */,
 				BCFE62A82E77179F00941209 /* RTCHaishinKit in Frameworks */,
+                DAA000000000000000000001,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -506,6 +509,7 @@
 				D08000022F00000000941209 /* Sparkle */,
 				BCFE62902E7710D800941209 /* HaishinKit */,
 				BCFE62A72E77179F00941209 /* RTCHaishinKit */,
+                DAA000000000000000000002,
 				BCFE62A92E77179F00941209 /* RTMPHaishinKit */,
 				BCFE62AB2E77179F00941209 /* SRTHaishinKit */,
 				CA0000022F00000000000001 /* VPXHaishinKit */,
@@ -555,6 +559,7 @@
 			);
 			mainGroup = 2945CBB31B4BE66000104112;
 			packageReferences = (
+                DAA000000000000000000004 /* MCPHaishinKit */,
 				D08000052F00000000941209 /* Sparkle */,
 			);
 			productRefGroup = 2945CBBE1B4BE66000104112 /* Products */;
@@ -707,6 +712,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+                DAA000000000000000000003,
 				D0C800022F20000000941209 /* SampleLicenseView.swift in Sources */,
 				D0C100022F20000000941209 /* SampleLottie.swift in Sources */,
 				D091000B2F10000000941209 /* CodecSupportView.swift in Sources */,
@@ -1389,6 +1395,7 @@
 
 /* Begin XCRemoteSwiftPackageReference section */
 		D08000052F00000000941209 /* Sparkle */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/sparkle-project/Sparkle"; requirement = {kind = exactVersion; version = 2.10.1; }; };
+        DAA000000000000000000004 /* MCPHaishinKit */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/HaishinKit/MCPHaishinKit.git"; requirement = {kind = revision; revision = cafe63474b2d01e35d418b3cf2deb0da900a19c7; }; };
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1497,6 +1504,7 @@
 		D0C300012F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
 		D0C300022F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
 		D0C300032F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
+		DAA000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = DAA000000000000000000004 /* MCPHaishinKit */; productName = MCPHaishinKit; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 2945CBB41B4BE66000104112 /* Project object */;
