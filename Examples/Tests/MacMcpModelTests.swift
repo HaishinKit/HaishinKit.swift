@@ -135,7 +135,7 @@ let logger = ModelTestLogger()
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let mixer = MediaMixer()
+        let mixer = MediaMixer(multiTrackAudioMixingEnabled: true)
         var video = await mixer.videoMixerSettings; video.mode = .offscreen
         await mixer.setVideoMixerSettings(video)
         await mixer.setAudioMixerSettings(.init(sampleRate: 48_000, channels: 2))
@@ -148,6 +148,25 @@ let logger = ModelTestLogger()
         await mixer.startRunning()
         let signal = ExampleTestSignal()
         try signal.start(mixer: mixer)
+        // A second, independently clocked mono input exercises resampling and actual summation.
+        let secondInput = Task {
+            let format = AVAudioFormat(standardFormatWithSampleRate: 96_000, channels: 1)!
+            let start = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            let clock = ContinuousClock()
+            let started = clock.now
+            var frame: Int64 = 0
+            while !Task.isCancelled {
+                let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 960)!
+                buffer.frameLength = 960
+                for index in 0..<960 {
+                    buffer.floatChannelData![0][index] = Float(sin(2 * .pi * 1320 * Double(frame * 960 + Int64(index)) / 96_000) * 0.08)
+                }
+                await mixer.append(buffer, when: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: start + Double(frame) / 100), sampleTime: frame * 960, atRate: 96_000), track: 3)
+                frame += 1
+                do { try await clock.sleep(until: started.advanced(by: .milliseconds(frame * 10))) } catch { return }
+            }
+        }
+        defer { secondInput.cancel() }
         let recording = MacRecordingController(directory: directory)
         var previous: URL?
         for audio in [true, false] {
@@ -196,13 +215,26 @@ let logger = ModelTestLogger()
                 ])
                 reader.add(output); #expect(reader.startReading())
                 var power: Double = 0; var samples = 0
+                var sine: Double = 0; var cosine: Double = 0; var frames = 0
+                var secondToneAmplitude: Double = 0
                 while let sample = output.copyNextSampleBuffer(), let block = sample.dataBuffer {
                     let length = CMBlockBufferGetDataLength(block)
                     var values = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
                     _ = values.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
                     power += values.reduce(0) { $0 + Double($1 * $1) }; samples += values.count
+                    for index in stride(from: 0, to: values.count, by: 2) {
+                        let phase = 2 * Double.pi * 1320 * Double(frames) / 48_000
+                        sine += Double(values[index]) * sin(phase)
+                        cosine += Double(values[index]) * cos(phase)
+                        frames += 1
+                        if frames == 4800 {
+                            secondToneAmplitude = max(secondToneAmplitude, 2 * hypot(sine, cosine) / Double(frames))
+                            frames = 0; sine = 0; cosine = 0
+                        }
+                    }
                 }
                 #expect(samples > 0 && power / Double(max(1, samples)) > 0.00001)
+                #expect(secondToneAmplitude > 0.01)
             }
             previous = url
         }
@@ -216,9 +248,21 @@ let logger = ModelTestLogger()
         defer { defaults.removePersistentDomain(forName: name) }
         let devices = MacCaptureDevices(defaults: defaults)
         devices.selectAudio("disconnected-usb-audio"); devices.selectVideo("disconnected-usb-video")
+        devices.addInput(.video); devices.addInput(.audio)
+        devices.setAdditional([.init(id: 1, deviceID: "second-camera"), .init(id: 3, deviceID: "third-camera")], type: .video)
+        devices.setAdditional([.init(id: 2, deviceID: "second-microphone")], type: .audio)
         let restored = MacCaptureDevices(defaults: defaults)
         #expect(restored.audioID == "disconnected-usb-audio")
         #expect(restored.videoID == "disconnected-usb-video")
+        #expect(restored.videoInputs.map(\.id) == [0, 1, 3])
+        #expect(restored.audioInputs.map(\.id) == [0, 2])
+        #expect(restored.additionalAudios.first?.deviceID == "second-microphone")
+        var layer = StudioLayer(kind: .input, name: "Camera 3")
+        layer.captureTrack = 3
+        let node = try? SceneSnapshotCodec.node(layer)
+        #expect(node?.elements["track"] == "3")
+        layer.snapshotData = node.flatMap { try? SceneSnapshotCodec.encode($0) }; layer.inputTrack = nil
+        #expect(layer.captureTrack == 3)
         #expect(MacCaptureDevices.resolve(MacCaptureDevices.none, type: .audio) == nil)
         restored.selectAudio(MacCaptureDevices.none)
         #expect(!defaults.bool(forKey: "macos.capture.microphoneEnabled"))

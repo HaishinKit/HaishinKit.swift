@@ -20,6 +20,7 @@ struct PublishCaptureControls: View {
                     Text(String(localized: "Selected input is disconnected")).tag(devices.videoID)
                 }
             }.disabled(model.source != .camera || recording.isActive || model.captureIsStarting)
+            additionalInputs(.video)
             Picker(String(localized: "Audio input"), selection: Binding(get: { devices.audioID }, set: { id in
                 Task { await model.selectAudioInput(id, preference: preference) }
             })) {
@@ -30,6 +31,9 @@ struct PublishCaptureControls: View {
                     Text(String(localized: "Selected input is disconnected")).tag(devices.audioID)
                 }
             }.disabled(model.source != .camera || recording.isActive || model.captureIsStarting)
+            additionalInputs(.audio)
+            Text(String(localized: "Video tracks are selected in each capture ScreenObject. Audio tracks are mixed together. Track 0 is also used for screen sharing."))
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button(String(localized: "Refresh inputs")) { devices.refresh(); model.updateCaptureInputs(preference) }
                     .disabled(model.captureIsStarting || model.source != .camera)
@@ -45,6 +49,32 @@ struct PublishCaptureControls: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
+
+    @ViewBuilder
+    private func additionalInputs(_ type: AVMediaType) -> some View {
+        let inputs = type == .video ? devices.additionalVideos : devices.additionalAudios
+        let available = type == .video ? devices.videos : devices.audios
+        ForEach(inputs) { input in
+            HStack {
+                Picker(String(localized: "Track \(Int(input.id))"), selection: Binding(get: { input.deviceID }, set: { id in
+                    Task { await model.selectAdditionalInput(id, track: input.id, type: type, preference: preference) }
+                })) {
+                    Text(String(localized: "No input")).tag(MacCaptureDevices.none)
+                    ForEach(available) { Text(verbatim: $0.name).tag($0.id) }
+                    if input.deviceID != MacCaptureDevices.none && !available.contains(where: { $0.id == input.deviceID }) {
+                        Text(String(localized: "Selected input is disconnected")).tag(input.deviceID)
+                    }
+                }
+                Button {
+                    Task { await model.selectAdditionalInput(nil, track: input.id, type: type, preference: preference) }
+                } label: { Image(systemName: "minus.circle") }
+                .accessibilityLabel(String(localized: "Remove input"))
+            }
+        }
+        .disabled(model.source != .camera || recording.isActive || model.captureIsStarting)
+        Button(type == .video ? String(localized: "Add video input") : String(localized: "Add audio input")) { devices.addInput(type) }
+            .disabled(model.source != .camera || recording.isActive || model.captureIsStarting || inputs.count >= 254)
+    }
 }
 
 struct PublishRecordingControls: View {
@@ -54,8 +84,9 @@ struct PublishRecordingControls: View {
     @State private var includeAudio = true
 
     private var audioAvailable: Bool {
-        model.source == .testSignal || (devices.audioID != MacCaptureDevices.none && devices.audioAuthorized &&
-            (devices.audioID.isEmpty || devices.audios.contains(where: { $0.id == devices.audioID })))
+        model.source == .testSignal || (devices.audioAuthorized && devices.audioInputs.contains { input in
+            input.deviceID != MacCaptureDevices.none && (input.deviceID.isEmpty || devices.audios.contains { $0.id == input.deviceID })
+        })
     }
 
     var body: some View {

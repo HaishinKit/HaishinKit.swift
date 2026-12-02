@@ -7,11 +7,13 @@ import CoreAudio
 final class MacMicrophoneCapture {
     private let engine = AVAudioEngine()
     private let mixer: MediaMixer
+    private let track: UInt8
     private var hasTap = false
     private var consumer: Task<Void, Never>?
 
-    init(mixer: MediaMixer) {
+    init(mixer: MediaMixer, track: UInt8 = 0) {
         self.mixer = mixer
+        self.track = track
     }
 
     func start(deviceUID: String? = nil) throws {
@@ -41,10 +43,10 @@ final class MacMicrophoneCapture {
             buffers.continuation.yield((copy, time))
         }
         hasTap = true
-        consumer = Task { [mixer] in
+        consumer = Task { [mixer, track] in
             for await (buffer, time) in buffers.stream {
                 guard !Task.isCancelled else { break }
-                await mixer.append(buffer, when: time, track: 0)
+                await mixer.append(buffer, when: time, track: track)
             }
         }
         do {

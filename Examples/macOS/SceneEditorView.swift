@@ -256,6 +256,11 @@ struct SceneObjectInspector: View {
             } else if let layer = draft, model.selectedLayer != nil {
                 TextField(String(localized: "Name"), text: field(\.name, fallback: layer.name)).focused($editing).onSubmit(
                     apply)
+                if layer.kind == .input {
+                    Stepper(String(localized: "Video input track: \(Int(layer.captureTrack))"), value: Binding(
+                        get: { Int(draft?.captureTrack ?? 0) },
+                        set: { draft?.captureTrack = UInt8($0); apply() }), in: 0...254)
+                }
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                     GridRow {
                         number("X", \.x, range: 0...canvasWidth)

@@ -4,14 +4,14 @@ import HaishinKit
 /// Serializes device ownership across windows and the publisher lifecycle-test sheet.
 actor MacCaptureCoordinator {
     static let shared = MacCaptureCoordinator()
-    private var microphoneCapture: MacMicrophoneCapture?
+    private var microphoneCaptures: [UInt8: MacMicrophoneCapture] = [:]
     private var activeMixer: MediaMixer?
     private var tail: Task<Void, Never>?
-    private var videoID: String?
-    private var audioID: String?
+    private var videoIDs: [UInt8: String] = [:]
+    private var audioIDs: [UInt8: String] = [:]
     private var audioEngineMode: Bool?
 
-    func activate(_ mixer: MediaMixer, frameRate: Double, useAudioEngine: Bool, microphoneEnabled: Bool, videoDeviceID: String = "", audioDeviceID: String = "") async -> String? {
+    func activate(_ mixer: MediaMixer, frameRate: Double, useAudioEngine: Bool, microphoneEnabled: Bool, videoDeviceID: String = "", audioDeviceID: String = "", additionalVideos: [MacCaptureDevices.Input] = [], additionalAudios: [MacCaptureDevices.Input] = []) async -> String? {
         let previous = tail
         let operation = Task { () -> String? in
             await previous?.value
@@ -22,58 +22,80 @@ actor MacCaptureCoordinator {
             var settings = await mixer.videoMixerSettings
             settings.mode = .offscreen
             await mixer.setVideoMixerSettings(settings)
-            return await configure(mixer, frameRate: frameRate, useAudioEngine: useAudioEngine, microphoneEnabled: microphoneEnabled, videoDeviceID: videoDeviceID, audioDeviceID: audioDeviceID, configureVideo: true)
+            return await configure(mixer, frameRate: frameRate, useAudioEngine: useAudioEngine, microphoneEnabled: microphoneEnabled, videoDeviceID: videoDeviceID, audioDeviceID: audioDeviceID, configureVideo: true, additionalVideos: additionalVideos, additionalAudios: additionalAudios)
         }
         tail = Task { _ = await operation.value }
         return await operation.value
     }
 
     func updateInputs(_ mixer: MediaMixer, frameRate: Double, useAudioEngine: Bool, microphoneEnabled: Bool,
-                      videoDeviceID: String, audioDeviceID: String, configureVideo: Bool) async -> String? {
+                      videoDeviceID: String, audioDeviceID: String, configureVideo: Bool, additionalVideos: [MacCaptureDevices.Input] = [], additionalAudios: [MacCaptureDevices.Input] = []) async -> String? {
         let previous = tail
         let operation = Task { () -> String? in
             await previous?.value
             guard activeMixer === mixer else { return nil }
             return await configure(mixer, frameRate: frameRate, useAudioEngine: useAudioEngine, microphoneEnabled: microphoneEnabled,
-                                   videoDeviceID: videoDeviceID, audioDeviceID: audioDeviceID, configureVideo: configureVideo)
+                                   videoDeviceID: videoDeviceID, audioDeviceID: audioDeviceID, configureVideo: configureVideo, additionalVideos: additionalVideos, additionalAudios: additionalAudios)
         }
         tail = Task { _ = await operation.value }
         return await operation.value
     }
 
     private func configure(_ mixer: MediaMixer, frameRate: Double, useAudioEngine: Bool, microphoneEnabled: Bool,
-                           videoDeviceID: String, audioDeviceID: String, configureVideo: Bool) async -> String? {
+                           videoDeviceID: String, audioDeviceID: String, configureVideo: Bool,
+                           additionalVideos: [MacCaptureDevices.Input], additionalAudios: [MacCaptureDevices.Input]) async -> String? {
         var issues: [String] = []
-        if configureVideo {
-            let camera = AVCaptureDevice.authorizationStatus(for: .video) == .authorized ? MacCaptureDevices.resolve(videoDeviceID, type: .video) : nil
-            if camera == nil && videoDeviceID != MacCaptureDevices.none {
-                issues.append(String(localized: "Selected camera is unavailable or access is not granted."))
+        let videoInputs = [MacCaptureDevices.Input(id: 0, deviceID: videoDeviceID)] + additionalVideos
+        let audioInputs = [MacCaptureDevices.Input(id: 0, deviceID: microphoneEnabled ? audioDeviceID : MacCaptureDevices.none)] + additionalAudios
+        do {
+            let requested = Set(videoInputs.map(\.id))
+            for track in videoIDs.keys.filter({ !requested.contains($0) }) {
+                try? await mixer.attachVideo(nil, track: track)
+                videoIDs[track] = nil
             }
-            if videoID != camera?.uniqueID {
-                do { try await mixer.attachVideo(camera, track: 0); videoID = camera?.uniqueID }
-                catch { issues.append(String(localized: "Camera: \(error.localizedDescription)")) }
-            }
-        }
-        let microphone = microphoneEnabled && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-            ? MacCaptureDevices.resolve(audioDeviceID, type: .audio) : nil
-        if microphoneEnabled && microphone == nil { issues.append(String(localized: "Selected audio input is unavailable or access is not granted.")) }
-        if audioID != microphone?.uniqueID || audioEngineMode != useAudioEngine {
-            microphoneCapture?.stop()
-            microphoneCapture = nil
-            audioID = nil
-            audioEngineMode = nil
-            do {
-                try await mixer.attachAudio(useAudioEngine ? nil : microphone, track: 0)
-                if useAudioEngine, let microphone {
-                    let capture = MacMicrophoneCapture(mixer: mixer)
-                    try capture.start(deviceUID: audioDeviceID.isEmpty ? nil : microphone.uniqueID)
-                    microphoneCapture = capture
+            var used = Set<String>()
+            for input in videoInputs.sorted(by: { $0.id < $1.id }) {
+            if !configureVideo && input.id == 0 { continue }
+                var device = AVCaptureDevice.authorizationStatus(for: .video) == .authorized ? MacCaptureDevices.resolve(input.deviceID, type: .video) : nil
+                if let selected = device, !used.insert(selected.uniqueID).inserted { device = nil; issues.append(String(localized: "A device can only be assigned to one input track.")) }
+                if device == nil && input.deviceID != MacCaptureDevices.none { issues.append(String(localized: "Selected camera is unavailable or access is not granted.")) }
+                if videoIDs[input.id] != device?.uniqueID {
+                videoIDs[input.id] = nil
+                    do { try await mixer.attachVideo(device, track: input.id); videoIDs[input.id] = device?.uniqueID }
+                    catch { issues.append(String(localized: "Camera: \(error.localizedDescription)")) }
                 }
-                audioID = microphone?.uniqueID
-                audioEngineMode = useAudioEngine
-            } catch { issues.append(String(localized: "Audio input: \(error.localizedDescription)")) }
+                try? await mixer.configuration(video: input.id) { try $0.setFrameRate(frameRate) }
+            }
         }
-        if configureVideo { try? await mixer.configuration(video: 0) { try $0.setFrameRate(frameRate) } }
+        let requested = Set(audioInputs.map(\.id))
+        for track in Set(audioIDs.keys).union(microphoneCaptures.keys).filter({ !requested.contains($0) || audioEngineMode != useAudioEngine }) {
+            microphoneCaptures.removeValue(forKey: track)?.stop()
+            try? await mixer.attachAudio(nil, track: track)
+            audioIDs[track] = nil
+        }
+        audioEngineMode = useAudioEngine
+        var used = Set<String>()
+        for input in audioInputs.sorted(by: { $0.id < $1.id }) {
+            var device = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? MacCaptureDevices.resolve(input.deviceID, type: .audio) : nil
+            if let selected = device, !used.insert(selected.uniqueID).inserted { device = nil; issues.append(String(localized: "A device can only be assigned to one input track.")) }
+            if device == nil && input.deviceID != MacCaptureDevices.none { issues.append(String(localized: "Selected audio input is unavailable or access is not granted.")) }
+            if audioIDs[input.id] != device?.uniqueID {
+                microphoneCaptures.removeValue(forKey: input.id)?.stop()
+                audioIDs[input.id] = nil
+                do {
+                    try await mixer.attachAudio(useAudioEngine ? nil : device, track: input.id)
+                    if useAudioEngine, let device {
+                        let capture = MacMicrophoneCapture(mixer: mixer, track: input.id)
+                        try capture.start(deviceUID: input.deviceID.isEmpty ? nil : device.uniqueID)
+                        microphoneCaptures[input.id] = capture
+                    }
+                    audioIDs[input.id] = device?.uniqueID
+                } catch { issues.append(String(localized: "Audio input: \(error.localizedDescription)")) }
+            }
+        }
+        var audioSettings = await mixer.audioMixerSettings
+        audioSettings.mainTrack = audioIDs.keys.min() ?? 0
+        await mixer.setAudioMixerSettings(audioSettings)
         await mixer.startRunning()
         return issues.isEmpty ? nil : issues.joined(separator: "\n")
     }
@@ -92,9 +114,10 @@ actor MacCaptureCoordinator {
 
     private func release(_ mixer: MediaMixer) async {
         await mixer.setMonitoringEnabled(false)
-        microphoneCapture?.stop()
-        microphoneCapture = nil
-        videoID = nil; audioID = nil; audioEngineMode = nil
+        microphoneCaptures.values.forEach { $0.stop() }; microphoneCaptures.removeAll()
+        for track in audioIDs.keys { try? await mixer.attachAudio(nil, track: track) }
+        for track in videoIDs.keys { try? await mixer.attachVideo(nil, track: track) }
+        videoIDs.removeAll(); audioIDs.removeAll(); audioEngineMode = nil
         await mixer.stopRunning()
         try? await mixer.attachAudio(nil)
         try? await mixer.attachVideo(nil)

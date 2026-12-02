@@ -108,7 +108,7 @@ final class PublishViewModel: ObservableObject {
     @Published var isShowError = false
     @Published private(set) var isTorchEnabled = false
     @Published private(set) var readyState: StreamSessionReadyState = .closed
-    private(set) var mixer = MediaMixer(captureSessionMode: .multi)
+    private(set) var mixer = MediaMixer(captureSessionMode: .multi, multiTrackAudioMixingEnabled: true)
     lazy var screenCapture = ScreenCaptureSource(mixer: mixer)
     lazy var sceneEditor = SceneEditorModel(mixer: mixer)
     private var tasks: [Task<Void, Swift.Error>] = []
@@ -297,7 +297,7 @@ final class PublishViewModel: ObservableObject {
                 return
             }
             screenCapture.isEnabled = true
-            captureIssue = await MacCaptureCoordinator.shared.activate(mixer, frameRate: currentFPS.frameRate, useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: captureDevices.audioID != MacCaptureDevices.none, videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID)
+            captureIssue = await MacCaptureCoordinator.shared.activate(mixer, frameRate: currentFPS.frameRate, useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: captureDevices.audioID != MacCaptureDevices.none, videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID, additionalVideos: captureDevices.additionalVideos, additionalAudios: captureDevices.additionalAudios)
             guard !Task.isCancelled else { return }
             await configureCaptureFrameRate(currentFPS.frameRate)
             try? await mixer.setFrameRate(mixerFPS.frameRate)
@@ -341,6 +341,19 @@ final class PublishViewModel: ObservableObject {
         updateCaptureInputs(preference)
     }
 
+    func selectAdditionalInput(_ id: String?, track: UInt8, type: AVMediaType, preference: PreferenceViewModel) async {
+        guard !recording.isActive else { return }
+        var inputs = type == .video ? captureDevices.additionalVideos : captureDevices.additionalAudios
+        if let id { inputs = inputs.map { $0.id == track ? .init(id: track, deviceID: id) : $0 } }
+        else { inputs.removeAll { $0.id == track } }
+        captureDevices.setAdditional(inputs, type: type)
+        if let id, id != MacCaptureDevices.none, AVCaptureDevice.authorizationStatus(for: type) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: type)
+        }
+        captureDevices.refresh()
+        updateCaptureInputs(preference)
+    }
+
     func updateCaptureInputs(_ preference: PreferenceViewModel) {
         guard source == .camera, sourceIsRunning, !captureIsStarting else { return }
         let previous = inputConfigurationTask
@@ -351,7 +364,7 @@ final class PublishViewModel: ObservableObject {
             guard !Task.isCancelled, operation == lifecycleRevision, sourceIsRunning else { return }
             captureIssue = await MacCaptureCoordinator.shared.updateInputs(mixer, frameRate: currentFPS.frameRate,
                 useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: captureDevices.audioID != MacCaptureDevices.none,
-                videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID, configureVideo: !screenCapture.isCapturing)
+                videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID, configureVideo: !screenCapture.isCapturing, additionalVideos: captureDevices.additionalVideos, additionalAudios: captureDevices.additionalAudios)
         }
     }
 
@@ -458,7 +471,7 @@ final class PublishViewModel: ObservableObject {
 
     private func configureCaptureFrameRate(_ fps: Float64) async {
         screenCapture.setFrameRate(Int(fps))
-        for track: UInt8 in [0, 1] {
+        for track in captureDevices.videoInputs.map(\.id) {
             try? await mixer.configuration(video: track) { video in
                 do { try video.setFrameRate(fps) }
                 catch { logger.error(error) }

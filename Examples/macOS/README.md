@@ -10,6 +10,8 @@ Recordings remain in the app's Application Support recordings folder. Use **Open
 
 ## 🎥 USB capture
 
+Inputs are assigned stable track numbers. The first video and audio inputs use track 0; **Add video input** and **Add audio input** create additional tracks. Select a different device for each track. In the scene editor, add a capture input ScreenObject and select its **Video input track** to display each camera. Audio inputs are mixed into 48 kHz stereo; screen sharing replaces video track 0.
+
 Connect a compatible camera or capture card, then select it under **Capture devices → Camera / capture card**. Select the card's HDMI audio separately under **Audio input**. Video and audio may appear under different names. Grant camera and microphone access when requested.
 
 Enable **Monitor audio on this Mac** to hear the mixed audio through the current Mac output. Use headphones when monitoring a microphone to avoid feedback. Monitoring is off by default and does not control whether audio is published or recorded.

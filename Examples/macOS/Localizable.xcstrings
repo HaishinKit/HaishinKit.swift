@@ -3632,6 +3632,86 @@
           }
         }
       }
+    },
+    "A device can only be assigned to one input track.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じデバイスを複数の入力トラックへ割り当てることはできません。"
+          }
+        }
+      }
+    },
+    "Video tracks are selected in each capture ScreenObject. Audio tracks are mixed together. Track 0 is also used for screen sharing.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像トラックは各キャプチャーScreenObjectで選択します。音声トラックはミックスされます。トラック0は画面共有にも使用します。"
+          }
+        }
+      }
+    },
+    "Track %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "トラック%lld"
+          }
+        }
+      }
+    },
+    "Video input track: %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像入力トラック：%lld"
+          }
+        }
+      }
+    },
+    "No input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力なし"
+          }
+        }
+      }
+    },
+    "Remove input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力を削除"
+          }
+        }
+      }
+    },
+    "Add video input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像入力を追加"
+          }
+        }
+      }
+    },
+    "Add audio input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力を追加"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

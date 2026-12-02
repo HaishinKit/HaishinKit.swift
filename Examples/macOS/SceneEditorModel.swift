@@ -52,6 +52,11 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     var webURL: String?
     var webHTML: String?
     var webFrameRate: Int?
+    var inputTrack: UInt8?
+    var captureTrack: UInt8 {
+        get { inputTrack ?? snapshotData.flatMap { try? JSONDecoder().decode(ScreenObjectSnapshot.self, from: $0).elements["track"] }.flatMap { UInt8($0) } ?? 0 }
+        set { inputTrack = newValue }
+    }
 
     var webPageSettings: StudioWebPageSettings {
         get {
@@ -228,6 +233,7 @@ private final class StudioSceneRenderer {
     }
 
     private func apply(_ layer: StudioLayer, to object: ScreenObject) {
+        if layer.kind == .input, let video = object as? VideoScreenObject { video.track = layer.captureTrack }
         object.isVisible = sceneVisible && layer.visible && layer.kind != .unsupported
         object.size = CGSize(width: layer.width, height: layer.height)
         if layer.keepsImageAspectRatio, let image = object as? ImageScreenObject, let extent = image.ciImage?.extent,

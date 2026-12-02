@@ -155,7 +155,7 @@ enum SceneSnapshotCodec {
         elements["name"] = layer.name
         switch layer.kind {
         case .input:
-            if elements["track"] == nil { elements["track"] = "0" }
+            elements["track"] = String(layer.captureTrack)
             if basis == nil, elements["videoGravity"] == nil { elements["videoGravity"] = "resizeAspectFill" }
         case .text: elements.merge(["value": layer.text, "fontSize": String(layer.fontSize), "color": layer.color]) { _, value in value }
         case .image, .video:

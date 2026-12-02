@@ -81,4 +81,26 @@ import Testing
         #expect(inputFormats[0]?.sampleRate == 48000)
         #expect(inputFormats[1]?.sampleRate == 44100)
     }
+
+    @Test func sparseMainTrackProducesOutput() {
+        let result = Result()
+        let mixer = AudioMixerByMultiTrack()
+        mixer.delegate = result
+        mixer.settings = .init(sampleRate: 48000, channels: 2, mainTrack: 3)
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+        let start = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+        for frame in 0..<4 {
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024)!
+            buffer.frameLength = 1024
+            for channel in 0..<2 {
+                for sample in 0..<1024 { buffer.floatChannelData![channel][sample] = 0.1 }
+            }
+            let sampleTime = AVAudioFramePosition(frame * 1024)
+            mixer.append(3, buffer: buffer, when: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: start + Double(sampleTime) / 48000), sampleTime: sampleTime, atRate: 48000))
+        }
+        #expect(result.error == nil)
+        #expect(!result.outputs.isEmpty)
+        #expect(mixer.outputFormat?.sampleRate == 48000)
+        #expect(mixer.outputFormat?.channelCount == 2)
+    }
 }
