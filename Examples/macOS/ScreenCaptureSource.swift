@@ -17,6 +17,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
     private var consumer: Task<Void, Never>?
     private var observing = false
     private var active = true
+    var cameraDeviceID = ""
     var isEnabled = true
     var frameRate: Int = 30
 
@@ -63,7 +64,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
             observing = false
         }
         if restoreCamera && isEnabled {
-            let camera = AVCaptureDevice.authorizationStatus(for: .video) == .authorized ? AVCaptureDevice.default(for: .video) : nil
+            let camera = AVCaptureDevice.authorizationStatus(for: .video) == .authorized ? MacCaptureDevices.resolve(cameraDeviceID, type: .video) : nil
             do { try await mixer.attachVideo(camera, track: 0) }
             catch { errorMessage = error.localizedDescription }
         }
@@ -191,7 +192,7 @@ struct ScreenSourceControls: View {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.red).textSelection(.enabled)
             }
-            Text(String(localized: "Choose content in the macOS sharing picker. Microphone audio follows Settings → Capture."))
+            Text(String(localized: "Choose content in the macOS sharing picker. Audio comes from the selected audio input."))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

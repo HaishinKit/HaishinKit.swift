@@ -14,7 +14,11 @@ final class PublishViewModel: ObservableObject {
     var mcpURL: URL?
     var mcpConfiguration: HTTPSessionConfiguration?
     private let signal = ExampleTestSignal()
+    let recording = MacRecordingController()
+    let captureDevices = MacCaptureDevices()
     private let recorder = StreamRecorder()
+    private var inputConfigurationTask: Task<Void, Never>?
+    private var monitoringTask: Task<Void, Never>?
     private var recordingBusy = false
     private var recordingWaiters: [CheckedContinuation<Void, Never>] = []
     private var sourceIsRunning = false
@@ -26,7 +30,7 @@ final class PublishViewModel: ObservableObject {
     func prepareMcpTestSource() { if readyState == .closed && !isBusy { source = .testSignal } }
 
     func setSource(_ source: Source, preference: PreferenceViewModel) async throws {
-        guard !sourceBusy, !recordingBusy, !isBusy, readyState == .closed, !isRecordingSignal else { throw CocoaError(.validationMissingMandatoryProperty) }
+        guard !recording.isActive, !sourceBusy, !recordingBusy, !isBusy, readyState == .closed, !isRecordingSignal else { throw CocoaError(.validationMissingMandatoryProperty) }
         sourceBusy = true; defer { sourceBusy = false }
         screenCapture.isEnabled = false
         stopRunning()
@@ -39,7 +43,7 @@ final class PublishViewModel: ObservableObject {
     }
 
     func recordSignal(start: Bool) async throws {
-        guard !recordingBusy, (!start || sourceIsRunning), source == .testSignal, !captureIsStarting else { throw CocoaError(.validationMissingMandatoryProperty) }
+        guard !recording.isActive, !recordingBusy, (!start || sourceIsRunning), source == .testSignal, !captureIsStarting else { throw CocoaError(.validationMissingMandatoryProperty) }
         let operation = lifecycleRevision
         recordingBusy = true
         defer {
@@ -125,7 +129,7 @@ final class PublishViewModel: ObservableObject {
     }
 
     func setMixerDynamicRangeMode(_ mode: DynamicRangeMode) {
-        guard !isBusy, readyState == .closed, !captureIsStarting, !isChangingDynamicRange else { return }
+        guard !recording.isActive, !isBusy, readyState == .closed, !captureIsStarting, !isChangingDynamicRange else { return }
         isChangingDynamicRange = true
         dynamicRangeIssue = nil
         Task {
@@ -259,6 +263,8 @@ final class PublishViewModel: ObservableObject {
     }
 
     func startRunning(_ preference: PreferenceViewModel) {
+        captureDevices.start()
+        screenCapture.cameraDeviceID = captureDevices.videoID
         lifecycleRevision += 1
         let operation = lifecycleRevision
         let previousShutdown = shutdownTask
@@ -266,6 +272,7 @@ final class PublishViewModel: ObservableObject {
             await previousShutdown?.value
             guard !Task.isCancelled, operation == lifecycleRevision else { return }
             captureIsStarting = true
+            await mixer.setAudioMixerSettings(AudioMixerSettings(sampleRate: 48_000, channels: 2))
             defer { captureIsStarting = false }
             if source == .testSignal {
                 screenCapture.isEnabled = false
@@ -290,7 +297,7 @@ final class PublishViewModel: ObservableObject {
                 return
             }
             screenCapture.isEnabled = true
-            captureIssue = await MacCaptureCoordinator.shared.activate(mixer, frameRate: currentFPS.frameRate, useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: UserDefaults.standard.bool(forKey: "macos.capture.microphoneEnabled"))
+            captureIssue = await MacCaptureCoordinator.shared.activate(mixer, frameRate: currentFPS.frameRate, useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: captureDevices.audioID != MacCaptureDevices.none, videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID)
             guard !Task.isCancelled else { return }
             await configureCaptureFrameRate(currentFPS.frameRate)
             try? await mixer.setFrameRate(mixerFPS.frameRate)
@@ -303,6 +310,62 @@ final class PublishViewModel: ObservableObject {
         }
     }
 
+    var canRecordPreview: Bool { sourceIsRunning && !captureIsStarting && !isChangingDynamicRange && !isRecordingSignal && !sourceBusy }
+
+    func startPreviewRecording(includeAudio: Bool) async {
+        guard canRecordPreview else { return }
+        let operation = lifecycleRevision
+        let size = await mixer.screen.size
+        guard operation == lifecycleRevision, canRecordPreview else { return }
+        recording.start(mixer: mixer, size: size, audio: includeAudio, dynamicRange: mixerDynamicRangeMode)
+    }
+
+    func selectVideoInput(_ id: String, preference: PreferenceViewModel) async {
+        guard !recording.isActive else { return }
+        captureDevices.selectVideo(id)
+        screenCapture.cameraDeviceID = id
+        if id != MacCaptureDevices.none, AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .video)
+        }
+        captureDevices.refresh()
+        updateCaptureInputs(preference)
+    }
+
+    func selectAudioInput(_ id: String, preference: PreferenceViewModel) async {
+        guard !recording.isActive else { return }
+        captureDevices.selectAudio(id)
+        if id != MacCaptureDevices.none, AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+        }
+        captureDevices.refresh()
+        updateCaptureInputs(preference)
+    }
+
+    func updateCaptureInputs(_ preference: PreferenceViewModel) {
+        guard source == .camera, sourceIsRunning, !captureIsStarting else { return }
+        let previous = inputConfigurationTask
+        previous?.cancel()
+        let operation = lifecycleRevision
+        inputConfigurationTask = Task {
+            await previous?.value
+            guard !Task.isCancelled, operation == lifecycleRevision, sourceIsRunning else { return }
+            captureIssue = await MacCaptureCoordinator.shared.updateInputs(mixer, frameRate: currentFPS.frameRate,
+                useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: captureDevices.audioID != MacCaptureDevices.none,
+                videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID, configureVideo: !screenCapture.isCapturing)
+        }
+    }
+
+    func updateMonitoring() {
+        monitoringTask?.cancel()
+        let operation = lifecycleRevision
+        let enabled = captureDevices.monitorAudio
+        monitoringTask = Task {
+            await startupTask?.value
+            guard !Task.isCancelled, operation == lifecycleRevision, sourceIsRunning else { return }
+            await mixer.setMonitoringEnabled(enabled)
+        }
+    }
+
     func requestCameraAccess(_ preference: PreferenceViewModel) {
         Task {
             _ = await AVCaptureDevice.requestAccess(for: .video)
@@ -312,17 +375,22 @@ final class PublishViewModel: ObservableObject {
     }
 
     func openSceneFileWhenReady(_ url: URL) async {
-        guard source == .camera, !sourceBusy, !isRecordingSignal else { return }
+        guard !recording.isActive, source == .camera, !sourceBusy, !isRecordingSignal else { return }
         let operation = lifecycleRevision
         await startupTask?.value
         while (captureIsStarting || sceneEditor.busy) && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
-        guard !Task.isCancelled, source == .camera, !sourceBusy, !isRecordingSignal, operation == lifecycleRevision else { return }
+        guard !recording.isActive, !Task.isCancelled, source == .camera, !sourceBusy, !isRecordingSignal, operation == lifecycleRevision else { return }
         sceneEditor.openSceneFile(url)
     }
 
     func stopRunning() {
         lifecycleRevision += 1
         sourceIsRunning = false
+        captureDevices.stop()
+        inputConfigurationTask?.cancel()
+        monitoringTask?.cancel()
+        let inputs = inputConfigurationTask
+        let monitoring = monitoringTask
         let previousShutdown = shutdownTask
         let stoppingSource = source
         mcpFrames.clear()
@@ -336,6 +404,10 @@ final class PublishViewModel: ObservableObject {
             await previousShutdown?.value
             await startup?.value
             await publishing?.value
+            await inputs?.value
+            await monitoring?.value
+            await recording.finish()
+            await mixer.setMonitoringEnabled(false)
             telemetryTask?.cancel()
             telemetryTask = nil
             networkReport = nil

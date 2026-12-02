@@ -1,5 +1,7 @@
 @preconcurrency import AVFoundation
 import HaishinKit
+import AudioToolbox
+import CoreAudio
 
 /// AVAudioEngine input avoids putting the microphone in the camera's AVCaptureSession.
 final class MacMicrophoneCapture {
@@ -12,8 +14,16 @@ final class MacMicrophoneCapture {
         self.mixer = mixer
     }
 
-    func start() throws {
+    func start(deviceUID: String? = nil) throws {
         let input = engine.inputNode
+        if let deviceUID {
+            guard let unit = input.audioUnit, var device = Self.audioDeviceID(for: deviceUID) else {
+                throw NSError(domain: "HaishinKit.Capture", code: -1, userInfo: [NSLocalizedDescriptionKey: String(localized: "The selected audio input is unavailable. Try AVCaptureSession in Settings → Capture.")])
+            }
+            let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                              &device, UInt32(MemoryLayout<AudioDeviceID>.size))
+            guard status == noErr else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw CocoaError(.fileReadUnknown) }
         let buffers = AsyncStream<(AVAudioPCMBuffer, AVAudioTime)>.makeStream(bufferingPolicy: .bufferingNewest(4))
@@ -44,6 +54,24 @@ final class MacMicrophoneCapture {
             stop()
             throw error
         }
+    }
+
+    // Select this engine's input device; never change the system's default input.
+    private static func audioDeviceID(for uid: String) -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return nil }
+        guard size >= MemoryLayout<AudioDeviceID>.size else { return nil }
+        var devices = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        let status = devices.withUnsafeMutableBytes { AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, $0.baseAddress!) }
+        guard status == noErr else { return nil }
+        for device in devices {
+            var property = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var value: Unmanaged<CFString>?; var bytes = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(device, &property, 0, nil, &bytes, &value) == noErr else { continue }
+            if let value, value.takeRetainedValue() as String == uid { return device }
+        }
+        return nil
     }
 
     func stop() {

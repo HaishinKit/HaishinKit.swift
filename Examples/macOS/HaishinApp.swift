@@ -9,6 +9,7 @@ let logger = LBLogger.with("com.haishinkit.HaishinKit.HaishinApp")
 
 @main
 struct HaishinApp: App {
+    @NSApplicationDelegateAdaptor(MacRecordingAppDelegate.self) private var recordingDelegate
     @State private var appearance = "system"
     @StateObject private var preference = PreferenceViewModel()
     @StateObject private var updater = AppUpdater()

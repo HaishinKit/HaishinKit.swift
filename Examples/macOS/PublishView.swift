@@ -42,10 +42,14 @@ struct PublishView: View {
 
     @MainActor init(sceneOpenRequest: Binding<SceneOpenRequest?> = .constant(nil), model: PublishViewModel) {
         self.model = model
+        _recording = ObservedObject(wrappedValue: model.recording)
+        _captureDevices = ObservedObject(wrappedValue: model.captureDevices)
         _sceneOpenRequest = sceneOpenRequest
     }
     @EnvironmentObject private var preference: PreferenceViewModel
     @ObservedObject var model: PublishViewModel
+    @ObservedObject private var recording: MacRecordingController
+    @ObservedObject private var captureDevices: MacCaptureDevices
 
     private var locked: Bool { model.isBusy || model.isChangingDynamicRange || model.readyState != .closed }
 
@@ -77,17 +81,15 @@ struct PublishView: View {
                     Picker("Source", selection: Binding(get: { model.source }, set: { source in
                         Task { try? await model.setSource(source, preference: preference) }
                     })) {
-                        Text("Camera / microphone").tag(PublishViewModel.Source.camera)
+                        Text("Camera / audio input").tag(PublishViewModel.Source.camera)
                         Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
-                    }.disabled(locked || model.captureIsStarting || model.isRecordingSignal)
-                    if model.source == .testSignal {
-                        Button(model.isRecordingSignal ? String(localized: "Stop signal recording") : String(localized: "Record test signal")) {
-                            Task { try? await model.recordSignal(start: !model.isRecordingSignal) }
-                        }.disabled(model.captureIsStarting)
+                    }.disabled(locked || recording.isActive || model.captureIsStarting || model.isRecordingSignal)
+                    if model.isRecordingSignal {
+                        Button(String(localized: "Stop signal recording")) { Task { try? await model.recordSignal(start: false) } }
                     }
                 }
                 PublishMetricsPanel(model: model)
-                SceneEditorView(model: model.sceneEditor).disabled(model.source == .testSignal)
+                SceneEditorView(model: model.sceneEditor).disabled(model.source == .testSignal || recording.isActive)
             }
             .padding(24)
             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
@@ -98,13 +100,15 @@ struct PublishView: View {
                         StudioSection(title: String(localized: "Destination"), subtitle: String(localized: "Where your broadcast goes")) {
                             ConnectionFields().disabled(locked)
                         }
+                        PublishRecordingControls(model: model, recording: recording, devices: captureDevices)
+                        PublishCaptureControls(model: model, devices: captureDevices, recording: recording)
                         SceneObjectInspector(model: model.sceneEditor).disabled(model.source == .testSignal)
                         ScreenSourceControls(source: model.screenCapture).disabled(model.captureIsStarting || model.source == .testSignal)
                         if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
                             Button(String(localized: "Request camera access")) { model.requestCameraAccess(preference) }
                                 .disabled(model.captureIsStarting || locked)
                         }
-                        MixerSettingsView(model: model, editor: model.sceneEditor).disabled(model.source == .testSignal || model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
+                        MixerSettingsView(model: model, editor: model.sceneEditor).disabled(recording.isActive || model.source == .testSignal || model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
                         StudioSection(title: String(localized: "Capture"), subtitle: String(localized: "Input frame rate and effects")) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(String(localized: "Frame rate")).font(.callout.weight(.medium))
@@ -165,7 +169,7 @@ struct PublishView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(model.readyState == .open ? .red : .accentColor)
                     .disabled(model.isBusy || model.isChangingDynamicRange || model.readyState == .connecting || model.readyState == .closing || (model.readyState == .closed && model.encodingConfigurationIssue != nil))
-                    Text(String(localized: "Go live sends the preview. Microphone input follows Settings → Capture."))
+                    Text(String(localized: "Go live sends the preview and the selected audio input."))
                         .font(.callout).foregroundStyle(.secondary)
                 }.padding(20)
             }
@@ -181,6 +185,8 @@ struct PublishView: View {
                 if !Task.isCancelled, sceneOpenRequest?.id == request.id { sceneOpenRequest = nil }
             }
         }
+        .onChange(of: captureDevices.revision) { _, _ in model.updateCaptureInputs(preference) }
+        .onChange(of: captureDevices.monitorAudio) { _, _ in model.updateMonitoring() }
         .onChange(of: model.mixerFPS) { _, value in model.setMixerFrameRate(value.frameRate) }
         .onChange(of: model.currentFPS) { _, value in model.setFrameRate(value.frameRate) }
         .onChange(of: model.visualEffectItem) { _, value in model.setVisualEffet(value) }

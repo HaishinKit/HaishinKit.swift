@@ -44,7 +44,7 @@ final class SampleMcpController: ObservableObject {
                 ("sample_stop_stream", "Stop the visible stream", [:], []),
                 ("sample_stream_status", "Read redacted sample state; connection is not proof of media delivery", [:], []),
                 ("sample_measure_playback", "Opt-in paced-output video and PCM metrics; not physical output or pre-scheduling decoder observations", ["action": choice(["start","reset","snapshot","stop"])], ["action"]),
-                ("sample_record_signal", "Record the selected generated signal using the UI recorder", ["action": choice(["start","stop","status"])], ["action"]),
+                ("sample_record_signal", "Record the selected generated signal using the signal recorder", ["action": choice(["start","stop","status"])], ["action"]),
                 ("sample_read_signal_recording", "Read only the finalized generated MP4 in bounded chunks", ["offset": integer(0,Int.max), "length": integer(1,65536)], [])
             ]
             for (name, description, properties, required) in tools {
