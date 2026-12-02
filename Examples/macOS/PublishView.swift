@@ -100,22 +100,29 @@ struct PublishView: View {
                 .padding(.bottom, 8)
                 .frame(minHeight: 230)
 
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Picker("Source", selection: Binding(get: { model.source }, set: { source in
-                            Task { try? await model.setSource(source, preference: preference) }
-                        })) {
-                            Text("Capture inputs").tag(PublishViewModel.Source.camera)
-                            Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
-                        }.disabled(locked || recording.isActive || model.captureIsStarting || model.isRecordingSignal)
-                        if model.isRecordingSignal {
-                            Button(String(localized: "Stop signal recording")) { Task { try? await model.recordSignal(start: false) } }
+                GeometryReader { geometry in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack {
+                                Picker("Source", selection: Binding(get: { model.source }, set: { source in
+                                    Task { try? await model.setSource(source, preference: preference) }
+                                })) {
+                                    Text("Capture inputs").tag(PublishViewModel.Source.camera)
+                                    Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
+                                }.disabled(locked || recording.isActive || model.captureIsStarting || model.isRecordingSignal)
+                                if model.isRecordingSignal {
+                                    Button(String(localized: "Stop signal recording")) { Task { try? await model.recordSignal(start: false) } }
+                                }
+                            }
+                            PublishMetricsPanel(model: model)
+                            SceneEditorView(model: model.sceneEditor)
+                                .frame(minHeight: 240)
+                                .disabled(model.source == .testSignal || recording.isActive)
                         }
+                        .frame(minHeight: max(0, geometry.size.height - 8), alignment: .top)
+                        .padding(.top, 8)
                     }
-                    PublishMetricsPanel(model: model)
-                    SceneEditorView(model: model.sceneEditor).disabled(model.source == .testSignal || recording.isActive)
                 }
-                .padding(.top, 8)
                 .frame(minHeight: 280)
             }
             .padding(24)
