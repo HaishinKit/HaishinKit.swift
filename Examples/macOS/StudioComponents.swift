@@ -125,7 +125,9 @@ struct MacSettingsView: View {
                 Text(String(localized: "Changes apply to the next session. AAC and average bitrate are a good starting point."))
             }
             Section(String(localized: "Capture")) {
-                Toggle(String(localized: "Enable audio input"), isOn: $microphoneEnabled)
+                Toggle(String(localized: "Enable primary audio input (track 0)"), isOn: $microphoneEnabled)
+                Text(String(localized: "Additional audio inputs are controlled in Publish → Inputs."))
+                    .foregroundStyle(.secondary)
                 if microphoneEnabled && microphoneAccess != .authorized {
                     Button(String(localized: "Request microphone access")) {
                         Task {

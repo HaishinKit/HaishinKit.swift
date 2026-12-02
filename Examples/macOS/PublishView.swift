@@ -192,7 +192,7 @@ struct PublishView: View {
         }.disabled(model.captureIsStarting || model.source == .testSignal || recording.isActive)
         if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
             Button(String(localized: "Request camera access")) { model.requestCameraAccess(preference) }
-                .disabled(model.captureIsStarting || locked)
+                    .disabled(model.captureIsStarting || locked || recording.isActive)
         }
         DisclosureGroup(String(localized: "Capture settings"), isExpanded: $captureExpanded) { captureSettings.padding(.top, 8) }
             .font(.callout)

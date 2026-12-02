@@ -158,7 +158,8 @@ private final class StudioSceneRenderer {
                     }
                     return elements
                 }
-                if installedSceneID == scene.id, let existing = objects[layer.id] {
+                if installedSceneID == scene.id, let existing = objects[layer.id],
+                   !(layer.kind == .input && (existing as? VideoScreenObject)?.track != layer.captureTrack) {
                     replacement[layer.id] = existing
                     for node in Self.nodes(resolved) { replacementEffects[node.id] = effects[node.id] }
                     continue
@@ -741,7 +742,13 @@ final class SceneEditorModel: ObservableObject {
             var candidate = self.scene
             candidate.layers[index] = layer
             try SceneFileDocument.validate(SceneSnapshotCodec.snapshot(candidate), resources: [:], allowMissingResources: true)
-            await self.renderer.update(layer)
+            if layer.kind == .input, previous.captureTrack != layer.captureTrack {
+                // Replace only the rebound input; the installer retains other objects,
+                // including playing assets, and preserves their composition order.
+                try await self.renderer.install(candidate, mediaDirectory: self.mediaDirectory)
+            } else {
+                await self.renderer.update(layer)
+            }
             self.scenes[self.sceneIndex].layers[index] = layer
         }
     }

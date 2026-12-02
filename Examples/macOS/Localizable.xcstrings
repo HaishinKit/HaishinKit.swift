@@ -3962,6 +3962,26 @@
           }
         }
       }
+    },
+    "Enable primary audio input (track 0)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインの音声入力（トラック0）を有効にする"
+          }
+        }
+      }
+    },
+    "Additional audio inputs are controlled in Publish → Inputs.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加の音声入力は「配信 → 入力」で設定します。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

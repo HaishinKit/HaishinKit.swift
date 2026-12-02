@@ -11,6 +11,10 @@ actor MacCaptureCoordinator {
     private var audioIDs: [UInt8: String] = [:]
     private var audioEngineMode: Bool?
 
+    func configuredAudioTracks(_ mixer: MediaMixer) -> Set<UInt8> {
+        activeMixer === mixer ? Set(audioIDs.keys) : []
+    }
+
     func activate(_ mixer: MediaMixer, frameRate: Double, useAudioEngine: Bool, microphoneEnabled: Bool, videoDeviceID: String = "", audioDeviceID: String = "", additionalVideos: [MacCaptureDevices.Input] = [], additionalAudios: [MacCaptureDevices.Input] = []) async -> String? {
         let previous = tail
         let operation = Task { () -> String? in
@@ -52,17 +56,20 @@ actor MacCaptureCoordinator {
             for track in videoIDs.keys.filter({ !requested.contains($0) }) {
                 try? await mixer.attachVideo(nil, track: track)
                 videoIDs[track] = nil
+                if let blank = ScreenCaptureSource.blackFrame() { await mixer.append(blank, track: track) }
             }
             var used = Set<String>()
             for input in videoInputs.sorted(by: { $0.id < $1.id }) {
-            if !configureVideo && input.id == 0 { continue }
+                if !configureVideo && input.id == 0 { continue }
                 var device = AVCaptureDevice.authorizationStatus(for: .video) == .authorized ? MacCaptureDevices.resolve(input.deviceID, type: .video) : nil
                 if let selected = device, !used.insert(selected.uniqueID).inserted { device = nil; issues.append(String(localized: "A device can only be assigned to one input track.")) }
                 if device == nil && input.deviceID != MacCaptureDevices.none { issues.append(String(localized: "Selected camera is unavailable or access is not granted.")) }
                 if videoIDs[input.id] != device?.uniqueID {
-                videoIDs[input.id] = nil
+                    let hadVideo = videoIDs[input.id] != nil
+                    videoIDs[input.id] = nil
                     do { try await mixer.attachVideo(device, track: input.id); videoIDs[input.id] = device?.uniqueID }
                     catch { issues.append(String(localized: "Camera: \(error.localizedDescription)")) }
+                    if hadVideo, let blank = ScreenCaptureSource.blackFrame() { await mixer.append(blank, track: input.id) }
                 }
                 try? await mixer.configuration(video: input.id) { try $0.setFrameRate(frameRate) }
             }

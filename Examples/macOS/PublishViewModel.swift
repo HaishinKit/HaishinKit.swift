@@ -16,6 +16,8 @@ final class PublishViewModel: ObservableObject {
     private let signal = ExampleTestSignal()
     let recording = MacRecordingController()
     let captureDevices = MacCaptureDevices()
+    @Published private(set) var configuredAudioTracks: Set<UInt8> = []
+    var canRecordAudio: Bool { source == .testSignal ? sourceIsRunning : !configuredAudioTracks.isEmpty }
     private let recorder = StreamRecorder()
     private var inputConfigurationTask: Task<Void, Never>?
     private var monitoringTask: Task<Void, Never>?
@@ -298,7 +300,9 @@ final class PublishViewModel: ObservableObject {
             }
             screenCapture.isEnabled = true
             captureIssue = await MacCaptureCoordinator.shared.activate(mixer, frameRate: currentFPS.frameRate, useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: captureDevices.audioID != MacCaptureDevices.none, videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID, additionalVideos: captureDevices.additionalVideos, additionalAudios: captureDevices.additionalAudios)
-            guard !Task.isCancelled else { return }
+            let audioTracks = await MacCaptureCoordinator.shared.configuredAudioTracks(mixer)
+            guard !Task.isCancelled, operation == lifecycleRevision else { return }
+            configuredAudioTracks = audioTracks
             await configureCaptureFrameRate(currentFPS.frameRate)
             try? await mixer.setFrameRate(mixerFPS.frameRate)
             await mixer.addOutput(preview)
@@ -310,14 +314,14 @@ final class PublishViewModel: ObservableObject {
         }
     }
 
-    var canRecordPreview: Bool { sourceIsRunning && !captureIsStarting && !isChangingDynamicRange && !isRecordingSignal && !sourceBusy }
+    var canRecordPreview: Bool { sourceIsRunning && !captureIsStarting && !isChangingDynamicRange && !isRecordingSignal && !recordingBusy && !sourceBusy }
 
     func startPreviewRecording(includeAudio: Bool) async {
         guard canRecordPreview else { return }
         let operation = lifecycleRevision
         let size = await mixer.screen.size
         guard operation == lifecycleRevision, canRecordPreview else { return }
-        recording.start(mixer: mixer, size: size, audio: includeAudio, dynamicRange: mixerDynamicRangeMode)
+        recording.start(mixer: mixer, size: size, audio: includeAudio && canRecordAudio, dynamicRange: mixerDynamicRangeMode)
     }
 
     func selectVideoInput(_ id: String, preference: PreferenceViewModel) async {
@@ -365,6 +369,9 @@ final class PublishViewModel: ObservableObject {
             captureIssue = await MacCaptureCoordinator.shared.updateInputs(mixer, frameRate: currentFPS.frameRate,
                 useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: captureDevices.audioID != MacCaptureDevices.none,
                 videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID, configureVideo: true, additionalVideos: captureDevices.additionalVideos, additionalAudios: captureDevices.additionalAudios)
+            let audioTracks = await MacCaptureCoordinator.shared.configuredAudioTracks(mixer)
+            guard !Task.isCancelled, operation == lifecycleRevision, sourceIsRunning else { return }
+            configuredAudioTracks = audioTracks
         }
     }
 
@@ -380,10 +387,13 @@ final class PublishViewModel: ObservableObject {
     }
 
     func requestCameraAccess(_ preference: PreferenceViewModel) {
+        guard !recording.isActive else { return }
+        let operation = lifecycleRevision
         Task {
             _ = await AVCaptureDevice.requestAccess(for: .video)
-            stopRunning()
-            startRunning(preference)
+            captureDevices.refresh()
+            guard operation == lifecycleRevision, !recording.isActive else { return }
+            updateCaptureInputs(preference)
         }
     }
 
@@ -399,6 +409,7 @@ final class PublishViewModel: ObservableObject {
     func stopRunning() {
         lifecycleRevision += 1
         sourceIsRunning = false
+        configuredAudioTracks = []
         captureDevices.stop()
         inputConfigurationTask?.cancel()
         monitoringTask?.cancel()

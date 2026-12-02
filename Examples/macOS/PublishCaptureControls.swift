@@ -84,9 +84,7 @@ struct PublishRecordingControls: View {
     @Binding var includeAudio: Bool
 
     private var audioAvailable: Bool {
-        model.source == .testSignal || (devices.audioAuthorized && devices.audioInputs.contains { input in
-            input.deviceID != MacCaptureDevices.none && (input.deviceID.isEmpty || devices.audios.contains { $0.id == input.deviceID })
-        })
+        model.canRecordAudio
     }
 
     var body: some View {

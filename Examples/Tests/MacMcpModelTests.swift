@@ -1,6 +1,7 @@
 import AppKit
 @preconcurrency import AVFoundation
 import Foundation
+import CoreImage
 import HaishinKit
 import RTCHaishinKit
 @preconcurrency import ScreenCaptureKit
@@ -102,6 +103,52 @@ let logger = ModelTestLogger()
         let settings = await model.testedAudioSettings
         #expect(settings?.channelMap == [0,1])
         #expect(settings?.downmix == false)
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+    }
+
+    @Test func previewCannotStartWhileSignalRecorderIsStarting() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        try await model.setSource(.testSignal, preference: preference)
+        SampleMcpModelHooks.holdRecord = true
+        let start = Task { try await model.recordSignal(start: true) }
+        try await SampleMcpModelHooks.wait { SampleMcpModelHooks.recordWaiting }
+        #expect(!model.canRecordPreview)
+        await model.startPreviewRecording(includeAudio: true)
+        #expect(!model.recording.isActive)
+        SampleMcpModelHooks.record?.resume(); SampleMcpModelHooks.record = nil
+        _ = try? await start.value
+        SampleMcpModelHooks.holdRecord = false
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+    }
+
+    @Test func noConfiguredAudioStillSavesVideo() async throws {
+        _ = NSApplication.shared
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        model.startRunning(preference)
+        try await SampleMcpModelHooks.wait { model.testedRunning && !model.captureIsStarting }
+        #expect(model.configuredAudioTracks.isEmpty && !model.canRecordAudio)
+        var settings = await model.mixer.videoMixerSettings; settings.mode = .offscreen
+        await model.mixer.setVideoMixerSettings(settings)
+        let screen = await model.mixer.screen
+        await Task { @ScreenActor in
+            screen.size = CGSize(width: 320, height: 180)
+            let signal = TestSignalScreenObject(); signal.size = screen.size
+            try? screen.addChild(signal)
+        }.value
+        await model.mixer.startRunning()
+        await model.startPreviewRecording(includeAudio: true)
+        try await SampleMcpModelHooks.wait { model.recording.state == .recording }
+        try await Task.sleep(for: .seconds(1))
+        // Requesting camera access while recording must not restart this source.
+        model.requestCameraAccess(preference)
+        #expect(model.recording.state == .recording && model.testedRunning)
+        await model.recording.finish()
+        let url = try #require(model.recording.latestFile)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).isEmpty)
+        #expect(try await !AVURLAsset(url: url).loadTracks(withMediaType: .video).isEmpty)
         model.stopRunning()
         await model.awaitTestedShutdown()
     }
@@ -291,7 +338,80 @@ let logger = ModelTestLogger()
     func stop() async throws { stops += 1; continuation.finish() }
 }
 
+private final class CompositionColorProbe: MediaMixerOutput, @unchecked Sendable {
+    let videoTrackId: UInt8? = .max
+    let audioTrackId: UInt8? = nil
+    private let lock = NSLock()
+    private let context = CIContext(options: [.cacheIntermediates: false])
+    private var latest: (blue: UInt8, green: UInt8, red: UInt8)?
+    var color: (blue: UInt8, green: UInt8, red: UInt8)? { lock.lock(); defer { lock.unlock() }; return latest }
+    func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
+        guard let image = sampleBuffer.imageBuffer else { return }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes {
+            context.render(CIImage(cvPixelBuffer: image), toBitmap: $0.baseAddress!, rowBytes: 4,
+                           bounds: CGRect(x: CVPixelBufferGetWidth(image) / 2, y: CVPixelBufferGetHeight(image) / 2, width: 1, height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+        }
+        lock.lock(); latest = (pixel[2], pixel[1], pixel[0]); lock.unlock()
+    }
+    func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
+    func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {}
+}
+
 @Suite(.serialized) @MainActor struct MacScreenSharingTests {
+    @Test func staticSharingSurvivesLateLayerInstallationAndTrackRebinding() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: name) }
+        let mixer = MediaMixer()
+        let editor = SceneEditorModel(mixer: mixer, defaults: defaults, sceneDirectory: root.appendingPathComponent("Scenes"), mediaDirectory: root.appendingPathComponent("Media"))
+        await editor.start()
+        // SwiftPM's test runner does not bundle the sample app's Lottie asset.
+        if let cat = editor.scene.layers.first(where: { $0.kind == .cat }) {
+            editor.errorMessage = nil
+            editor.removeLayer(cat.id); await editor.waitForOperation()
+        }
+        try #require(editor.errorMessage == nil)
+        let screen = await mixer.screen
+        let siblingID = editor.scene.layers[0].id
+        let sibling = await Task { @ScreenActor in screen.findById(siblingID) }.value
+        var settings = await mixer.videoMixerSettings; settings.mode = .offscreen
+        await mixer.setVideoMixerSettings(settings)
+        await mixer.startRunning()
+        let probe = CompositionColorProbe(); await mixer.addOutput(probe)
+        let session = FakeScreenSharingSession()
+        let source = ScreenCaptureSource(mixer: mixer) { _, _ in session }
+        await source.add(SCContentFilter())
+        let frame = try #require(ScreenCaptureSource.blackFrame()), image = try #require(frame.imageBuffer)
+        CVPixelBufferLockBaseAddress(image, [])
+        for y in 0..<CVPixelBufferGetHeight(image) {
+            let row = CVPixelBufferGetBaseAddress(image)!.advanced(by: y * CVPixelBufferGetBytesPerRow(image)).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<CVPixelBufferGetWidth(image) { row[x * 4] = 255; row[x * 4 + 3] = 255 }
+        }
+        CVPixelBufferUnlockBaseAddress(image, [])
+        session.continuation.yield(frame) // An unchanged window produces just one complete frame.
+        try await Task.sleep(for: .milliseconds(100))
+        editor.addLayer(.input, inputTrack: 1); await editor.waitForOperation()
+        var layer = try #require(editor.selectedLayer)
+        layer.x = 0; layer.y = 0; layer.width = 1280; layer.height = 720
+        editor.updateLayer(layer); await editor.waitForOperation()
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 0) > 200 && (probe.color?.red ?? 255) < 40 }
+        layer.captureTrack = 7
+        editor.updateLayer(layer); await editor.waitForOperation()
+        #expect(await Task { @ScreenActor in screen.findById(siblingID) === sibling }.value)
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 255) < 40 }
+        layer.captureTrack = 1
+        editor.updateLayer(layer); await editor.waitForOperation()
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 0) > 200 }
+        await source.stop()
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 255) < 40 }
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect((probe.color?.blue ?? 255) < 40)
+        await editor.stop(); await mixer.removeOutput(probe); await mixer.stopRunning()
+    }
     @Test func independentTracksUpdateAndStopSeparately() async throws {
         var sessions: [FakeScreenSharingSession] = []
         let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in

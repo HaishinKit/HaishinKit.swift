@@ -71,6 +71,8 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
         let start: Task<Void, Error>
         var consumer: Task<Void, Never>?
         var update: Task<Void, Never>?
+        var refresh: Task<Void, Never>?
+        var latestFrame: CMSampleBuffer?
         init(_ session: any ScreenSharingSession) {
             self.session = session
             start = Task { try await session.start() }
@@ -159,10 +161,24 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
                     await self.stop(id: id)
                 }
             }
-            capture.consumer = Task { [mixer] in
+            capture.consumer = Task { [weak self, weak capture, mixer] in
                 for await frame in session.frames {
-                    guard !Task.isCancelled else { return }
+                    guard let self, let capture, self.captures[id] === capture, !Task.isCancelled else { return }
+                    capture.latestFrame = frame
                     await mixer.append(frame, track: track)
+                }
+            }
+            // SCK may stop producing complete frames for an unchanged window. A bounded
+            // refresh lets newly installed/rebound scene objects receive that still image.
+            capture.refresh = Task { [weak self, weak capture, mixer] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    guard let self, let capture, self.captures[id] === capture else { return }
+                    guard let frame = capture.latestFrame else { continue }
+                    let now = CMClockGetTime(CMClockGetHostTimeClock())
+                    guard now.seconds - frame.presentationTimeStamp.seconds >= 0.5,
+                          let refresh = Self.retimed(frame, at: now) else { continue }
+                    await mixer.append(refresh, track: track)
                 }
             }
             try await capture.start.value
@@ -201,6 +217,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
         sharings.removeAll { $0.id == id }
         capture.consumer?.cancel()
         capture.update?.cancel()
+        capture.refresh?.cancel()
         capture.session.didStop = nil
         if case .change(let pending) = selection, pending == id { selection = nil; pickerPresented = false }
         let operation = Task {
@@ -210,6 +227,8 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
             do { try await capture.session.stop() }
             catch { errorMessage = error.localizedDescription }
             await capture.consumer?.value
+            await capture.refresh?.value
+            capture.latestFrame = nil
             if let frame = Self.blackFrame() { await mixer.append(frame, track: row.track) }
         }
         retiring[id] = (row.track, operation)
@@ -268,7 +287,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
         return String(localized: "Screen sharing · Track \(Int(track))")
     }
 
-    private static func blackFrame() -> CMSampleBuffer? {
+    nonisolated static func blackFrame() -> CMSampleBuffer? {
         var pixel: CVPixelBuffer?
         guard CVPixelBufferCreate(nil, 2, 2, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pixel) == kCVReturnSuccess, let pixel else { return nil }
         CVPixelBufferLockBaseAddress(pixel, [])
@@ -280,6 +299,13 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
         var sample: CMSampleBuffer?
         guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixel, formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample) == noErr else { return nil }
         return sample
+    }
+
+    private static func retimed(_ frame: CMSampleBuffer, at time: CMTime) -> CMSampleBuffer? {
+        var timing = CMSampleTimingInfo(duration: frame.duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        var copy: CMSampleBuffer?
+        guard CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: frame, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &copy) == noErr else { return nil }
+        return copy
     }
 }
 
