@@ -1,6 +1,8 @@
 # 🖥️ macOS example
 
-The Publish screen can record the mixed preview independently of a network connection.
+The Publish screen keeps its preview and scene list visible while the inspector switches between **Publish**, **Inputs**, **Edit**, and **Record**. Selecting a ScreenObject opens Edit. Capture settings, canvas settings, and advanced validation expand on demand. The publish button and recording status remain visible across panels.
+
+Recording the mixed preview does not require a network connection.
 
 ## ⏺️ Recording
 
@@ -10,7 +12,13 @@ Recordings remain in the app's Application Support recordings folder. Use **Open
 
 ## 🎥 USB capture
 
-Inputs are assigned stable track numbers. The first video and audio inputs use track 0; **Add video input** and **Add audio input** create additional tracks. Select a different device for each track. In the scene editor, add a capture input ScreenObject and select its **Video input track** to display each camera. Audio inputs are mixed into 48 kHz stereo; screen sharing replaces video track 0.
+Inputs are assigned stable track numbers. The first video and audio inputs use track 0; **Add video input** and **Add audio input** create additional tracks. Select a different device for each track. In the scene editor, add a capture input ScreenObject and select its **Video input track** to display each camera. Audio inputs are mixed into 48 kHz stereo.
+
+## 🪟 Screen and window sharing
+
+Use **Video source → Add screen or window…** for each display, window, or application you want to share. Each selection gets a separate video track without replacing a camera. Use **Add to scene** on its row to create a capture ScreenObject, then position and resize it in the preview. Each row has its own **Change…** and **Stop** actions; **Stop all sharing** leaves cameras connected.
+
+The scene file preserves ScreenObject track numbers and layout. Sharing targets must be selected again after restarting the app; system capture permissions and window selections are not stored in the scene file. Sharing captures video only; audio continues to use the selected audio inputs. Stops and failures clear that sharing's last image.
 
 Connect a compatible camera or capture card, then select it under **Capture devices → Camera / capture card**. Select the card's HDMI audio separately under **Audio input**. Video and audio may appear under different names. Grant camera and microphone access when requested.
 

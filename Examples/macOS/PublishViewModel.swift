@@ -264,7 +264,7 @@ final class PublishViewModel: ObservableObject {
 
     func startRunning(_ preference: PreferenceViewModel) {
         captureDevices.start()
-        screenCapture.cameraDeviceID = captureDevices.videoID
+        screenCapture.reservedTracks = Set(captureDevices.videoInputs.map(\.id))
         lifecycleRevision += 1
         let operation = lifecycleRevision
         let previousShutdown = shutdownTask
@@ -323,7 +323,6 @@ final class PublishViewModel: ObservableObject {
     func selectVideoInput(_ id: String, preference: PreferenceViewModel) async {
         guard !recording.isActive else { return }
         captureDevices.selectVideo(id)
-        screenCapture.cameraDeviceID = id
         if id != MacCaptureDevices.none, AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             _ = await AVCaptureDevice.requestAccess(for: .video)
         }
@@ -355,6 +354,7 @@ final class PublishViewModel: ObservableObject {
     }
 
     func updateCaptureInputs(_ preference: PreferenceViewModel) {
+        screenCapture.reservedTracks = Set(captureDevices.videoInputs.map(\.id))
         guard source == .camera, sourceIsRunning, !captureIsStarting else { return }
         let previous = inputConfigurationTask
         previous?.cancel()
@@ -364,7 +364,7 @@ final class PublishViewModel: ObservableObject {
             guard !Task.isCancelled, operation == lifecycleRevision, sourceIsRunning else { return }
             captureIssue = await MacCaptureCoordinator.shared.updateInputs(mixer, frameRate: currentFPS.frameRate,
                 useAudioEngine: preference.audioCaptureMode == .audioEngine, microphoneEnabled: captureDevices.audioID != MacCaptureDevices.none,
-                videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID, configureVideo: !screenCapture.isCapturing, additionalVideos: captureDevices.additionalVideos, additionalAudios: captureDevices.additionalAudios)
+                videoDeviceID: captureDevices.videoID, audioDeviceID: captureDevices.audioID, configureVideo: true, additionalVideos: captureDevices.additionalVideos, additionalAudios: captureDevices.additionalAudios)
         }
     }
 
@@ -433,7 +433,7 @@ final class PublishViewModel: ObservableObject {
             mcpFrames.clear()
             await mixer.removeOutput(preview)
             if stoppingSource == .camera { await sceneEditor.stop() }
-            await screenCapture.stop(restoreCamera: false)
+            await screenCapture.stop()
             try? await session?.close()
             await MacCaptureCoordinator.shared.deactivate(mixer)
             await mixer.stopRunning()

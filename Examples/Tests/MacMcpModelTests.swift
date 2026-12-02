@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import HaishinKit
 import RTCHaishinKit
+@preconcurrency import ScreenCaptureKit
 import Testing
 
 struct ModelTestLogger: Sendable { func error<T>(_ value: T) {} }
@@ -266,5 +267,127 @@ let logger = ModelTestLogger()
         #expect(MacCaptureDevices.resolve(MacCaptureDevices.none, type: .audio) == nil)
         restored.selectAudio(MacCaptureDevices.none)
         #expect(!defaults.bool(forKey: "macos.capture.microphoneEnabled"))
+    }
+}
+
+@MainActor private final class FakeScreenSharingSession: ScreenSharingSession {
+    var stream: SCStream? { nil }
+    let frames: AsyncStream<CMSampleBuffer>
+    let continuation: AsyncStream<CMSampleBuffer>.Continuation
+    var didStop: ((Error) -> Void)?
+    var starts = 0, stops = 0, changes = 0
+    var rates: [Int] = []
+    var holdStart = false
+    var started: CheckedContinuation<Void, Never>?
+    var fails = false
+    init() { let channel = AsyncStream<CMSampleBuffer>.makeStream(); frames = channel.stream; continuation = channel.continuation }
+    func start() async throws {
+        starts += 1
+        if holdStart { await withCheckedContinuation { started = $0 } }
+        if fails { throw CocoaError(.fileReadUnknown) }
+    }
+    func update(_ filter: SCContentFilter) async throws { changes += 1 }
+    func setFrameRate(_ value: Int) async throws { rates.append(value) }
+    func stop() async throws { stops += 1; continuation.finish() }
+}
+
+@Suite(.serialized) @MainActor struct MacScreenSharingTests {
+    @Test func independentTracksUpdateAndStopSeparately() async throws {
+        var sessions: [FakeScreenSharingSession] = []
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in
+            let session = FakeScreenSharingSession(); sessions.append(session); return session
+        }
+        source.reservedTracks = [0, 1, 3]
+        await source.add(SCContentFilter()); await source.add(SCContentFilter())
+        #expect(source.sharings.map(\.track) == [2, 4])
+        let first = source.sharings[0].id, second = source.sharings[1].id
+        await source.change(id: second, filter: SCContentFilter())
+        #expect(sessions[0].changes == 0 && sessions[1].changes == 1)
+        source.setFrameRate(60)
+        try await SampleMcpModelHooks.wait { sessions.allSatisfy { $0.rates == [60] } }
+        await source.stop(id: first)
+        #expect(sessions[0].stops == 1 && sessions[1].stops == 0)
+        #expect(source.sharings.map(\.id) == [second])
+        await source.stop()
+        #expect(sessions[1].stops == 1 && !source.isCapturing)
+    }
+
+    @Test func stoppingPendingStartCannotReviveItOrReuseItsTrack() async throws {
+        let pending = FakeScreenSharingSession(); pending.holdStart = true
+        var count = 0
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in
+            count += 1; return count == 1 ? pending : FakeScreenSharingSession()
+        }
+        let adding = Task { await source.add(SCContentFilter()) }
+        try await SampleMcpModelHooks.wait { pending.started != nil }
+        let id = source.sharings[0].id
+        let change = Task { await source.change(id: id, filter: SCContentFilter()) }
+        await Task.yield()
+        let stop = Task { await source.stop(id: id) }
+        try await SampleMcpModelHooks.wait { source.sharings.isEmpty }
+        await source.add(SCContentFilter())
+        #expect(source.sharings.map(\.track) == [2])
+        pending.started?.resume(); pending.started = nil
+        await adding.value; await stop.value
+        await change.value
+        #expect(pending.stops == 1)
+        #expect(pending.changes == 0)
+        #expect(source.sharings.map(\.track) == [2])
+        await source.stop()
+    }
+
+    @Test func oneFailedCaptureDoesNotStopTheOthers() async throws {
+        let first = FakeScreenSharingSession(), failed = FakeScreenSharingSession()
+        failed.fails = true
+        var count = 0
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in count += 1; return count == 1 ? first : failed }
+        await source.add(SCContentFilter()); await source.add(SCContentFilter())
+        #expect(source.sharings.count == 1 && source.isCapturing)
+        #expect(first.stops == 0 && failed.stops == 1 && source.errorMessage != nil)
+        first.didStop?(CocoaError(.fileReadUnknown))
+        try await SampleMcpModelHooks.wait { !source.isCapturing && first.stops == 1 }
+        await source.stop()
+    }
+
+    @Test func shutdownAwaitsStartsAndRejectsLateSelections() async throws {
+        let session = FakeScreenSharingSession(); session.holdStart = true
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in session }
+        let adding = Task { await source.add(SCContentFilter()) }
+        try await SampleMcpModelHooks.wait { session.started != nil }
+        let stop = Task { await source.stop() }
+        try await SampleMcpModelHooks.wait { source.isBusy && source.sharings.isEmpty }
+        let secondStop = Task { await source.stop() }
+        await source.add(SCContentFilter())
+        #expect(source.sharings.isEmpty)
+        session.started?.resume(); session.started = nil
+        await adding.value; await stop.value; await secondStop.value
+        #expect(!source.isBusy && !source.isCapturing && session.stops == 1)
+        await source.add(SCContentFilter())
+        #expect(source.sharings.isEmpty)
+    }
+
+    @Test func cameraAllocationAvoidsSharingTracks() {
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let devices = MacCaptureDevices(defaults: defaults)
+        devices.addInput(.video, excluding: [1, 2, 4])
+        #expect(devices.additionalVideos.map(\.id) == [3])
+    }
+
+    @Test func shutdownWaitsForAnIndividualStopAlreadyInProgress() async throws {
+        let session = FakeScreenSharingSession(); session.holdStart = true
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in session }
+        let adding = Task { await source.add(SCContentFilter()) }
+        try await SampleMcpModelHooks.wait { session.started != nil }
+        let id = source.sharings[0].id
+        let individualStop = Task { await source.stop(id: id) }
+        try await SampleMcpModelHooks.wait { source.sharings.isEmpty }
+        let allStop = Task { await source.stop() }
+        try await SampleMcpModelHooks.wait { source.isBusy }
+        #expect(source.trackIDs == [1])
+        session.started?.resume(); session.started = nil
+        await adding.value; await individualStop.value; await allStop.value
+        #expect(session.stops == 1 && source.trackIDs.isEmpty && !source.isBusy)
     }
 }

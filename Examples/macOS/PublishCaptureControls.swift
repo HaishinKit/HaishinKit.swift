@@ -32,7 +32,7 @@ struct PublishCaptureControls: View {
                 }
             }.disabled(model.source != .camera || recording.isActive || model.captureIsStarting)
             additionalInputs(.audio)
-            Text(String(localized: "Video tracks are selected in each capture ScreenObject. Audio tracks are mixed together. Track 0 is also used for screen sharing."))
+            Text(String(localized: "Video tracks are selected in each capture ScreenObject. Audio tracks are mixed together. Screen sharing uses separate video tracks."))
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button(String(localized: "Refresh inputs")) { devices.refresh(); model.updateCaptureInputs(preference) }
@@ -72,7 +72,7 @@ struct PublishCaptureControls: View {
             }
         }
         .disabled(model.source != .camera || recording.isActive || model.captureIsStarting)
-        Button(type == .video ? String(localized: "Add video input") : String(localized: "Add audio input")) { devices.addInput(type) }
+        Button(type == .video ? String(localized: "Add video input") : String(localized: "Add audio input")) { devices.addInput(type, excluding: type == .video ? model.screenCapture.trackIDs : []) }
             .disabled(model.source != .camera || recording.isActive || model.captureIsStarting || inputs.count >= 254)
     }
 }
@@ -81,7 +81,7 @@ struct PublishRecordingControls: View {
     @ObservedObject var model: PublishViewModel
     @ObservedObject var recording: MacRecordingController
     @ObservedObject var devices: MacCaptureDevices
-    @State private var includeAudio = true
+    @Binding var includeAudio: Bool
 
     private var audioAvailable: Bool {
         model.source == .testSignal || (devices.audioAuthorized && devices.audioInputs.contains { input in

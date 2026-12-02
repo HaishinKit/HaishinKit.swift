@@ -645,9 +645,10 @@ final class SceneEditorModel: ObservableObject {
         }
     }
 
-    func addLayer(_ kind: StudioLayer.Kind, file: URL? = nil) {
+    func addLayer(_ kind: StudioLayer.Kind, file: URL? = nil, inputTrack: UInt8? = nil) {
         perform {
             var layer = StudioLayer(kind: kind, name: kind.title)
+            if kind == .input { layer.inputTrack = inputTrack }
             var importedFile: URL?
             var committed = false
             defer { if !committed, let importedFile { try? FileManager.default.removeItem(at: importedFile) } }

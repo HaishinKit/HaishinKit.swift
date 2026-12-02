@@ -54,5 +54,6 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
         .product(name: "MCPHaishinKit", package: "MCPHaishinKit")
     ])], swiftLanguageModes: [.v5])
   SWIFT
-  Dir.chdir(directory) { abort 'macOS MCP model regression tests failed.' unless system('swift', 'test') }
+  arguments = ENV['HAISHINKIT_MODEL_BUILD_PATH'] ? ['--scratch-path', ENV.fetch('HAISHINKIT_MODEL_BUILD_PATH')] : []
+  Dir.chdir(directory) { abort 'macOS MCP model regression tests failed.' unless system('swift', 'test', *arguments) }
 end

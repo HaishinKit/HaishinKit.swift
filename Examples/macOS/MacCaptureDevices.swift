@@ -21,9 +21,9 @@ final class MacCaptureDevices: ObservableObject {
         revision += 1
     }
 
-    func addInput(_ type: AVMediaType) {
+    func addInput(_ type: AVMediaType, excluding: Set<UInt8> = []) {
         var inputs = type == .video ? additionalVideos : additionalAudios
-        guard let track = (1...254).map({ UInt8($0) }).first(where: { id in !inputs.contains { $0.id == id } }) else { return }
+        guard let track = (1...254).map({ UInt8($0) }).first(where: { id in !excluding.contains(id) && !inputs.contains { $0.id == id } }) else { return }
         inputs.append(Input(id: track, deviceID: Self.none))
         setAdditional(inputs, type: type)
     }

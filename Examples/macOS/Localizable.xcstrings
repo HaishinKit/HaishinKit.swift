@@ -3712,6 +3712,256 @@
           }
         }
       }
+    },
+    "Video tracks are selected in each capture ScreenObject. Audio tracks are mixed together. Screen sharing uses separate video tracks.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像トラックは各キャプチャーScreenObjectで選択します。音声トラックはミックスされます。画面共有は別の映像トラックを使用します。"
+          }
+        }
+      }
+    },
+    "No free video input track is available.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用できる映像入力トラックがありません。"
+          }
+        }
+      }
+    },
+    "Window": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィンドウ"
+          }
+        }
+      }
+    },
+    "Display %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスプレイ%lld"
+          }
+        }
+      }
+    },
+    "Screen sharing · Track %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面共有・トラック%lld"
+          }
+        }
+      }
+    },
+    "Share multiple screens and windows": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複数の画面・ウィンドウを共有"
+          }
+        }
+      }
+    },
+    "Add screen or window…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面・ウィンドウを追加…"
+          }
+        }
+      }
+    },
+    "Starting sharing…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有を開始中…"
+          }
+        }
+      }
+    },
+    "Add to scene": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンへ追加"
+          }
+        }
+      }
+    },
+    "Change…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更…"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
+          }
+        }
+      }
+    },
+    "Stop all sharing": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての共有を停止"
+          }
+        }
+      }
+    },
+    "Stopping sharing…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有を停止中…"
+          }
+        }
+      }
+    },
+    "Each shared screen or window has its own video track. Add it to the scene to display it. Cameras stay connected; audio comes from the selected audio inputs.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有ごとに映像トラックを割り当てます。「シーンへ追加」で配置できます。カメラは接続を維持し、音声は選択した音声入力から取り込みます。"
+          }
+        }
+      }
+    },
+    "Publish controls": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信の操作"
+          }
+        }
+      }
+    },
+    "Inputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力"
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編集"
+          }
+        }
+      }
+    },
+    "Record": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画"
+          }
+        }
+      }
+    },
+    "Advanced validation": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "詳細な検証"
+          }
+        }
+      }
+    },
+    "Capture settings": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャプチャー設定"
+          }
+        }
+      }
+    },
+    "Canvas and mixer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャンバスとミキサー"
+          }
+        }
+      }
+    },
+    "Check capture inputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力デバイスを確認"
+          }
+        }
+      }
+    },
+    "Recording needs attention": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画の状態を確認"
+          }
+        }
+      }
+    },
+    "Recording active": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画中"
+          }
+        }
+      }
+    },
+    "Capture inputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャプチャー入力"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
