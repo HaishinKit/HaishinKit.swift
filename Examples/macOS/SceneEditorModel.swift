@@ -52,6 +52,11 @@ struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     var webURL: String?
     var webHTML: String?
     var webFrameRate: Int?
+    var inputTrack: UInt8?
+    var captureTrack: UInt8 {
+        get { inputTrack ?? snapshotData.flatMap { try? JSONDecoder().decode(ScreenObjectSnapshot.self, from: $0).elements["track"] }.flatMap { UInt8($0) } ?? 0 }
+        set { inputTrack = newValue }
+    }
 
     var webPageSettings: StudioWebPageSettings {
         get {
@@ -153,7 +158,8 @@ private final class StudioSceneRenderer {
                     }
                     return elements
                 }
-                if installedSceneID == scene.id, let existing = objects[layer.id] {
+                if installedSceneID == scene.id, let existing = objects[layer.id],
+                   !(layer.kind == .input && (existing as? VideoScreenObject)?.track != layer.captureTrack) {
                     replacement[layer.id] = existing
                     for node in Self.nodes(resolved) { replacementEffects[node.id] = effects[node.id] }
                     continue
@@ -228,6 +234,7 @@ private final class StudioSceneRenderer {
     }
 
     private func apply(_ layer: StudioLayer, to object: ScreenObject) {
+        if layer.kind == .input, let video = object as? VideoScreenObject { video.track = layer.captureTrack }
         object.isVisible = sceneVisible && layer.visible && layer.kind != .unsupported
         object.size = CGSize(width: layer.width, height: layer.height)
         if layer.keepsImageAspectRatio, let image = object as? ImageScreenObject, let extent = image.ciImage?.extent,
@@ -639,9 +646,10 @@ final class SceneEditorModel: ObservableObject {
         }
     }
 
-    func addLayer(_ kind: StudioLayer.Kind, file: URL? = nil) {
+    func addLayer(_ kind: StudioLayer.Kind, file: URL? = nil, inputTrack: UInt8? = nil) {
         perform {
             var layer = StudioLayer(kind: kind, name: kind.title)
+            if kind == .input { layer.inputTrack = inputTrack }
             var importedFile: URL?
             var committed = false
             defer { if !committed, let importedFile { try? FileManager.default.removeItem(at: importedFile) } }
@@ -734,7 +742,13 @@ final class SceneEditorModel: ObservableObject {
             var candidate = self.scene
             candidate.layers[index] = layer
             try SceneFileDocument.validate(SceneSnapshotCodec.snapshot(candidate), resources: [:], allowMissingResources: true)
-            await self.renderer.update(layer)
+            if layer.kind == .input, previous.captureTrack != layer.captureTrack {
+                // Replace only the rebound input; the installer retains other objects,
+                // including playing assets, and preserves their composition order.
+                try await self.renderer.install(candidate, mediaDirectory: self.mediaDirectory)
+            } else {
+                await self.renderer.update(layer)
+            }
             self.scenes[self.sceneIndex].layers[index] = layer
         }
     }

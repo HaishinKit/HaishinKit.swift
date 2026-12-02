@@ -1,7 +1,10 @@
 import AppKit
+@preconcurrency import AVFoundation
 import Foundation
+import CoreImage
 import HaishinKit
 import RTCHaishinKit
+@preconcurrency import ScreenCaptureKit
 import Testing
 
 struct ModelTestLogger: Sendable { func error<T>(_ value: T) {} }
@@ -13,6 +16,14 @@ let logger = ModelTestLogger()
     static var cameraWaiting = false, recordWaiting = false, shutdownWaiting = false
     static var holdCamera = false, holdRecord = false, holdStop = false
     static var camera: CheckedContinuation<Void,Never>?, record: CheckedContinuation<Void,Never>?, shutdown: CheckedContinuation<Void,Never>?
+    static var holdInputs = false, inputsWaiting = false, holdCanvas = false, canvasWaiting = false
+    static var inputs: CheckedContinuation<Void, Never>?, canvas: CheckedContinuation<Void, Never>?
+    static func beforeInputConfiguration() async {
+        if holdInputs { inputsWaiting = true; await withCheckedContinuation { inputs = $0 }; inputsWaiting = false }
+    }
+    static func beforePreviewCanvas() async {
+        if holdCanvas { canvasWaiting = true; await withCheckedContinuation { canvas = $0 }; canvasWaiting = false }
+    }
     static func makeEditor(_ mixer: MediaMixer) -> SceneEditorModel {
         SceneEditorModel(mixer:mixer,defaults:defaults,sceneDirectory:root.appendingPathComponent("Scenes"),mediaDirectory:root.appendingPathComponent("Media"))
     }
@@ -104,4 +115,437 @@ let logger = ModelTestLogger()
         await model.awaitTestedShutdown()
     }
 
+    @Test func previewCannotStartWhileSignalRecorderIsStarting() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        try await model.setSource(.testSignal, preference: preference)
+        SampleMcpModelHooks.holdRecord = true
+        let start = Task { try await model.recordSignal(start: true) }
+        try await SampleMcpModelHooks.wait { SampleMcpModelHooks.recordWaiting }
+        #expect(!model.canRecordPreview)
+        await model.startPreviewRecording(includeAudio: true)
+        #expect(!model.recording.isActive)
+        SampleMcpModelHooks.record?.resume(); SampleMcpModelHooks.record = nil
+        _ = try? await start.value
+        SampleMcpModelHooks.holdRecord = false
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+    }
+
+    @Test func noConfiguredAudioStillSavesVideo() async throws {
+        _ = NSApplication.shared
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        model.startRunning(preference)
+        try await SampleMcpModelHooks.wait { model.testedRunning && !model.captureIsStarting }
+        #expect(model.configuredAudioTracks.isEmpty && !model.canRecordAudio)
+        var settings = await model.mixer.videoMixerSettings; settings.mode = .offscreen
+        await model.mixer.setVideoMixerSettings(settings)
+        let screen = await model.mixer.screen
+        await Task { @ScreenActor in
+            screen.size = CGSize(width: 320, height: 180)
+            let signal = TestSignalScreenObject(); signal.size = screen.size
+            try? screen.addChild(signal)
+        }.value
+        await model.mixer.startRunning()
+        await model.startPreviewRecording(includeAudio: true)
+        try await SampleMcpModelHooks.wait { model.recording.state == .recording }
+        try await Task.sleep(for: .seconds(1))
+        // Requesting camera access while recording must not restart this source.
+        model.requestCameraAccess(preference)
+        #expect(model.recording.state == .recording && model.testedRunning)
+        await model.recording.finish()
+        let url = try #require(model.recording.latestFile)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).isEmpty)
+        #expect(try await !AVURLAsset(url: url).loadTracks(withMediaType: .video).isEmpty)
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+    }
+
+    @Test func inputChangesDuringRecordingPreparationCannotUseStaleAudioState() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        model.startRunning(preference)
+        try await SampleMcpModelHooks.wait { model.testedRunning && !model.captureIsStarting }
+        model.setTestedAudioTracks([0])
+        #expect(model.canRecordAudio && model.canRecordPreview)
+        SampleMcpModelHooks.holdCanvas = true
+        let recording = Task { await model.startPreviewRecording(includeAudio: true) }
+        try await SampleMcpModelHooks.wait { SampleMcpModelHooks.canvasWaiting }
+        SampleMcpModelHooks.holdInputs = true
+        model.updateCaptureInputs(preference)
+        #expect(!model.canRecordPreview && !model.canRecordAudio)
+        try await SampleMcpModelHooks.wait { SampleMcpModelHooks.inputsWaiting }
+        SampleMcpModelHooks.canvas?.resume(); SampleMcpModelHooks.canvas = nil
+        await recording.value
+        #expect(!model.recording.isActive)
+        SampleMcpModelHooks.inputs?.resume(); SampleMcpModelHooks.inputs = nil
+        await model.awaitTestedInputs()
+        SampleMcpModelHooks.holdInputs = false; SampleMcpModelHooks.holdCanvas = false
+        #expect(!model.canRecordAudio && model.canRecordPreview)
+        model.stopRunning(); await model.awaitTestedShutdown()
+    }
+
+}
+
+@Suite(.serialized) @MainActor struct MacRecordingTests {
+    @Test func cancelledStartDoesNotLeaveRecordingActive() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recording = MacRecordingController(directory: directory)
+        recording.start(mixer: MediaMixer(), size: CGSize(width: 320, height: 180), audio: false, dynamicRange: .sdr)
+        await recording.finish()
+        #expect(!recording.isActive)
+        #expect(recording.latestFile == nil)
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty) ?? true)
+    }
+
+    @Test func recordingWithoutFramesReportsFailure() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recording = MacRecordingController(directory: directory)
+        recording.start(mixer: MediaMixer(), size: CGSize(width: 320, height: 180), audio: false, dynamicRange: .sdr)
+        try await SampleMcpModelHooks.wait { recording.state == .recording }
+        await recording.finish()
+        #expect(!recording.isActive)
+        #expect(recording.latestFile == nil)
+        #expect(recording.issue != nil)
+    }
+
+    @Test func recordsCanvasAndStereoAudioThenVideoOnly() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let mixer = MediaMixer(multiTrackAudioMixingEnabled: true)
+        var video = await mixer.videoMixerSettings; video.mode = .offscreen
+        await mixer.setVideoMixerSettings(video)
+        await mixer.setAudioMixerSettings(.init(sampleRate: 48_000, channels: 2))
+        let screen = await mixer.screen
+        await Task { @ScreenActor in
+            screen.size = CGSize(width: 320, height: 180)
+            let object = TestSignalScreenObject(); object.size = screen.size
+            try? screen.addChild(object)
+        }.value
+        await mixer.startRunning()
+        let signal = ExampleTestSignal()
+        try signal.start(mixer: mixer)
+        // A second, independently clocked mono input exercises resampling and actual summation.
+        let secondInput = Task {
+            let format = AVAudioFormat(standardFormatWithSampleRate: 96_000, channels: 1)!
+            let start = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            let clock = ContinuousClock()
+            let started = clock.now
+            var frame: Int64 = 0
+            while !Task.isCancelled {
+                let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 960)!
+                buffer.frameLength = 960
+                for index in 0..<960 {
+                    buffer.floatChannelData![0][index] = Float(sin(2 * .pi * 1320 * Double(frame * 960 + Int64(index)) / 96_000) * 0.08)
+                }
+                await mixer.append(buffer, when: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: start + Double(frame) / 100), sampleTime: frame * 960, atRate: 96_000), track: 3)
+                frame += 1
+                do { try await clock.sleep(until: started.advanced(by: .milliseconds(frame * 10))) } catch { return }
+            }
+        }
+        defer { secondInput.cancel() }
+        let recording = MacRecordingController(directory: directory)
+        var previous: URL?
+        for audio in [true, false] {
+            recording.start(mixer: mixer, size: CGSize(width: 320, height: 180), audio: audio, dynamicRange: .sdr)
+            try await SampleMcpModelHooks.wait { recording.state == .recording }
+            try await Task.sleep(for: .seconds(2))
+            if audio {
+                await MacRecordingController.finishActiveRecordings()
+            } else {
+                signal.stop()
+                await mixer.stopRunning()
+                try await SampleMcpModelHooks.wait { !recording.isActive }
+            }
+            let url = try #require(recording.latestFile)
+            #expect(url != previous)
+            #expect((recording.issue == nil) == audio)
+            let asset = AVURLAsset(url: url)
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let track = try #require(tracks.first)
+            #expect(try await track.load(.naturalSize) == CGSize(width: 320, height: 180))
+            let formats = try await track.load(.formatDescriptions)
+            #expect(formats.first.map(CMFormatDescriptionGetMediaSubType) == kCMVideoCodecType_H264)
+            let videoReader = try AVAssetReader(asset: asset)
+            let decodedVideo = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+            videoReader.add(decodedVideo); #expect(videoReader.startReading())
+            var firstImage: Data?; var moving = false
+            while let sample = decodedVideo.copyNextSampleBuffer(), let image = sample.imageBuffer {
+                CVPixelBufferLockBaseAddress(image, .readOnly)
+                let pixels = Data(bytes: CVPixelBufferGetBaseAddress(image)!, count: CVPixelBufferGetBytesPerRow(image) * CVPixelBufferGetHeight(image))
+                CVPixelBufferUnlockBaseAddress(image, .readOnly)
+                if let firstImage, firstImage != pixels { moving = true; break }
+                firstImage = pixels
+            }
+            #expect(moving)
+            videoReader.cancelReading()
+            let audios = try await asset.loadTracks(withMediaType: .audio)
+            #expect(audios.isEmpty == !audio)
+            if let audioTrack = audios.first {
+                let descriptions = try await audioTrack.load(.formatDescriptions)
+                let audioDescription = try #require(descriptions.first)
+                let format = try #require(CMAudioFormatDescriptionGetStreamBasicDescription(audioDescription)).pointee
+                #expect(format.mSampleRate == 48_000 && format.mChannelsPerFrame == 2)
+                let reader = try AVAssetReader(asset: asset)
+                let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: [
+                    AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsNonInterleaved: false
+                ])
+                reader.add(output); #expect(reader.startReading())
+                var power: Double = 0; var samples = 0
+                var sine: Double = 0; var cosine: Double = 0; var frames = 0
+                var secondToneAmplitude: Double = 0
+                while let sample = output.copyNextSampleBuffer(), let block = sample.dataBuffer {
+                    let length = CMBlockBufferGetDataLength(block)
+                    var values = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+                    _ = values.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+                    power += values.reduce(0) { $0 + Double($1 * $1) }; samples += values.count
+                    for index in stride(from: 0, to: values.count, by: 2) {
+                        let phase = 2 * Double.pi * 1320 * Double(frames) / 48_000
+                        sine += Double(values[index]) * sin(phase)
+                        cosine += Double(values[index]) * cos(phase)
+                        frames += 1
+                        if frames == 4800 {
+                            secondToneAmplitude = max(secondToneAmplitude, 2 * hypot(sine, cosine) / Double(frames))
+                            frames = 0; sine = 0; cosine = 0
+                        }
+                    }
+                }
+                #expect(samples > 0 && power / Double(max(1, samples)) > 0.00001)
+                #expect(secondToneAmplitude > 0.01)
+            }
+            previous = url
+        }
+        signal.stop()
+        await mixer.stopRunning()
+    }
+
+    @Test func deviceChoicesSurviveReopeningWithoutImplicitFallback() {
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let devices = MacCaptureDevices(defaults: defaults)
+        devices.selectAudio("disconnected-usb-audio"); devices.selectVideo("disconnected-usb-video")
+        devices.addInput(.video); devices.addInput(.audio)
+        devices.setAdditional([.init(id: 1, deviceID: "second-camera"), .init(id: 3, deviceID: "third-camera")], type: .video)
+        devices.setAdditional([.init(id: 2, deviceID: "second-microphone")], type: .audio)
+        let restored = MacCaptureDevices(defaults: defaults)
+        #expect(restored.audioID == "disconnected-usb-audio")
+        #expect(restored.videoID == "disconnected-usb-video")
+        #expect(restored.videoInputs.map(\.id) == [0, 1, 3])
+        #expect(restored.audioInputs.map(\.id) == [0, 2])
+        #expect(restored.additionalAudios.first?.deviceID == "second-microphone")
+        var layer = StudioLayer(kind: .input, name: "Camera 3")
+        layer.captureTrack = 3
+        let node = try? SceneSnapshotCodec.node(layer)
+        #expect(node?.elements["track"] == "3")
+        layer.snapshotData = node.flatMap { try? SceneSnapshotCodec.encode($0) }; layer.inputTrack = nil
+        #expect(layer.captureTrack == 3)
+        #expect(MacCaptureDevices.resolve(MacCaptureDevices.none, type: .audio) == nil)
+        restored.selectAudio(MacCaptureDevices.none)
+        #expect(!defaults.bool(forKey: "macos.capture.microphoneEnabled"))
+    }
+}
+
+@MainActor private final class FakeScreenSharingSession: ScreenSharingSession {
+    var stream: SCStream? { nil }
+    let frames: AsyncStream<ScreenSharingFrame>
+    let continuation: AsyncStream<ScreenSharingFrame>.Continuation
+    var didStop: ((Error) -> Void)?
+    var starts = 0, stops = 0, changes = 0
+    var rates: [Int] = []
+    var holdStart = false
+    var started: CheckedContinuation<Void, Never>?
+    var fails = false
+    init() { let channel = AsyncStream<ScreenSharingFrame>.makeStream(); frames = channel.stream; continuation = channel.continuation }
+    func start() async throws {
+        starts += 1
+        if holdStart { await withCheckedContinuation { started = $0 } }
+        if fails { throw CocoaError(.fileReadUnknown) }
+    }
+    func update(_ filter: SCContentFilter) async throws { changes += 1 }
+    func setFrameRate(_ value: Int) async throws { rates.append(value) }
+    func stop() async throws { stops += 1; continuation.finish() }
+}
+
+private final class CompositionColorProbe: MediaMixerOutput, @unchecked Sendable {
+    let videoTrackId: UInt8? = .max
+    let audioTrackId: UInt8? = nil
+    private let lock = NSLock()
+    private let context = CIContext(options: [.cacheIntermediates: false])
+    private var latest: (blue: UInt8, green: UInt8, red: UInt8)?
+    var color: (blue: UInt8, green: UInt8, red: UInt8)? { lock.lock(); defer { lock.unlock() }; return latest }
+    func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
+        guard let image = sampleBuffer.imageBuffer else { return }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes {
+            context.render(CIImage(cvPixelBuffer: image), toBitmap: $0.baseAddress!, rowBytes: 4,
+                           bounds: CGRect(x: CVPixelBufferGetWidth(image) / 2, y: CVPixelBufferGetHeight(image) / 2, width: 1, height: 1),
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+        }
+        lock.lock(); latest = (pixel[2], pixel[1], pixel[0]); lock.unlock()
+    }
+    func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
+    func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {}
+}
+
+@Suite(.serialized) @MainActor struct MacScreenSharingTests {
+    @Test func staticSharingSurvivesLateLayerInstallationAndTrackRebinding() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: name) }
+        let mixer = MediaMixer()
+        let editor = SceneEditorModel(mixer: mixer, defaults: defaults, sceneDirectory: root.appendingPathComponent("Scenes"), mediaDirectory: root.appendingPathComponent("Media"))
+        await editor.start()
+        // SwiftPM's test runner does not bundle the sample app's Lottie asset.
+        if let cat = editor.scene.layers.first(where: { $0.kind == .cat }) {
+            editor.errorMessage = nil
+            editor.removeLayer(cat.id); await editor.waitForOperation()
+        }
+        try #require(editor.errorMessage == nil)
+        let screen = await mixer.screen
+        let siblingID = editor.scene.layers[0].id
+        let sibling = await Task { @ScreenActor in screen.findById(siblingID) }.value
+        var settings = await mixer.videoMixerSettings; settings.mode = .offscreen
+        await mixer.setVideoMixerSettings(settings)
+        await mixer.startRunning()
+        let probe = CompositionColorProbe(); await mixer.addOutput(probe)
+        let session = FakeScreenSharingSession()
+        let source = ScreenCaptureSource(mixer: mixer) { _, _ in session }
+        await source.add(SCContentFilter())
+        let frame = try #require(ScreenCaptureSource.blackFrame()), image = try #require(frame.imageBuffer)
+        CVPixelBufferLockBaseAddress(image, [])
+        for y in 0..<CVPixelBufferGetHeight(image) {
+            let row = CVPixelBufferGetBaseAddress(image)!.advanced(by: y * CVPixelBufferGetBytesPerRow(image)).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<CVPixelBufferGetWidth(image) { row[x * 4] = 255; row[x * 4 + 3] = 255 }
+        }
+        CVPixelBufferUnlockBaseAddress(image, [])
+        session.continuation.yield(.image(frame)) // An unchanged window produces just one complete frame.
+        try await Task.sleep(for: .milliseconds(100))
+        editor.addLayer(.input, inputTrack: 1); await editor.waitForOperation()
+        var layer = try #require(editor.selectedLayer)
+        layer.x = 0; layer.y = 0; layer.width = 1280; layer.height = 720
+        editor.updateLayer(layer); await editor.waitForOperation()
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 0) > 200 && (probe.color?.red ?? 255) < 40 }
+        layer.captureTrack = 7
+        editor.updateLayer(layer); await editor.waitForOperation()
+        #expect(await Task { @ScreenActor in screen.findById(siblingID) === sibling }.value)
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 255) < 40 }
+        layer.captureTrack = 1
+        editor.updateLayer(layer); await editor.waitForOperation()
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 0) > 200 }
+        session.continuation.yield(.blank)
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 255) < 40 }
+        // Explicit display blanking must not replay its old desktop into a new object.
+        layer.captureTrack = 7; editor.updateLayer(layer); await editor.waitForOperation()
+        layer.captureTrack = 1; editor.updateLayer(layer); await editor.waitForOperation()
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect((probe.color?.blue ?? 255) < 40)
+        await source.stop()
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 255) < 40 }
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect((probe.color?.blue ?? 255) < 40)
+        await editor.stop(); await mixer.removeOutput(probe); await mixer.stopRunning()
+    }
+    @Test func independentTracksUpdateAndStopSeparately() async throws {
+        var sessions: [FakeScreenSharingSession] = []
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in
+            let session = FakeScreenSharingSession(); sessions.append(session); return session
+        }
+        source.reservedTracks = [0, 1, 3]
+        await source.add(SCContentFilter()); await source.add(SCContentFilter())
+        #expect(source.sharings.map(\.track) == [2, 4])
+        let first = source.sharings[0].id, second = source.sharings[1].id
+        await source.change(id: second, filter: SCContentFilter())
+        #expect(sessions[0].changes == 0 && sessions[1].changes == 1)
+        source.setFrameRate(60)
+        try await SampleMcpModelHooks.wait { sessions.allSatisfy { $0.rates == [60] } }
+        await source.stop(id: first)
+        #expect(sessions[0].stops == 1 && sessions[1].stops == 0)
+        #expect(source.sharings.map(\.id) == [second])
+        await source.stop()
+        #expect(sessions[1].stops == 1 && !source.isCapturing)
+    }
+
+    @Test func stoppingPendingStartCannotReviveItOrReuseItsTrack() async throws {
+        let pending = FakeScreenSharingSession(); pending.holdStart = true
+        var count = 0
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in
+            count += 1; return count == 1 ? pending : FakeScreenSharingSession()
+        }
+        let adding = Task { await source.add(SCContentFilter()) }
+        try await SampleMcpModelHooks.wait { pending.started != nil }
+        let id = source.sharings[0].id
+        let change = Task { await source.change(id: id, filter: SCContentFilter()) }
+        await Task.yield()
+        let stop = Task { await source.stop(id: id) }
+        try await SampleMcpModelHooks.wait { source.sharings.isEmpty }
+        await source.add(SCContentFilter())
+        #expect(source.sharings.map(\.track) == [2])
+        pending.started?.resume(); pending.started = nil
+        await adding.value; await stop.value
+        await change.value
+        #expect(pending.stops == 1)
+        #expect(pending.changes == 0)
+        #expect(source.sharings.map(\.track) == [2])
+        await source.stop()
+    }
+
+    @Test func oneFailedCaptureDoesNotStopTheOthers() async throws {
+        let first = FakeScreenSharingSession(), failed = FakeScreenSharingSession()
+        failed.fails = true
+        var count = 0
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in count += 1; return count == 1 ? first : failed }
+        await source.add(SCContentFilter()); await source.add(SCContentFilter())
+        #expect(source.sharings.count == 1 && source.isCapturing)
+        #expect(first.stops == 0 && failed.stops == 1 && source.errorMessage != nil)
+        first.didStop?(CocoaError(.fileReadUnknown))
+        try await SampleMcpModelHooks.wait { !source.isCapturing && first.stops == 1 }
+        await source.stop()
+    }
+
+    @Test func shutdownAwaitsStartsAndRejectsLateSelections() async throws {
+        let session = FakeScreenSharingSession(); session.holdStart = true
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in session }
+        let adding = Task { await source.add(SCContentFilter()) }
+        try await SampleMcpModelHooks.wait { session.started != nil }
+        let stop = Task { await source.stop() }
+        try await SampleMcpModelHooks.wait { source.isBusy && source.sharings.isEmpty }
+        let secondStop = Task { await source.stop() }
+        await source.add(SCContentFilter())
+        #expect(source.sharings.isEmpty)
+        session.started?.resume(); session.started = nil
+        await adding.value; await stop.value; await secondStop.value
+        #expect(!source.isBusy && !source.isCapturing && session.stops == 1)
+        await source.add(SCContentFilter())
+        #expect(source.sharings.isEmpty)
+    }
+
+    @Test func cameraAllocationAvoidsSharingTracks() {
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let devices = MacCaptureDevices(defaults: defaults)
+        devices.addInput(.video, excluding: [1, 2, 4])
+        #expect(devices.additionalVideos.map(\.id) == [3])
+    }
+
+    @Test func shutdownWaitsForAnIndividualStopAlreadyInProgress() async throws {
+        let session = FakeScreenSharingSession(); session.holdStart = true
+        let source = ScreenCaptureSource(mixer: MediaMixer()) { _, _ in session }
+        let adding = Task { await source.add(SCContentFilter()) }
+        try await SampleMcpModelHooks.wait { session.started != nil }
+        let id = source.sharings[0].id
+        let individualStop = Task { await source.stop(id: id) }
+        try await SampleMcpModelHooks.wait { source.sharings.isEmpty }
+        let allStop = Task { await source.stop() }
+        try await SampleMcpModelHooks.wait { source.isBusy }
+        #expect(source.trackIDs == [1])
+        session.started?.resume(); session.started = nil
+        await adding.value; await individualStop.value; await allStop.value
+        #expect(session.stops == 1 && source.trackIDs.isEmpty && !source.isBusy)
+    }
 }

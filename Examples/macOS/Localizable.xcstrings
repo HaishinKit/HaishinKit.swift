@@ -3262,6 +3262,756 @@
           }
         }
       }
+    },
+    "Recording": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画"
+          }
+        }
+      }
+    },
+    "Record the mixed preview with StreamRecorder": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "StreamRecorderで合成プレビューを録画"
+          }
+        }
+      }
+    },
+    "Record preview": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレビューを録画"
+          }
+        }
+      }
+    },
+    "Stop recording": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画を停止"
+          }
+        }
+      }
+    },
+    "Include audio": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声を含める"
+          }
+        }
+      }
+    },
+    "Recording ready": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画を保存しました"
+          }
+        }
+      }
+    },
+    "Save recording as…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画を別名で保存…"
+          }
+        }
+      }
+    },
+    "Open recordings folder": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画フォルダーを開く"
+          }
+        }
+      }
+    },
+    "No audio input is enabled. The recording will contain video only.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力が無効のため、映像のみ録画します。"
+          }
+        }
+      }
+    },
+    "MP4 · H.264 / AAC · SDR. Recording is independent of publishing. Files are retained in the app's recordings folder; save a copy to export.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MP4・H.264 / AAC・SDR。配信とは独立して録画します。録画はアプリの録画フォルダーに残ります。別名で保存すると書き出せます。"
+          }
+        }
+      }
+    },
+    "Recording currently supports SDR. Turn off Mixer HDR before recording.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画は現在SDRに対応しています。録画前にMixer HDRをオフにしてください。"
+          }
+        }
+      }
+    },
+    "Recording requires even canvas dimensions from 2 to 8192 pixels.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画には2〜8192ピクセルの偶数のキャンバス幅・高さが必要です。"
+          }
+        }
+      }
+    },
+    "Recording failed: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画に失敗しました: %@"
+          }
+        }
+      }
+    },
+    "Couldn't finish recording. Check that the selected video and audio inputs are producing samples. %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画を確定できませんでした。選択した映像・音声が入力されているか確認してください。%@"
+          }
+        }
+      }
+    },
+    "Couldn't export recording: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画を書き出せませんでした: %@"
+          }
+        }
+      }
+    },
+    "Capture devices": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャプチャーデバイス"
+          }
+        }
+      }
+    },
+    "Choose video and audio separately": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像と音声をそれぞれ選択"
+          }
+        }
+      }
+    },
+    "Camera / capture card": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラ／キャプチャーボード"
+          }
+        }
+      }
+    },
+    "Audio input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力"
+          }
+        }
+      }
+    },
+    "No video input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像入力なし"
+          }
+        }
+      }
+    },
+    "No audio input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力なし"
+          }
+        }
+      }
+    },
+    "System default": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムのデフォルト"
+          }
+        }
+      }
+    },
+    "Selected input is disconnected": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した入力は接続されていません"
+          }
+        }
+      }
+    },
+    "Refresh inputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力一覧を更新"
+          }
+        }
+      }
+    },
+    "Monitor audio on this Mac": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このMacで音声をモニター"
+          }
+        }
+      }
+    },
+    "Select the capture card's audio input to hear HDMI sound. Monitoring uses the Mac's current output; use headphones when monitoring a microphone.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HDMIの音を聞くにはキャプチャーボードの音声入力を選択します。モニターはMacの現在の出力先を使います。マイクのモニターにはヘッドフォンを使ってください。"
+          }
+        }
+      }
+    },
+    "Selected camera is unavailable or access is not granted.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したカメラが利用できないか、アクセスが許可されていません。"
+          }
+        }
+      }
+    },
+    "Selected audio input is unavailable or access is not granted.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した音声入力が利用できないか、アクセスが許可されていません。"
+          }
+        }
+      }
+    },
+    "Audio input: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力: %@"
+          }
+        }
+      }
+    },
+    "The selected audio input is unavailable. Try AVCaptureSession in Settings → Capture.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した音声入力を利用できません。設定 → キャプチャーでAVCaptureSessionを試してください。"
+          }
+        }
+      }
+    },
+    "Recording stopped because the capture source stopped.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力ソースが停止したため、録画を停止しました。"
+          }
+        }
+      }
+    },
+    "Enable audio input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力を有効にする"
+          }
+        }
+      }
+    },
+    "Audio input capture": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力のキャプチャー方式"
+          }
+        }
+      }
+    },
+    "Applied when the publisher opens. Audio Engine keeps audio input separate from camera capture.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信画面を開いたときに反映されます。Audio Engineは音声入力をカメラのキャプチャーと分離します。"
+          }
+        }
+      }
+    },
+    "Camera / audio input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラ／音声入力"
+          }
+        }
+      }
+    },
+    "Go live sends the preview and the selected audio input.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレビューと選択した音声入力を配信します。"
+          }
+        }
+      }
+    },
+    "Choose content in the macOS sharing picker. Audio comes from the selected audio input.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOSの共有ピッカーで対象を選択します。音声は選択した音声入力から取り込みます。"
+          }
+        }
+      }
+    },
+    "A device can only be assigned to one input track.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じデバイスを複数の入力トラックへ割り当てることはできません。"
+          }
+        }
+      }
+    },
+    "Video tracks are selected in each capture ScreenObject. Audio tracks are mixed together. Track 0 is also used for screen sharing.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像トラックは各キャプチャーScreenObjectで選択します。音声トラックはミックスされます。トラック0は画面共有にも使用します。"
+          }
+        }
+      }
+    },
+    "Track %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "トラック%lld"
+          }
+        }
+      }
+    },
+    "Video input track: %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像入力トラック：%lld"
+          }
+        }
+      }
+    },
+    "No input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力なし"
+          }
+        }
+      }
+    },
+    "Remove input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力を削除"
+          }
+        }
+      }
+    },
+    "Add video input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像入力を追加"
+          }
+        }
+      }
+    },
+    "Add audio input": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力を追加"
+          }
+        }
+      }
+    },
+    "Video tracks are selected in each capture ScreenObject. Audio tracks are mixed together. Screen sharing uses separate video tracks.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像トラックは各キャプチャーScreenObjectで選択します。音声トラックはミックスされます。画面共有は別の映像トラックを使用します。"
+          }
+        }
+      }
+    },
+    "No free video input track is available.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用できる映像入力トラックがありません。"
+          }
+        }
+      }
+    },
+    "Window": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィンドウ"
+          }
+        }
+      }
+    },
+    "Display %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ディスプレイ%lld"
+          }
+        }
+      }
+    },
+    "Screen sharing · Track %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面共有・トラック%lld"
+          }
+        }
+      }
+    },
+    "Share multiple screens and windows": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複数の画面・ウィンドウを共有"
+          }
+        }
+      }
+    },
+    "Add screen or window…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面・ウィンドウを追加…"
+          }
+        }
+      }
+    },
+    "Starting sharing…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有を開始中…"
+          }
+        }
+      }
+    },
+    "Add to scene": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンへ追加"
+          }
+        }
+      }
+    },
+    "Change…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更…"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
+          }
+        }
+      }
+    },
+    "Stop all sharing": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての共有を停止"
+          }
+        }
+      }
+    },
+    "Stopping sharing…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有を停止中…"
+          }
+        }
+      }
+    },
+    "Each shared screen or window has its own video track. Add it to the scene to display it. Cameras stay connected; audio comes from the selected audio inputs.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有ごとに映像トラックを割り当てます。「シーンへ追加」で配置できます。カメラは接続を維持し、音声は選択した音声入力から取り込みます。"
+          }
+        }
+      }
+    },
+    "Publish controls": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信の操作"
+          }
+        }
+      }
+    },
+    "Inputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力"
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編集"
+          }
+        }
+      }
+    },
+    "Record": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画"
+          }
+        }
+      }
+    },
+    "Advanced validation": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "詳細な検証"
+          }
+        }
+      }
+    },
+    "Capture settings": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャプチャー設定"
+          }
+        }
+      }
+    },
+    "Canvas and mixer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャンバスとミキサー"
+          }
+        }
+      }
+    },
+    "Check capture inputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力デバイスを確認"
+          }
+        }
+      }
+    },
+    "Recording needs attention": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画の状態を確認"
+          }
+        }
+      }
+    },
+    "Recording active": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画中"
+          }
+        }
+      }
+    },
+    "Capture inputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャプチャー入力"
+          }
+        }
+      }
+    },
+    "Enable primary audio input (track 0)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインの音声入力（トラック0）を有効にする"
+          }
+        }
+      }
+    },
+    "Additional audio inputs are controlled in Publish → Inputs.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加の音声入力は「配信 → 入力」で設定します。"
+          }
+        }
+      }
+    },
+    "Updating inputs…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力を更新中…"
+          }
+        }
+      }
+    },
+    "The selected video input could not be connected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した映像入力を接続できませんでした。"
+          }
+        }
+      }
+    },
+    "The selected audio input could not be connected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した音声入力を接続できませんでした。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

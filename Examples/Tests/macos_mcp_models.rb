@@ -10,7 +10,7 @@ abort 'The sample must pin an MCPHaishinKit revision.' unless mcp_revision
 Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   sources = File.join(directory, 'Tests', 'Models')
   FileUtils.mkdir_p(sources)
-  %w[PublishViewModel.swift SceneEditorModel.swift SceneFile.swift ScreenCaptureSource.swift MacCaptureCoordinator.swift MacMicrophoneCapture.swift PreviewController.swift PublishTelemetry.swift].each do |name|
+  %w[PublishViewModel.swift SceneEditorModel.swift SceneFile.swift ScreenCaptureSource.swift MacCaptureCoordinator.swift MacMicrophoneCapture.swift MacCaptureDevices.swift MacRecordingController.swift PreviewController.swift PublishTelemetry.swift].each do |name|
     FileUtils.cp(File.join(root, 'Examples/macOS', name), sources)
   end
   %w[ExampleTestSignal.swift SampleLottie.swift SampleCodecs.swift Preference.swift].each { |name| FileUtils.cp(File.join(root, 'Examples', name), sources) }
@@ -28,6 +28,8 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   text.sub!('lazy var sceneEditor = SceneEditorModel(mixer: mixer)', 'lazy var sceneEditor = SampleMcpModelHooks.makeEditor(mixer)') || abort('Editor seam changed')
   text.sub!(/captureIssue = await MacCaptureCoordinator.shared.activate\([^\n]+\)/, 'captureIssue = await SampleMcpModelHooks.activateCamera()') || abort('Camera seam changed')
   text.sub!('do { try await recorder.startRecording(url, settings:', 'do { await SampleMcpModelHooks.beforeRecording(); try await recorder.startRecording(url, settings:') || abort('Recorder seam changed')
+  text.sub!('captureIssue = await MacCaptureCoordinator.shared.updateInputs(', 'await SampleMcpModelHooks.beforeInputConfiguration(); captureIssue = await MacCaptureCoordinator.shared.updateInputs(') || abort('Input configuration seam changed')
+  text.sub!('let size = await mixer.screen.size', 'await SampleMcpModelHooks.beforePreviewCanvas(); let size = await mixer.screen.size') || abort('Preview canvas seam changed')
   text << <<~SWIFT
     extension PublishViewModel {
         var testedRunning: Bool { sourceIsRunning }
@@ -35,6 +37,8 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
         var testedRecorderRunning: Bool { get async { await recorder.isRecording } }
         func awaitTestedShutdown() async { await shutdownTask?.value }
         func holdTestedShutdown() { shutdownTask = Task { await SampleMcpModelHooks.holdShutdown() } }
+        func setTestedAudioTracks(_ tracks: Set<UInt8>) { configuredAudioTracks = tracks }
+        func awaitTestedInputs() async { await inputConfigurationTask?.value }
     }
   SWIFT
   File.write(model, text)
@@ -54,5 +58,6 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
         .product(name: "MCPHaishinKit", package: "MCPHaishinKit")
     ])], swiftLanguageModes: [.v5])
   SWIFT
-  Dir.chdir(directory) { abort 'macOS MCP model regression tests failed.' unless system('swift', 'test') }
+  arguments = ENV['HAISHINKIT_MODEL_BUILD_PATH'] ? ['--scratch-path', ENV.fetch('HAISHINKIT_MODEL_BUILD_PATH')] : []
+  Dir.chdir(directory) { abort 'macOS MCP model regression tests failed.' unless system('swift', 'test', *arguments) }
 end

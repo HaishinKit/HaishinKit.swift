@@ -42,10 +42,32 @@ struct PublishView: View {
 
     @MainActor init(sceneOpenRequest: Binding<SceneOpenRequest?> = .constant(nil), model: PublishViewModel) {
         self.model = model
+        _recording = ObservedObject(wrappedValue: model.recording)
+        _captureDevices = ObservedObject(wrappedValue: model.captureDevices)
         _sceneOpenRequest = sceneOpenRequest
     }
     @EnvironmentObject private var preference: PreferenceViewModel
     @ObservedObject var model: PublishViewModel
+    @ObservedObject private var recording: MacRecordingController
+    @ObservedObject private var captureDevices: MacCaptureDevices
+
+    private enum Panel: String, CaseIterable, Identifiable {
+        case broadcast, inputs, edit, recording
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .broadcast: String(localized: "Publish")
+            case .inputs: String(localized: "Inputs")
+            case .edit: String(localized: "Edit")
+            case .recording: String(localized: "Record")
+            }
+        }
+    }
+    @State private var panel: Panel = .broadcast
+    @State private var advancedExpanded = false
+    @State private var captureExpanded = false
+    @State private var canvasExpanded = false
+    @State private var includeRecordingAudio = true
 
     private var locked: Bool { model.isBusy || model.isChangingDynamicRange || model.readyState != .closed }
 
@@ -77,77 +99,37 @@ struct PublishView: View {
                     Picker("Source", selection: Binding(get: { model.source }, set: { source in
                         Task { try? await model.setSource(source, preference: preference) }
                     })) {
-                        Text("Camera / microphone").tag(PublishViewModel.Source.camera)
+                        Text("Capture inputs").tag(PublishViewModel.Source.camera)
                         Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
-                    }.disabled(locked || model.captureIsStarting || model.isRecordingSignal)
-                    if model.source == .testSignal {
-                        Button(model.isRecordingSignal ? String(localized: "Stop signal recording") : String(localized: "Record test signal")) {
-                            Task { try? await model.recordSignal(start: !model.isRecordingSignal) }
-                        }.disabled(model.captureIsStarting)
+                    }.disabled(locked || recording.isActive || model.captureIsStarting || model.isRecordingSignal)
+                    if model.isRecordingSignal {
+                        Button(String(localized: "Stop signal recording")) { Task { try? await model.recordSignal(start: false) } }
                     }
                 }
                 PublishMetricsPanel(model: model)
-                SceneEditorView(model: model.sceneEditor).disabled(model.source == .testSignal)
+                SceneEditorView(model: model.sceneEditor).disabled(model.source == .testSignal || recording.isActive)
             }
             .padding(24)
             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
 
             VStack(spacing: 0) {
+                Picker(String(localized: "Publish controls"), selection: $panel) {
+                    ForEach(Panel.allCases) { Text($0.title).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().padding(16)
+                Divider()
                 ScrollView {
                     VStack(spacing: 16) {
-                        StudioSection(title: String(localized: "Destination"), subtitle: String(localized: "Where your broadcast goes")) {
-                            ConnectionFields().disabled(locked)
-                        }
-                        SceneObjectInspector(model: model.sceneEditor).disabled(model.source == .testSignal)
-                        ScreenSourceControls(source: model.screenCapture).disabled(model.captureIsStarting || model.source == .testSignal)
-                        if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
-                            Button(String(localized: "Request camera access")) { model.requestCameraAccess(preference) }
-                                .disabled(model.captureIsStarting || locked)
-                        }
-                        MixerSettingsView(model: model, editor: model.sceneEditor).disabled(model.source == .testSignal || model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
-                        StudioSection(title: String(localized: "Capture"), subtitle: String(localized: "Input frame rate and effects")) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(String(localized: "Frame rate")).font(.callout.weight(.medium))
-                                Picker(String(localized: "Frame rate"), selection: $model.currentFPS) {
-                                    ForEach(FPS.allCases) { Text("\($0.rawValue) fps").tag($0) }
-                                }.pickerStyle(.segmented).labelsHidden()
-                            }
-                            Picker(String(localized: "Effect"), selection: $model.visualEffectItem) {
-                                Text(String(localized: "Original")).tag(VideoEffectItem.none)
-                                Text(String(localized: "Monochrome")).tag(VideoEffectItem.monochrome)
-                            }
-                        }.disabled(model.source == .testSignal)
-                        StudioSection(title: String(localized: "Encoder"), subtitle: String(localized: "Settings for the next broadcast")) {
-                            Picker(String(localized: "Resolution"), selection: $model.outputResolution) {
-                                ForEach(OutputResolution.allCases) { Text($0.rawValue).tag($0) }
-                            }
-                            Picker(String(localized: "Video codec"), selection: $model.outputCodec) {
-                                ForEach(OutputVideoCodec.allCases) { Text($0.rawValue).tag($0) }
-                            }
-                            if model.outputCodec.softwareCodec != .system {
-                                Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
-                                Text(preference.bitRateMode == .constant
-                                    ? String(localized: "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.", table: "CodecSupport")
-                                    : String(localized: "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off.", table: "CodecSupport"))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            if model.outputCodec == .hevcMain10 {
-                                Text(String(localized: "10-bit HLG over Enhanced RTMP requires a compatible server and player."))
-                                    .font(.callout).foregroundStyle(.secondary)
-                            }
-                            Stepper(String(localized: "Video: \(model.videoBitRate / 1000) kbps"), value: $model.videoBitRate, in: 100_000...20_000_000, step: 100_000)
-                            Stepper(String(localized: "Audio: \(model.audioBitRate / 1000) kbps"), value: $model.audioBitRate, in: 32_000...320_000, step: 16_000)
-                            Toggle(String(localized: "Hardware encoding"), isOn: Binding(get: { model.outputCodec.softwareCodec == .system && model.useHardwareEncoder }, set: { model.useHardwareEncoder = $0 })).disabled(model.outputCodec.softwareCodec != .system)
-                        }.disabled(locked)
-                        VQMetrixPanel(publisher: model)
-                        if let issue = model.captureIssue {
-                            Label(issue, systemImage: "exclamationmark.triangle")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
+                        sidebarContents
                     }.padding(20)
                 }
                 Divider()
                 VStack(spacing: 12) {
+                    recordingStatus
+                    if model.captureIssue != nil, panel != .inputs {
+                        Button { panel = .inputs } label: {
+                            Label(String(localized: "Check capture inputs"), systemImage: "exclamationmark.triangle")
+                        }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                    }
                     if let issue = model.encodingConfigurationIssue {
                         Label(issue, systemImage: "exclamationmark.triangle")
                             .font(.callout).foregroundStyle(.secondary)
@@ -165,7 +147,7 @@ struct PublishView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(model.readyState == .open ? .red : .accentColor)
                     .disabled(model.isBusy || model.isChangingDynamicRange || model.readyState == .connecting || model.readyState == .closing || (model.readyState == .closed && model.encodingConfigurationIssue != nil))
-                    Text(String(localized: "Go live sends the preview. Microphone input follows Settings → Capture."))
+                    Text(String(localized: "Go live sends the preview and the selected audio input."))
                         .font(.callout).foregroundStyle(.secondary)
                 }.padding(20)
             }
@@ -181,6 +163,11 @@ struct PublishView: View {
                 if !Task.isCancelled, sceneOpenRequest?.id == request.id { sceneOpenRequest = nil }
             }
         }
+        .onReceive(model.sceneEditor.$selectedObjectID.dropFirst()) { id in
+            if id != nil, model.source != .testSignal { panel = .edit }
+        }
+        .onChange(of: captureDevices.revision) { _, _ in model.updateCaptureInputs(preference) }
+        .onChange(of: captureDevices.monitorAudio) { _, _ in model.updateMonitoring() }
         .onChange(of: model.mixerFPS) { _, value in model.setMixerFrameRate(value.frameRate) }
         .onChange(of: model.currentFPS) { _, value in model.setFrameRate(value.frameRate) }
         .onChange(of: model.visualEffectItem) { _, value in model.setVisualEffet(value) }
@@ -190,6 +177,104 @@ struct PublishView: View {
             Text(model.error?.localizedDescription ?? String(localized: "The connection was interrupted. Check your destination and try again."))
         }
     }
+@ViewBuilder private var sidebarContents: some View {
+    switch panel {
+    case .broadcast:
+        destinationSection
+        encoderSection
+        DisclosureGroup(String(localized: "Advanced validation"), isExpanded: $advancedExpanded) {
+            VQMetrixPanel(publisher: model).padding(.top, 8)
+        }.font(.callout)
+    case .inputs:
+        PublishCaptureControls(model: model, devices: captureDevices, recording: recording)
+        ScreenSourceControls(source: model.screenCapture) { track in
+            model.sceneEditor.addLayer(.input, inputTrack: track)
+        }.disabled(model.captureIsStarting || model.source == .testSignal || recording.isActive)
+        if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
+            Button(String(localized: "Request camera access")) { model.requestCameraAccess(preference) }
+                    .disabled(model.captureIsStarting || locked || recording.isActive)
+        }
+        DisclosureGroup(String(localized: "Capture settings"), isExpanded: $captureExpanded) { captureSettings.padding(.top, 8) }
+            .font(.callout)
+        if let issue = model.captureIssue {
+            Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+        }
+    case .edit:
+        SceneObjectInspector(model: model.sceneEditor).disabled(model.source == .testSignal)
+        DisclosureGroup(String(localized: "Canvas and mixer"), isExpanded: $canvasExpanded) {
+            MixerSettingsView(model: model, editor: model.sceneEditor)
+                .disabled(recording.isActive || model.source == .testSignal || model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
+                .padding(.top, 8)
+        }.font(.callout)
+    case .recording:
+        PublishRecordingControls(model: model, recording: recording, devices: captureDevices, includeAudio: $includeRecordingAudio)
+    }
+}
+
+@ViewBuilder private var recordingStatus: some View {
+    if recording.isActive || recording.issue != nil {
+        Button { panel = .recording } label: {
+            HStack {
+                Label(recording.issue != nil ? String(localized: "Recording needs attention") : String(localized: "Recording active"), systemImage: recording.issue != nil ? "exclamationmark.triangle" : "record.circle.fill")
+                Spacer()
+                if let start = recording.startedAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let seconds = Int(max(0, context.date.timeIntervalSince(start)))
+                        Text(verbatim: String(format: "%02d:%02d", seconds / 60, seconds % 60)).monospacedDigit()
+                    }
+                }
+                Image(systemName: "chevron.right")
+            }.font(.callout)
+        }.buttonStyle(.bordered).tint(.red)
+    }
+}
+
+    private var destinationSection: some View {
+        StudioSection(title: String(localized: "Destination"), subtitle: String(localized: "Where your broadcast goes")) {
+            ConnectionFields().disabled(locked)
+        }
+    }
+
+    private var encoderSection: some View {
+        StudioSection(title: String(localized: "Encoder"), subtitle: String(localized: "Settings for the next broadcast")) {
+            Picker(String(localized: "Resolution"), selection: $model.outputResolution) {
+                ForEach(OutputResolution.allCases) { Text($0.rawValue).tag($0) }
+            }
+            Picker(String(localized: "Video codec"), selection: $model.outputCodec) {
+                ForEach(OutputVideoCodec.allCases) { Text($0.rawValue).tag($0) }
+            }
+            if model.outputCodec.softwareCodec != .system {
+                Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
+                Text(preference.bitRateMode == .constant
+                    ? String(localized: "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.", table: "CodecSupport")
+                    : String(localized: "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off.", table: "CodecSupport"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if model.outputCodec == .hevcMain10 {
+                Text(String(localized: "10-bit HLG over Enhanced RTMP requires a compatible server and player."))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Stepper(String(localized: "Video: \(model.videoBitRate / 1000) kbps"), value: $model.videoBitRate, in: 100_000...20_000_000, step: 100_000)
+            Stepper(String(localized: "Audio: \(model.audioBitRate / 1000) kbps"), value: $model.audioBitRate, in: 32_000...320_000, step: 16_000)
+            Toggle(String(localized: "Hardware encoding"), isOn: Binding(get: { model.outputCodec.softwareCodec == .system && model.useHardwareEncoder }, set: { model.useHardwareEncoder = $0 })).disabled(model.outputCodec.softwareCodec != .system)
+        }.disabled(locked)
+    }
+
+    private var captureSettings: some View {
+        StudioSection(title: String(localized: "Capture"), subtitle: String(localized: "Input frame rate and effects")) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(String(localized: "Frame rate")).font(.callout.weight(.medium))
+                Picker(String(localized: "Frame rate"), selection: $model.currentFPS) {
+                    ForEach(FPS.allCases) { Text("\($0.rawValue) fps").tag($0) }
+                }.pickerStyle(.segmented).labelsHidden()
+            }
+            Picker(String(localized: "Effect"), selection: $model.visualEffectItem) {
+                Text(String(localized: "Original")).tag(VideoEffectItem.none)
+                Text(String(localized: "Monochrome")).tag(VideoEffectItem.monochrome)
+            }
+        }.disabled(model.source == .testSignal)
+    }
+
 }
 
 #Preview {
