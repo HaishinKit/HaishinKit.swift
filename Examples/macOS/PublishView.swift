@@ -73,41 +73,57 @@ struct PublishView: View {
 
     var body: some View {
         HSplitView {
-            VStack(alignment: .leading, spacing: 16) {
-                Group {
-                    if model.source == .testSignal {
-                        StudioPreviewSurface(controller: model.preview, renderer: model.preview.renderer)
-                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                    } else {
-                        StudioEditingPreview(source: model, preview: model.preview, editor: model.sceneEditor)
-                    }
-                }
-                .frame(minHeight: 160)
-                .background(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.5)))
-                HStack {
-                    PreviewControls(controller: model.preview)
-                    Spacer()
+            VSplitView {
+                VStack(alignment: .leading, spacing: 16) {
                     Group {
-                        if model.source == .testSignal { Text(verbatim: "1280 × 720 · 30 fps · SDR") }
-                        else { SceneCanvasCaption(editor: model.sceneEditor, frameRate: model.mixerFPS.rawValue) }
-                    }.monospacedDigit()
-                }.font(.callout).foregroundStyle(.secondary)
-                Text(String(localized: "Tinted area is outside the video canvas.")).font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Picker("Source", selection: Binding(get: { model.source }, set: { source in
-                        Task { try? await model.setSource(source, preference: preference) }
-                    })) {
-                        Text("Capture inputs").tag(PublishViewModel.Source.camera)
-                        Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
-                    }.disabled(locked || recording.isActive || model.captureIsStarting || model.isRecordingSignal)
-                    if model.isRecordingSignal {
-                        Button(String(localized: "Stop signal recording")) { Task { try? await model.recordSignal(start: false) } }
+                        if model.source == .testSignal {
+                            StudioPreviewSurface(controller: model.preview, renderer: model.preview.renderer)
+                                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        } else {
+                            StudioEditingPreview(source: model, preview: model.preview, editor: model.sceneEditor)
+                        }
+                    }
+                    .frame(minHeight: 160)
+                    .background(.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.5)))
+                    HStack {
+                        PreviewControls(controller: model.preview)
+                        Spacer()
+                        Group {
+                            if model.source == .testSignal { Text(verbatim: "1280 × 720 · 30 fps · SDR") }
+                            else { SceneCanvasCaption(editor: model.sceneEditor, frameRate: model.mixerFPS.rawValue) }
+                        }.monospacedDigit()
+                    }.font(.callout).foregroundStyle(.secondary)
+                    Text(String(localized: "Tinted area is outside the video canvas.")).font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.bottom, 8)
+                .frame(minHeight: 230)
+
+                GeometryReader { geometry in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack {
+                                Picker("Source", selection: Binding(get: { model.source }, set: { source in
+                                    Task { try? await model.setSource(source, preference: preference) }
+                                })) {
+                                    Text("Capture inputs").tag(PublishViewModel.Source.camera)
+                                    Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
+                                }.disabled(locked || recording.isActive || model.captureIsStarting || model.isRecordingSignal)
+                                if model.isRecordingSignal {
+                                    Button(String(localized: "Stop signal recording")) { Task { try? await model.recordSignal(start: false) } }
+                                }
+                            }
+                            PublishMetricsPanel(model: model)
+                            SceneEditorView(model: model.sceneEditor)
+                                .frame(minHeight: 240)
+                                .disabled(model.source == .testSignal || recording.isActive)
+                        }
+                        .frame(minHeight: max(0, geometry.size.height - 8), alignment: .top)
+                        .padding(.top, 8)
                     }
                 }
-                PublishMetricsPanel(model: model)
-                SceneEditorView(model: model.sceneEditor).disabled(model.source == .testSignal || recording.isActive)
+                .frame(minHeight: 280)
             }
             .padding(24)
             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
