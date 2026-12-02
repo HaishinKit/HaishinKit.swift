@@ -51,53 +51,81 @@ actor MacCaptureCoordinator {
         var issues: [String] = []
         let videoInputs = [MacCaptureDevices.Input(id: 0, deviceID: videoDeviceID)] + additionalVideos
         let audioInputs = [MacCaptureDevices.Input(id: 0, deviceID: microphoneEnabled ? audioDeviceID : MacCaptureDevices.none)] + additionalAudios
-        do {
-            let requested = Set(videoInputs.map(\.id))
-            for track in videoIDs.keys.filter({ !requested.contains($0) }) {
-                try? await mixer.attachVideo(nil, track: track)
-                videoIDs[track] = nil
-                if let blank = ScreenCaptureSource.blackFrame() { await mixer.append(blank, track: track) }
-            }
+        func resolve(_ inputs: [MacCaptureDevices.Input], type: AVMediaType) -> [UInt8: AVCaptureDevice] {
+            var devices: [UInt8: AVCaptureDevice] = [:]
             var used = Set<String>()
-            for input in videoInputs.sorted(by: { $0.id < $1.id }) {
-                if !configureVideo && input.id == 0 { continue }
-                var device = AVCaptureDevice.authorizationStatus(for: .video) == .authorized ? MacCaptureDevices.resolve(input.deviceID, type: .video) : nil
-                if let selected = device, !used.insert(selected.uniqueID).inserted { device = nil; issues.append(String(localized: "A device can only be assigned to one input track.")) }
-                if device == nil && input.deviceID != MacCaptureDevices.none { issues.append(String(localized: "Selected camera is unavailable or access is not granted.")) }
-                if videoIDs[input.id] != device?.uniqueID {
-                    let hadVideo = videoIDs[input.id] != nil
-                    videoIDs[input.id] = nil
-                    do { try await mixer.attachVideo(device, track: input.id); videoIDs[input.id] = device?.uniqueID }
-                    catch { issues.append(String(localized: "Camera: \(error.localizedDescription)")) }
-                    if hadVideo, let blank = ScreenCaptureSource.blackFrame() { await mixer.append(blank, track: input.id) }
+            for input in inputs.sorted(by: { $0.id < $1.id }) where input.deviceID != MacCaptureDevices.none {
+                guard AVCaptureDevice.authorizationStatus(for: type) == .authorized,
+                      let device = MacCaptureDevices.resolve(input.deviceID, type: type) else {
+                    issues.append(type == .video ? String(localized: "Selected camera is unavailable or access is not granted.") : String(localized: "Selected audio input is unavailable or access is not granted."))
+                    continue
                 }
-                try? await mixer.configuration(video: input.id) { try $0.setFrameRate(frameRate) }
+                guard used.insert(device.uniqueID).inserted else {
+                    issues.append(String(localized: "A device can only be assigned to one input track."))
+                    continue
+                }
+                devices[input.id] = device
             }
+            return devices
         }
-        let requested = Set(audioInputs.map(\.id))
-        for track in Set(audioIDs.keys).union(microphoneCaptures.keys).filter({ !requested.contains($0) || audioEngineMode != useAudioEngine }) {
+        let videos = resolve(videoInputs, type: .video)
+        let audios = resolve(audioInputs, type: .audio)
+        // Release displaced owners before any new attachment. AVFoundation can reject a
+        // second input for the same device without attachVideo/attachAudio throwing.
+        for track in videoIDs.keys.filter({ (configureVideo || $0 != 0) && videoIDs[$0] != videos[$0]?.uniqueID }) {
+            try? await mixer.attachVideo(nil, track: track)
+            videoIDs[track] = nil
+            if let blank = ScreenCaptureSource.blackFrame() { await mixer.append(blank, track: track) }
+        }
+        for track in Set(audioIDs.keys).union(microphoneCaptures.keys).filter({ audioEngineMode != useAudioEngine || audioIDs[$0] != audios[$0]?.uniqueID }) {
             microphoneCaptures.removeValue(forKey: track)?.stop()
             try? await mixer.attachAudio(nil, track: track)
             audioIDs[track] = nil
         }
         audioEngineMode = useAudioEngine
-        var used = Set<String>()
-        for input in audioInputs.sorted(by: { $0.id < $1.id }) {
-            var device = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized ? MacCaptureDevices.resolve(input.deviceID, type: .audio) : nil
-            if let selected = device, !used.insert(selected.uniqueID).inserted { device = nil; issues.append(String(localized: "A device can only be assigned to one input track.")) }
-            if device == nil && input.deviceID != MacCaptureDevices.none { issues.append(String(localized: "Selected audio input is unavailable or access is not granted.")) }
-            if audioIDs[input.id] != device?.uniqueID {
-                microphoneCaptures.removeValue(forKey: input.id)?.stop()
-                audioIDs[input.id] = nil
+        for track in videos.keys.sorted() where configureVideo || track != 0 {
+            guard let device = videos[track] else { continue }
+            if videoIDs[track] != device.uniqueID {
                 do {
-                    try await mixer.attachAudio(useAudioEngine ? nil : device, track: input.id)
-                    if useAudioEngine, let device {
-                        let capture = MacMicrophoneCapture(mixer: mixer, track: input.id)
-                        try capture.start(deviceUID: input.deviceID.isEmpty ? nil : device.uniqueID)
-                        microphoneCaptures[input.id] = capture
+                    try await mixer.attachVideo(device, track: track)
+                    try await mixer.configuration(video: track) { unit in
+                        guard let connection = unit.connection, let output = unit.output,
+                              output.connections.contains(where: { $0 === connection }) else {
+                            throw NSError(domain: "HaishinKit.Capture", code: -1, userInfo: [NSLocalizedDescriptionKey: String(localized: "The selected video input could not be connected.")])
+                        }
                     }
-                    audioIDs[input.id] = device?.uniqueID
-                } catch { issues.append(String(localized: "Audio input: \(error.localizedDescription)")) }
+                    videoIDs[track] = device.uniqueID
+                } catch {
+                    try? await mixer.attachVideo(nil, track: track)
+                    issues.append(String(localized: "Camera: \(error.localizedDescription)"))
+                }
+            }
+            try? await mixer.configuration(video: track) { try $0.setFrameRate(frameRate) }
+        }
+        for track in audios.keys.sorted() {
+            guard let device = audios[track] else { continue }
+            if audioIDs[track] != device.uniqueID {
+                do {
+                    try await mixer.attachAudio(useAudioEngine ? nil : device, track: track)
+                    if useAudioEngine {
+                        let capture = MacMicrophoneCapture(mixer: mixer, track: track)
+                        let input = audioInputs.first { $0.id == track }
+                        try capture.start(deviceUID: input?.deviceID.isEmpty == true ? nil : device.uniqueID)
+                        microphoneCaptures[track] = capture
+                    } else {
+                        try await mixer.configuration(audio: track) { unit in
+                            guard let connection = unit.connection, let output = unit.output,
+                                  output.connections.contains(where: { $0 === connection }) else {
+                                throw NSError(domain: "HaishinKit.Capture", code: -1, userInfo: [NSLocalizedDescriptionKey: String(localized: "The selected audio input could not be connected.")])
+                            }
+                        }
+                    }
+                    audioIDs[track] = device.uniqueID
+                } catch {
+                    microphoneCaptures.removeValue(forKey: track)?.stop()
+                    try? await mixer.attachAudio(nil, track: track)
+                    issues.append(String(localized: "Audio input: \(error.localizedDescription)"))
+                }
             }
         }
         var audioSettings = await mixer.audioMixerSettings

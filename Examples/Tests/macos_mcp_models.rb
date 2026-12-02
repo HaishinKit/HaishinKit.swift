@@ -28,6 +28,8 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   text.sub!('lazy var sceneEditor = SceneEditorModel(mixer: mixer)', 'lazy var sceneEditor = SampleMcpModelHooks.makeEditor(mixer)') || abort('Editor seam changed')
   text.sub!(/captureIssue = await MacCaptureCoordinator.shared.activate\([^\n]+\)/, 'captureIssue = await SampleMcpModelHooks.activateCamera()') || abort('Camera seam changed')
   text.sub!('do { try await recorder.startRecording(url, settings:', 'do { await SampleMcpModelHooks.beforeRecording(); try await recorder.startRecording(url, settings:') || abort('Recorder seam changed')
+  text.sub!('captureIssue = await MacCaptureCoordinator.shared.updateInputs(', 'await SampleMcpModelHooks.beforeInputConfiguration(); captureIssue = await MacCaptureCoordinator.shared.updateInputs(') || abort('Input configuration seam changed')
+  text.sub!('let size = await mixer.screen.size', 'await SampleMcpModelHooks.beforePreviewCanvas(); let size = await mixer.screen.size') || abort('Preview canvas seam changed')
   text << <<~SWIFT
     extension PublishViewModel {
         var testedRunning: Bool { sourceIsRunning }
@@ -35,6 +37,8 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
         var testedRecorderRunning: Bool { get async { await recorder.isRecording } }
         func awaitTestedShutdown() async { await shutdownTask?.value }
         func holdTestedShutdown() { shutdownTask = Task { await SampleMcpModelHooks.holdShutdown() } }
+        func setTestedAudioTracks(_ tracks: Set<UInt8>) { configuredAudioTracks = tracks }
+        func awaitTestedInputs() async { await inputConfigurationTask?.value }
     }
   SWIFT
   File.write(model, text)

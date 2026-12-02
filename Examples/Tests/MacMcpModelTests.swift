@@ -16,6 +16,14 @@ let logger = ModelTestLogger()
     static var cameraWaiting = false, recordWaiting = false, shutdownWaiting = false
     static var holdCamera = false, holdRecord = false, holdStop = false
     static var camera: CheckedContinuation<Void,Never>?, record: CheckedContinuation<Void,Never>?, shutdown: CheckedContinuation<Void,Never>?
+    static var holdInputs = false, inputsWaiting = false, holdCanvas = false, canvasWaiting = false
+    static var inputs: CheckedContinuation<Void, Never>?, canvas: CheckedContinuation<Void, Never>?
+    static func beforeInputConfiguration() async {
+        if holdInputs { inputsWaiting = true; await withCheckedContinuation { inputs = $0 }; inputsWaiting = false }
+    }
+    static func beforePreviewCanvas() async {
+        if holdCanvas { canvasWaiting = true; await withCheckedContinuation { canvas = $0 }; canvasWaiting = false }
+    }
     static func makeEditor(_ mixer: MediaMixer) -> SceneEditorModel {
         SceneEditorModel(mixer:mixer,defaults:defaults,sceneDirectory:root.appendingPathComponent("Scenes"),mediaDirectory:root.appendingPathComponent("Media"))
     }
@@ -151,6 +159,29 @@ let logger = ModelTestLogger()
         #expect(try await !AVURLAsset(url: url).loadTracks(withMediaType: .video).isEmpty)
         model.stopRunning()
         await model.awaitTestedShutdown()
+    }
+
+    @Test func inputChangesDuringRecordingPreparationCannotUseStaleAudioState() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        model.startRunning(preference)
+        try await SampleMcpModelHooks.wait { model.testedRunning && !model.captureIsStarting }
+        model.setTestedAudioTracks([0])
+        #expect(model.canRecordAudio && model.canRecordPreview)
+        SampleMcpModelHooks.holdCanvas = true
+        let recording = Task { await model.startPreviewRecording(includeAudio: true) }
+        try await SampleMcpModelHooks.wait { SampleMcpModelHooks.canvasWaiting }
+        SampleMcpModelHooks.holdInputs = true
+        model.updateCaptureInputs(preference)
+        #expect(!model.canRecordPreview && !model.canRecordAudio)
+        try await SampleMcpModelHooks.wait { SampleMcpModelHooks.inputsWaiting }
+        SampleMcpModelHooks.canvas?.resume(); SampleMcpModelHooks.canvas = nil
+        await recording.value
+        #expect(!model.recording.isActive)
+        SampleMcpModelHooks.inputs?.resume(); SampleMcpModelHooks.inputs = nil
+        await model.awaitTestedInputs()
+        SampleMcpModelHooks.holdInputs = false; SampleMcpModelHooks.holdCanvas = false
+        #expect(!model.canRecordAudio && model.canRecordPreview)
+        model.stopRunning(); await model.awaitTestedShutdown()
     }
 
 }
@@ -319,15 +350,15 @@ let logger = ModelTestLogger()
 
 @MainActor private final class FakeScreenSharingSession: ScreenSharingSession {
     var stream: SCStream? { nil }
-    let frames: AsyncStream<CMSampleBuffer>
-    let continuation: AsyncStream<CMSampleBuffer>.Continuation
+    let frames: AsyncStream<ScreenSharingFrame>
+    let continuation: AsyncStream<ScreenSharingFrame>.Continuation
     var didStop: ((Error) -> Void)?
     var starts = 0, stops = 0, changes = 0
     var rates: [Int] = []
     var holdStart = false
     var started: CheckedContinuation<Void, Never>?
     var fails = false
-    init() { let channel = AsyncStream<CMSampleBuffer>.makeStream(); frames = channel.stream; continuation = channel.continuation }
+    init() { let channel = AsyncStream<ScreenSharingFrame>.makeStream(); frames = channel.stream; continuation = channel.continuation }
     func start() async throws {
         starts += 1
         if holdStart { await withCheckedContinuation { started = $0 } }
@@ -392,7 +423,7 @@ private final class CompositionColorProbe: MediaMixerOutput, @unchecked Sendable
             for x in 0..<CVPixelBufferGetWidth(image) { row[x * 4] = 255; row[x * 4 + 3] = 255 }
         }
         CVPixelBufferUnlockBaseAddress(image, [])
-        session.continuation.yield(frame) // An unchanged window produces just one complete frame.
+        session.continuation.yield(.image(frame)) // An unchanged window produces just one complete frame.
         try await Task.sleep(for: .milliseconds(100))
         editor.addLayer(.input, inputTrack: 1); await editor.waitForOperation()
         var layer = try #require(editor.selectedLayer)
@@ -406,6 +437,13 @@ private final class CompositionColorProbe: MediaMixerOutput, @unchecked Sendable
         layer.captureTrack = 1
         editor.updateLayer(layer); await editor.waitForOperation()
         try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 0) > 200 }
+        session.continuation.yield(.blank)
+        try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 255) < 40 }
+        // Explicit display blanking must not replay its old desktop into a new object.
+        layer.captureTrack = 7; editor.updateLayer(layer); await editor.waitForOperation()
+        layer.captureTrack = 1; editor.updateLayer(layer); await editor.waitForOperation()
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect((probe.color?.blue ?? 255) < 40)
         await source.stop()
         try await SampleMcpModelHooks.wait { (probe.color?.blue ?? 255) < 40 }
         try await Task.sleep(for: .milliseconds(1200))

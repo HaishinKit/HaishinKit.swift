@@ -20,6 +20,8 @@ final class PublishViewModel: ObservableObject {
     var canRecordAudio: Bool { source == .testSignal ? sourceIsRunning : !configuredAudioTracks.isEmpty }
     private let recorder = StreamRecorder()
     private var inputConfigurationTask: Task<Void, Never>?
+    @Published private(set) var inputsAreUpdating = false
+    private var inputConfigurationRevision = 0
     private var monitoringTask: Task<Void, Never>?
     private var recordingBusy = false
     private var recordingWaiters: [CheckedContinuation<Void, Never>] = []
@@ -314,7 +316,7 @@ final class PublishViewModel: ObservableObject {
         }
     }
 
-    var canRecordPreview: Bool { sourceIsRunning && !captureIsStarting && !isChangingDynamicRange && !isRecordingSignal && !recordingBusy && !sourceBusy }
+    var canRecordPreview: Bool { sourceIsRunning && !captureIsStarting && !inputsAreUpdating && !isChangingDynamicRange && !isRecordingSignal && !recordingBusy && !sourceBusy }
 
     func startPreviewRecording(includeAudio: Bool) async {
         guard canRecordPreview else { return }
@@ -360,10 +362,15 @@ final class PublishViewModel: ObservableObject {
     func updateCaptureInputs(_ preference: PreferenceViewModel) {
         screenCapture.reservedTracks = Set(captureDevices.videoInputs.map(\.id))
         guard source == .camera, sourceIsRunning, !captureIsStarting else { return }
+        inputConfigurationRevision += 1
+        let configurationRevision = inputConfigurationRevision
+        inputsAreUpdating = true
+        configuredAudioTracks = []
         let previous = inputConfigurationTask
         previous?.cancel()
         let operation = lifecycleRevision
         inputConfigurationTask = Task {
+            defer { if configurationRevision == inputConfigurationRevision { inputsAreUpdating = false } }
             await previous?.value
             guard !Task.isCancelled, operation == lifecycleRevision, sourceIsRunning else { return }
             captureIssue = await MacCaptureCoordinator.shared.updateInputs(mixer, frameRate: currentFPS.frameRate,
@@ -410,6 +417,8 @@ final class PublishViewModel: ObservableObject {
         lifecycleRevision += 1
         sourceIsRunning = false
         configuredAudioTracks = []
+        inputConfigurationRevision += 1
+        inputsAreUpdating = false
         captureDevices.stop()
         inputConfigurationTask?.cancel()
         monitoringTask?.cancel()

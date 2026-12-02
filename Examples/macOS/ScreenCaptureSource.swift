@@ -3,11 +3,16 @@ import HaishinKit
 @preconcurrency import ScreenCaptureKit
 import SwiftUI
 
+enum ScreenSharingFrame: @unchecked Sendable {
+    case image(CMSampleBuffer)
+    case blank
+}
+
 /// One independently owned system capture. The interface also permits device-free lifecycle tests.
 @MainActor
 protocol ScreenSharingSession: AnyObject {
     var stream: SCStream? { get }
-    var frames: AsyncStream<CMSampleBuffer> { get }
+    var frames: AsyncStream<ScreenSharingFrame> { get }
     var didStop: ((Error) -> Void)? { get set }
     func start() async throws
     func update(_ filter: SCContentFilter) async throws
@@ -18,13 +23,13 @@ protocol ScreenSharingSession: AnyObject {
 @MainActor
 private final class NativeScreenSharingSession: NSObject, ScreenSharingSession, SCStreamDelegate {
     private(set) var stream: SCStream?
-    let frames: AsyncStream<CMSampleBuffer>
+    let frames: AsyncStream<ScreenSharingFrame>
     var didStop: ((Error) -> Void)?
     private let configuration = SCStreamConfiguration()
     private let output: ScreenCaptureOutput
 
     init(filter: SCContentFilter, frameRate: Int) throws {
-        let channel = AsyncStream<CMSampleBuffer>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let channel = AsyncStream<ScreenSharingFrame>.makeStream(bufferingPolicy: .bufferingNewest(1))
         frames = channel.stream
         output = ScreenCaptureOutput(continuation: channel.continuation)
         super.init()
@@ -162,10 +167,16 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
                 }
             }
             capture.consumer = Task { [weak self, weak capture, mixer] in
-                for await frame in session.frames {
+                for await event in session.frames {
                     guard let self, let capture, self.captures[id] === capture, !Task.isCancelled else { return }
-                    capture.latestFrame = frame
-                    await mixer.append(frame, track: track)
+                    switch event {
+                    case .image(let frame):
+                        capture.latestFrame = frame
+                        await mixer.append(frame, track: track)
+                    case .blank:
+                        capture.latestFrame = nil
+                        if let blank = Self.blackFrame() { await mixer.append(blank, track: track) }
+                    }
                 }
             }
             // SCK may stop producing complete frames for an unchanged window. A bounded
@@ -339,13 +350,17 @@ extension ScreenCaptureSource: SCContentSharingPickerObserver {
 }
 
 private final class ScreenCaptureOutput: NSObject, SCStreamOutput {
-    let continuation: AsyncStream<CMSampleBuffer>.Continuation
-    init(continuation: AsyncStream<CMSampleBuffer>.Continuation) { self.continuation = continuation }
+    let continuation: AsyncStream<ScreenSharingFrame>.Continuation
+    init(continuation: AsyncStream<ScreenSharingFrame>.Continuation) { self.continuation = continuation }
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, sampleBuffer.isValid,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-              let status = attachments.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue else { return }
-        continuation.yield(sampleBuffer)
+              let status = attachments.first?[.status] as? Int else { return }
+        switch SCFrameStatus(rawValue: status) {
+        case .complete: continuation.yield(.image(sampleBuffer))
+        case .blank: continuation.yield(.blank)
+        default: break
+        }
     }
     deinit { continuation.finish() }
 }

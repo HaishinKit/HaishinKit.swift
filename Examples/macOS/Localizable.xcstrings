@@ -3982,6 +3982,36 @@
           }
         }
       }
+    },
+    "Updating inputs…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力を更新中…"
+          }
+        }
+      }
+    },
+    "The selected video input could not be connected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した映像入力を接続できませんでした。"
+          }
+        }
+      }
+    },
+    "The selected audio input could not be connected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した音声入力を接続できませんでした。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

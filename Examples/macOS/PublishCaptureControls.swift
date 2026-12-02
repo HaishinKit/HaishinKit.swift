@@ -43,6 +43,7 @@ struct PublishCaptureControls: View {
                     }
                 }
             }
+            if model.inputsAreUpdating { ProgressView(String(localized: "Updating inputs…")).controlSize(.small) }
             Toggle(String(localized: "Monitor audio on this Mac"), isOn: $devices.monitorAudio)
                 .disabled(model.captureIsStarting)
             Text(String(localized: "Select the capture card's audio input to hear HDMI sound. Monitoring uses the Mac's current output; use headphones when monitoring a microphone."))
