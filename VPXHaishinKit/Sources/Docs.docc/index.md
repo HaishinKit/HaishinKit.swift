@@ -90,8 +90,12 @@ The caller must demultiplex a container and supply packet timing; this module do
 read/write MP4, IVF, or WebM files, nor add RTP/TS framing. RTMPHaishinKit supplies Enhanced RTMP framing when these codecs are selected.
 Recognized SDR colorimetry is retained as described below; other container metadata remains the caller’s responsibility.
 
-Encoding and decoding follow the package's existing platform minimums; this module
-does not require VideoToolbox pixel transfer for standalone encoders or matching I420 input. Registered adapters use pixel transfer for conversion and scaling on iOS/tvOS 16 and later and macOS 12 and later; iOS/tvOS 15 require matching I420 input. The libvpx artifact supports arm64, including Apple silicon
+Encoding and decoding follow the package's platform minimums. Standalone encoders accept
+matching I420. Registered adapters use VideoToolbox for conversion and scaling where
+available, and automatically use vImage on iOS/tvOS 15 for even-sized 8-bit SDR input.
+To explicitly select vImage, register `VPXVideoCodecFactory(pixelTransferStrategy: .vImage)`.
+
+The libvpx artifact supports arm64, including Apple silicon
 simulators; it does not include Intel slices. Preserve the libvpx LICENSE and PATENTS
 notices from libvpx-xcframework when distributing an app.
 
