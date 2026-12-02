@@ -100,7 +100,7 @@ struct SceneEditorView: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                }.frame(minHeight: 80, maxHeight: 100)
+                }.frame(minHeight: 80, maxHeight: .infinity)
                 Text(String(localized: "Scene name · Return to rename")).font(.caption).foregroundStyle(.secondary)
                 TextField(String(localized: "Scene name"), text: $sceneName).textFieldStyle(.roundedBorder)
                     .onSubmit { model.renameScene(sceneName) }
@@ -165,7 +165,7 @@ struct SceneEditorView: View {
                                     in: RoundedRectangle(cornerRadius: 6))
                         }
                     }
-                }.frame(minHeight: 80, maxHeight: 100)
+                }.frame(minHeight: 80, maxHeight: .infinity)
                 HStack {
                     Button {
                         if let id = model.selectedObjectID { model.moveLayer(id, forward: true) }
