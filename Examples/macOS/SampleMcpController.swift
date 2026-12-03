@@ -43,6 +43,7 @@ final class SampleMcpController: ObservableObject {
                 ("sample_start_stream", "Start the visible screen with its current codec settings", [:], []),
                 ("sample_stop_stream", "Stop the visible stream", [:], []),
                 ("sample_stream_status", "Read redacted sample state; connection is not proof of media delivery", [:], []),
+                ("sample_set_playback_enhancement", "Toggle display-only 2x super resolution on the Playback screen", ["mode": choice(["normal", "super_resolution"])], ["mode"]),
                 ("sample_measure_playback", "Opt-in paced-output video and PCM metrics; not physical output or pre-scheduling decoder observations", ["action": choice(["start","reset","snapshot","stop"])], ["action"]),
                 ("sample_record_signal", "Record the selected generated signal using the signal recorder", ["action": choice(["start","stop","status"])], ["action"]),
                 ("sample_read_signal_recording", "Read only the finalized generated MP4 in bounded chunks", ["offset": integer(0,Int.max), "length": integer(1,65536)], [])
@@ -86,7 +87,7 @@ final class SampleMcpController: ObservableObject {
     private func status() -> Value {
         .object(["mode": .string(selected == .publish ? "publish" : "playback"), "screenReady": .bool(selected == .publish ? !publish.captureIsStarting : selected == .playback),
                  "readyState": .string(String(describing: selected == .publish ? publish.readyState : playback.readyState)), "isBusy": .bool(selected == .publish ? publish.isBusy : playback.isBusy),
-                 "source": .string(publish.source.rawValue), "isRecording": .bool(publish.isRecordingSignal), "physicalOutputVerified": .null])
+                 "source": .string(publish.source.rawValue), "isRecording": .bool(publish.isRecordingSignal), "physicalOutputVerified": .null, "playbackEnhancement": .object(playback.preview.enhancementDiagnostics.mapValues(Value.string))])
     }
     private func result(_ value: Value) throws -> CallTool.Result {
         let data = try JSONEncoder().encode(value)
@@ -151,6 +152,10 @@ final class SampleMcpController: ObservableObject {
             else { throw MCPError.invalidRequest("Select a stream screen") }
         case "sample_stop_stream":
             if selected == .publish { publish.stopPublishing() } else { playback.stop() }
+        case "sample_set_playback_enhancement":
+            guard selected == .playback else { throw MCPError.invalidParams("Playback screen required") }
+            playback.preview.superResolutionEnabled = args["mode"]?.stringValue == "super_resolution"
+            return try result(status())
         case "sample_measure_playback":
             guard selected == .playback, let action = args["action"]?.stringValue else { throw MCPError.invalidParams("Playback screen required") }
             switch action {
