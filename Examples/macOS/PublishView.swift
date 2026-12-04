@@ -69,7 +69,7 @@ struct PublishView: View {
     @State private var canvasExpanded = false
     @State private var includeRecordingAudio = true
 
-    private var locked: Bool { model.isBusy || model.isChangingDynamicRange || model.readyState != .closed }
+    private var locked: Bool { model.hasActiveDestinations || model.isChangingDynamicRange }
 
     var body: some View {
         HSplitView {
@@ -197,6 +197,7 @@ struct PublishView: View {
     switch panel {
     case .broadcast:
         destinationSection
+        additionalDestinationSection
         encoderSection
         DisclosureGroup(String(localized: "Advanced validation"), isExpanded: $advancedExpanded) {
             VQMetrixPanel(publisher: model).padding(.top, 8)
@@ -247,7 +248,36 @@ struct PublishView: View {
 
     private var destinationSection: some View {
         StudioSection(title: String(localized: "Destination"), subtitle: String(localized: "Where your broadcast goes")) {
-            ConnectionFields().disabled(locked)
+            ConnectionFields().disabled(model.isBusy || model.readyState != .closed || model.isChangingDynamicRange)
+            SessionStatus(state: model.readyState, busy: model.isBusy, publishing: true)
+        }
+    }
+
+    private var additionalDestinationSection: some View {
+        StudioSection(title: String(localized: "Second destination"), subtitle: String(localized: "Send the same video and audio to another RTMP or RTMPS server.")) {
+            Group {
+                TextField(String(localized: "Server URL"), text: $model.additionalServer, prompt: Text(verbatim: "rtmps://example.com/live"))
+                    .textFieldStyle(.roundedBorder)
+                SecureField(String(localized: "Stream name or key"), text: $model.additionalStreamKey)
+                    .textFieldStyle(.roundedBorder)
+            }.disabled(model.additionalState != .closed)
+            HStack {
+                SessionStatus(state: model.additionalState, publishing: true)
+                Spacer()
+                Button {
+                    if model.additionalState == .open { model.stopAdditionalPublishing() }
+                    else { model.startAdditionalPublishing(preference) }
+                } label: {
+                    Text(model.additionalState == .open ? String(localized: "Stop second output") : String(localized: "Start second output"))
+                }
+                .disabled(model.additionalState == .connecting || model.additionalState == .closing ||
+                          (model.additionalState == .closed && (model.captureIsStarting || model.isChangingDynamicRange ||
+                          model.encodingConfigurationIssue != nil || model.additionalServer.isEmpty || model.additionalStreamKey.isEmpty)))
+            }
+            if let issue = model.additionalIssue {
+                Label(issue, systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
     }
 

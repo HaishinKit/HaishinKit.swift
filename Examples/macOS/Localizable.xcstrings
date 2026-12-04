@@ -754,6 +754,16 @@
         }
       }
     },
+    "Couldn't publish to the second destination. Check its URL, key, and encoder settings.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信先に接続できませんでした。URL、キー、エンコーダー設定を確認してください。"
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "ja": {
@@ -980,6 +990,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "有効なポートを持つHTTPまたはHTTPSのベースURLを入力してください。認証情報、パス、クエリは含めないでください。"
+          }
+        }
+      }
+    },
+    "Enter an RTMP or RTMPS server URL and stream key.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMP または RTMPS のサーバーURLとストリームキーを入力してください。"
           }
         }
       }
@@ -1927,6 +1947,26 @@
         }
       }
     },
+    "Second destination": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信先"
+          }
+        }
+      }
+    },
+    "Send the same video and audio to another RTMP or RTMPS server.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ映像と音声を別の RTMP または RTMPS サーバーに送ります。"
+          }
+        }
+      }
+    },
     "SRT RX %.0f kbps · RTT %.1f ms · Lost packets %d": {
       "extractionState": "manual",
       "localizations": {
@@ -2278,6 +2318,16 @@
         }
       }
     },
+    "Start second output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信を開始"
+          }
+        }
+      }
+    },
     "Stop playback": {
       "localizations": {
         "ja": {
@@ -2294,6 +2344,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "配信停止"
+          }
+        }
+      }
+    },
+    "Stop second output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信を停止"
           }
         }
       }
@@ -2434,6 +2494,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "接続が中断されました。接続先を確認して、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "The primary destination already uses this endpoint.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この接続先は1つ目の配信先ですでに使われています。"
+          }
+        }
+      }
+    },
+    "The second destination already uses this endpoint.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この接続先は2つ目の配信先ですでに使われています。"
+          }
+        }
+      }
+    },
+    "The second destination disconnected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信先との接続が切れました。"
           }
         }
       }

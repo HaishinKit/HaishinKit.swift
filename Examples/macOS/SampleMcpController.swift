@@ -82,7 +82,7 @@ final class SampleMcpController: ObservableObject {
     private func string() -> Value { .object(["type": .string("string")]) }
     private func integer(_ min: Int, _ max: Int) -> Value { .object(["type": .string("integer"), "minimum": .int(min), "maximum": .int(max)]) }
     private func choice(_ values: [String]) -> Value { .object(["type": .string("string"), "enum": .array(values.map(Value.string))]) }
-    private var stopped: Bool { !publish.isBusy && publish.readyState == .closed && !playback.isBusy && playback.readyState == .closed && !publish.isRecordingSignal }
+    private var stopped: Bool { !publish.hasActiveDestinations && !playback.isBusy && playback.readyState == .closed && !publish.isRecordingSignal }
     private func status() -> Value {
         .object(["mode": .string(selected == .publish ? "publish" : "playback"), "screenReady": .bool(selected == .publish ? !publish.captureIsStarting : selected == .playback),
                  "readyState": .string(String(describing: selected == .publish ? publish.readyState : playback.readyState)), "isBusy": .bool(selected == .publish ? publish.isBusy : playback.isBusy),

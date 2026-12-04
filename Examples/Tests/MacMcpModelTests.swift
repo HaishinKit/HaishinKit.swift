@@ -4,6 +4,7 @@ import Foundation
 import CoreImage
 import HaishinKit
 import RTCHaishinKit
+import RTMPHaishinKit
 @preconcurrency import ScreenCaptureKit
 import Testing
 
@@ -49,6 +50,62 @@ let logger = ModelTestLogger()
             #expect(PreferenceViewModel.makeURL(uri:"\(scheme)://localhost/live?token=t",streamName:"camera?quality=hd")?.absoluteString == "\(scheme)://localhost/live/camera?token=t&quality=hd")
         }
     }
+    @Test func secondPublishingEndpointAcceptsOnlyRTMPWithAKey() {
+        #expect(PublishViewModel.additionalPublishingURL(server: " RTMPS://localhost/live?token=t ", key: "second?quality=hd")?.absoluteString == "rtmps://localhost/live/second?token=t&quality=hd")
+        #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:9000", key: "second") == nil)
+        #expect(PublishViewModel.additionalPublishingURL(server: "rtmp:///live", key: "second") == nil)
+        #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "/") == nil)
+    }
+
+    // Set HAISHINKIT_DUAL_RTMP_TEST=1 with a permissive local MediaMTX on RTMP port 19355.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HAISHINKIT_DUAL_RTMP_TEST"] == "1"))
+    func stopsEitherDestinationWithoutStoppingTheOther() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+        let previousAudioFormat = preference.audioFormat
+        defer { preference.audioFormat = previousAudioFormat }
+        preference.audioFormat = .aac
+        try await model.setSource(.testSignal, preference: preference)
+        let suffix = UUID().uuidString
+        let base = "rtmp://127.0.0.1:19355/live"
+        let primary = try #require(URL(string: "\(base)/primary-\(suffix)"))
+        model.additionalServer = base
+        model.additionalStreamKey = "secondary-\(suffix)"
+        do {
+            model.startPublishing(preference, endpoint: primary)
+            model.startAdditionalPublishing(preference)
+            try await SampleMcpModelHooks.wait { model.readyState == .open && model.additionalState == .open && !model.isBusy }
+            print("DUAL_RTMP_PATHS primary-\(suffix) secondary-\(suffix)")
+            try await Task.sleep(for: .seconds(12))
+
+            model.stopAdditionalPublishing()
+            try await SampleMcpModelHooks.wait { model.additionalState == .closed }
+            #expect(model.readyState == .open)
+            model.additionalStreamKey = "primary-\(suffix)"
+            model.startAdditionalPublishing(preference)
+            #expect(model.additionalState == .closed)
+            #expect(model.additionalIssue != nil)
+            model.additionalStreamKey = "secondary-\(suffix)"
+            try await Task.sleep(for: .seconds(2))
+
+            model.startAdditionalPublishing(preference)
+            try await SampleMcpModelHooks.wait { model.additionalState == .open }
+            model.stopPublishing()
+            try await SampleMcpModelHooks.wait { model.readyState == .closed && !model.isBusy }
+            #expect(model.additionalState == .open)
+            #expect(model.hasActiveDestinations)
+            try await Task.sleep(for: .seconds(2))
+
+            model.stopRunning()
+            await model.awaitTestedShutdown()
+            #expect(!model.hasActiveDestinations)
+        } catch {
+            model.stopRunning()
+            await model.awaitTestedShutdown()
+            throw error
+        }
+    }
+
     @Test func sceneSurvivesInterruptedReturnFromSignal() async throws {
         _ = NSApplication.shared
         let model = PublishViewModel(), preference = PreferenceViewModel()
