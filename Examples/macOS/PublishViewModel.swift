@@ -3,6 +3,7 @@ import HaishinKit
 import MCPHaishinKit
 import RTCHaishinKit
 import RTMPHaishinKit
+import SRTHaishinKit
 import SwiftUI
 
 @MainActor
@@ -127,10 +128,14 @@ final class PublishViewModel: ObservableObject {
     @Published private(set) var additionalState: StreamSessionReadyState = .closed
     @Published private(set) var additionalIssue: String?
     private enum PublishingDestinationError: LocalizedError {
-        case duplicate
+        case duplicate, invalidEndpoint, incompatibleVideo
 
         var errorDescription: String? {
-            String(localized: "The second destination already uses this endpoint.")
+            switch self {
+            case .duplicate: String(localized: "The second destination already uses this endpoint.")
+            case .invalidEndpoint: String(localized: "Use RTMP/RTMPS with a key, a complete SRT caller URL, or a complete HTTP/HTTPS WHIP URL. WHIP authentication is not configured by this sample.")
+            case .incompatibleVideo: String(localized: "SRT requires H.264 or HEVC. WHIP requires H.264 in this sample. Select a compatible video codec before publishing.")
+            }
         }
     }
 
@@ -173,8 +178,13 @@ final class PublishViewModel: ObservableObject {
 
     func startPublishing(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) {
         guard !isShuttingDown, !isBusy, !isChangingDynamicRange, readyState == .closed, encodingConfigurationIssue == nil else { return }
-        let destination = endpoint ?? preference.makeURL()
-        if let destination, destination == additionalEndpoint {
+        let destination = endpoint ?? Self.additionalPublishingURL(server: preference.uri, key: preference.streamName)
+        guard let destination, Self.validPublishingEndpoint(destination) else {
+            error = PublishingDestinationError.invalidEndpoint
+            isShowError = true
+            return
+        }
+        if destination == additionalEndpoint {
             error = PublishingDestinationError.duplicate
             isShowError = true
             return
@@ -237,7 +247,8 @@ final class PublishViewModel: ObservableObject {
             guard let session else {
                 return false
             }
-            await mixer.addOutput(session.stream)
+            await session.setMaxRetryCount(0)
+            // Attach only after settings have been validated.
             let telemetry = PublishTelemetry()
             self.telemetry = telemetry
             await session.stream.setBitRateStrategy(telemetry)
@@ -265,6 +276,7 @@ final class PublishViewModel: ObservableObject {
         do {
             if let session {
                 activeEncodingDescription = try await configureOutput(session.stream, preference: preference)
+                await mixer.addOutput(session.stream)
             }
         } catch {
             self.error = error
@@ -275,6 +287,14 @@ final class PublishViewModel: ObservableObject {
     }
 
     private func configureOutput(_ stream: any StreamConvertible, preference: PreferenceViewModel) async throws -> String {
+        let isSRT = stream is SRTStream
+        let isWHIP = stream is RTCStream
+        guard (!isSRT || outputCodec.softwareCodec == .system), (!isWHIP || outputCodec == .h264) else {
+            throw PublishingDestinationError.incompatibleVideo
+        }
+        if let stream = stream as? SRTStream {
+            await stream.setExpectedMedias([.audio, .video])
+        }
         let isTestSignal = source == .testSignal
         let audioBitRate = audioBitRate
         let videoBitRate = videoBitRate
@@ -283,6 +303,7 @@ final class PublishViewModel: ObservableObject {
         let frameRate = isTestSignal ? 30 : mixerFPS.frameRate
         let useHardwareEncoder = useHardwareEncoder
         var audio = await preference.makeAudioCodecSettings(stream.audioSettings)
+        audio.format = isWHIP ? .opus : .aac
         audio.bitRate = audioBitRate
         if isTestSignal {
             audio.downmix = false
@@ -305,15 +326,37 @@ final class PublishViewModel: ObservableObject {
         return "\(outputResolution.rawValue) · \(outputCodec.rawValue) · \(String(describing: audio.format).uppercased()) \(audio.bitRate / 1000) kbps"
     }
 
+    static func usesStreamKey(_ server: String) -> Bool {
+        ["rtmp", "rtmps"].contains(URLComponents(string: server.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased() ?? "")
+    }
+
+    static func validPublishingEndpoint(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty,
+              url.fragment == nil else { return false }
+        switch scheme {
+        case "rtmp", "rtmps": return true
+        case "srt":
+            let modes = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name.lowercased() == "mode" } ?? []
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return url.port != nil && !items.contains { $0.name.lowercased() == "adapter" } && modes.allSatisfy { $0.name == "mode" && $0.value == "caller" }
+        case "http", "https": return url.user == nil && url.password == nil && !url.path.isEmpty && url.path != "/"
+        default: return false
+        }
+    }
+
     static func additionalPublishingURL(server: String, key: String) -> URL? {
         guard var components = URLComponents(string: server.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let scheme = components.scheme?.lowercased(), ["rtmp", "rtmps"].contains(scheme),
-              let host = components.host, !host.isEmpty, !key.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty else {
-            return nil
-        }
+              let scheme = components.scheme?.lowercased() else { return nil }
         components.scheme = scheme
-        guard let server = components.string else { return nil }
-        return PreferenceViewModel.makeURL(uri: server, streamName: key)
+        guard let normalized = components.string else { return nil }
+        let url: URL?
+        if usesStreamKey(normalized) {
+            let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty else { return nil }
+            url = PreferenceViewModel.makeURL(uri: normalized, streamName: key)
+        } else { url = components.url }
+        guard let url, validPublishingEndpoint(url) else { return nil }
+        return url
     }
 
     func startAdditionalPublishing(_ preference: PreferenceViewModel) {
@@ -321,7 +364,7 @@ final class PublishViewModel: ObservableObject {
               additionalState == .closed, encodingConfigurationIssue == nil else { return }
         let key = additionalStreamKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = Self.additionalPublishingURL(server: additionalServer, key: key) else {
-            additionalIssue = String(localized: "Enter an RTMP or RTMPS server URL and stream key.")
+            additionalIssue = PublishingDestinationError.invalidEndpoint.localizedDescription
             return
         }
         if url == primaryEndpoint, isBusy || readyState != .closed {
@@ -340,6 +383,7 @@ final class PublishViewModel: ObservableObject {
                     throw StreamSessionBuilderFactory.Error.notFound
                 }
                 additionalSession = session
+                await session.setMaxRetryCount(0)
                 let output = await session.stream
                 _ = try await configureOutput(output, preference: preference)
                 try Task.checkCancellation()
@@ -352,7 +396,7 @@ final class PublishViewModel: ObservableObject {
                 if additionalState == .connecting { additionalState = .open }
             } catch {
                 if !Task.isCancelled {
-                    additionalIssue = String(localized: "Couldn't publish to the second destination. Check its URL, key, and encoder settings.")
+                    additionalIssue = (error as? PublishingDestinationError)?.localizedDescription ?? String(localized: "Couldn't publish to the second destination. Check its URL, key, and encoder settings.")
                 }
                 await closeAdditionalSession()
             }

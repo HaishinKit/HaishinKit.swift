@@ -5,6 +5,7 @@ import CoreImage
 import HaishinKit
 import RTCHaishinKit
 import RTMPHaishinKit
+import SRTHaishinKit
 @preconcurrency import ScreenCaptureKit
 import Testing
 
@@ -50,12 +51,34 @@ let logger = ModelTestLogger()
             #expect(PreferenceViewModel.makeURL(uri:"\(scheme)://localhost/live?token=t",streamName:"camera?quality=hd")?.absoluteString == "\(scheme)://localhost/live/camera?token=t&quality=hd")
         }
     }
-    @Test func secondPublishingEndpointAcceptsOnlyRTMPWithAKey() {
+    @Test func publishingEndpointsRespectProtocolRequirements() {
         #expect(PublishViewModel.additionalPublishingURL(server: " RTMPS://localhost/live?token=t ", key: "second?quality=hd")?.absoluteString == "rtmps://localhost/live/second?token=t&quality=hd")
-        #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:9000", key: "second") == nil)
+        #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:9000?streamid=publish:second", key: "ignored")?.absoluteString == "srt://localhost:9000?streamid=publish:second")
+        #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:9000?mode=listener", key: "") == nil)
+        #expect(PublishViewModel.additionalPublishingURL(server: "https://localhost/second/whip", key: "ignored")?.path == "/second/whip")
+        #expect(PublishViewModel.additionalPublishingURL(server: "https://localhost", key: "") == nil)
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp:///live", key: "second") == nil)
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "/") == nil)
     }
+
+@Test func protocolAudioSettingsDoNotMutatePreferences() async throws {
+    await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+    await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+    await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
+    let preference = PreferenceViewModel()
+    let previous = preference.audioFormat
+    defer { preference.audioFormat = previous }
+    for (endpoint, expected) in [("rtmp://127.0.0.1/live/test", AudioCodecSettings.Format.aac), ("srt://127.0.0.1:19356?streamid=publish:test", .aac), ("http://127.0.0.1:19357/test/whip", .opus)] {
+        let model = PublishViewModel()
+        preference.audioFormat = expected == .aac ? .opus : .aac
+        let saved = preference.audioFormat
+        #expect(await model.makeSession(preference, endpoint: URL(string: endpoint)))
+        #expect(await model.testedAudioSettings?.format == expected)
+        #expect(preference.audioFormat == saved)
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+    }
+}
 
     // Set HAISHINKIT_DUAL_RTMP_TEST=1 with a permissive local MediaMTX on RTMP port 19355.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HAISHINKIT_DUAL_RTMP_TEST"] == "1"))
@@ -68,24 +91,30 @@ let logger = ModelTestLogger()
         try await model.setSource(.testSignal, preference: preference)
         let suffix = UUID().uuidString
         let base = "rtmp://127.0.0.1:19355/live"
+        let secondProtocol = ProcessInfo.processInfo.environment["HAISHINKIT_SECOND_PROTOCOL"] ?? "rtmp"
         let primary = try #require(URL(string: "\(base)/primary-\(suffix)"))
-        model.additionalServer = base
+        model.additionalServer = secondProtocol == "srt" ? "srt://127.0.0.1:19356?streamid=publish:live/secondary-\(suffix)" : secondProtocol == "whip" ? "http://127.0.0.1:19357/live/secondary-\(suffix)/whip" : base
+        await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+        await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
         model.additionalStreamKey = "secondary-\(suffix)"
         do {
             model.startPublishing(preference, endpoint: primary)
             model.startAdditionalPublishing(preference)
             try await SampleMcpModelHooks.wait { model.readyState == .open && model.additionalState == .open && !model.isBusy }
             print("DUAL_RTMP_PATHS primary-\(suffix) secondary-\(suffix)")
-            try await Task.sleep(for: .seconds(12))
+            try await Task.sleep(for: .seconds(30))
 
             model.stopAdditionalPublishing()
             try await SampleMcpModelHooks.wait { model.additionalState == .closed }
             #expect(model.readyState == .open)
+            let secondServer = model.additionalServer
+            model.additionalServer = base
             model.additionalStreamKey = "primary-\(suffix)"
             model.startAdditionalPublishing(preference)
             #expect(model.additionalState == .closed)
             #expect(model.additionalIssue != nil)
             model.additionalStreamKey = "secondary-\(suffix)"
+            model.additionalServer = secondServer
             try await Task.sleep(for: .seconds(2))
 
             model.startAdditionalPublishing(preference)
@@ -94,7 +123,7 @@ let logger = ModelTestLogger()
             try await SampleMcpModelHooks.wait { model.readyState == .closed && !model.isBusy }
             #expect(model.additionalState == .open)
             #expect(model.hasActiveDestinations)
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: .seconds(10))
 
             model.stopRunning()
             await model.awaitTestedShutdown()

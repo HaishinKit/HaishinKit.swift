@@ -50,6 +50,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
         .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)})
     ], targets: [.testTarget(name: "Models", dependencies: [
         .product(name: "HaishinKit", package: "HaishinKit"),
+        .product(name: "SRTHaishinKit", package: "HaishinKit"),
         .product(name: "RTMPHaishinKit", package: "HaishinKit"),
         .product(name: "RTCHaishinKit", package: "HaishinKit"),
         .product(name: "LottieHaishinKit", package: "HaishinKit"),

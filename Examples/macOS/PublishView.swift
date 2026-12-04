@@ -248,18 +248,22 @@ struct PublishView: View {
 
     private var destinationSection: some View {
         StudioSection(title: String(localized: "Destination"), subtitle: String(localized: "Where your broadcast goes")) {
+            Text(String(localized: "SRT uses AAC and supports H.264/HEVC. WHIP uses Opus and H.264; enter the complete URL. SRT listener and WHIP authentication are not supported by this sample."))
+                .font(.caption).foregroundStyle(.secondary)
             ConnectionFields().disabled(model.isBusy || model.readyState != .closed || model.isChangingDynamicRange)
             SessionStatus(state: model.readyState, busy: model.isBusy, publishing: true)
         }
     }
 
     private var additionalDestinationSection: some View {
-        StudioSection(title: String(localized: "Second destination"), subtitle: String(localized: "Send the same video and audio to another RTMP or RTMPS server.")) {
+        StudioSection(title: String(localized: "Second destination"), subtitle: String(localized: "RTMP/RTMPS + key, SRT caller URL (AAC), or WHIP URL (Opus). WHIP authentication is not configured by this sample.")) {
             Group {
                 TextField(String(localized: "Server URL"), text: $model.additionalServer, prompt: Text(verbatim: "rtmps://example.com/live"))
                     .textFieldStyle(.roundedBorder)
-                SecureField(String(localized: "Stream name or key"), text: $model.additionalStreamKey)
-                    .textFieldStyle(.roundedBorder)
+                if PublishViewModel.usesStreamKey(model.additionalServer) {
+                    SecureField(String(localized: "Stream name or key"), text: $model.additionalStreamKey)
+                        .textFieldStyle(.roundedBorder)
+                }
             }.disabled(model.additionalState != .closed)
             HStack {
                 SessionStatus(state: model.additionalState, publishing: true)
@@ -272,7 +276,7 @@ struct PublishView: View {
                 }
                 .disabled(model.additionalState == .connecting || model.additionalState == .closing ||
                           (model.additionalState == .closed && (model.captureIsStarting || model.isChangingDynamicRange ||
-                          model.encodingConfigurationIssue != nil || model.additionalServer.isEmpty || model.additionalStreamKey.isEmpty)))
+                          model.encodingConfigurationIssue != nil || PublishViewModel.additionalPublishingURL(server: model.additionalServer, key: model.additionalStreamKey) == nil)))
             }
             if let issue = model.additionalIssue {
                 Label(issue, systemImage: "exclamationmark.triangle")

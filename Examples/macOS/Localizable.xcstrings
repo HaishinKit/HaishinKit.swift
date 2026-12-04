@@ -4102,6 +4102,46 @@
           }
         }
       }
+    },
+    "Use RTMP/RTMPS with a key, a complete SRT caller URL, or a complete HTTP/HTTPS WHIP URL. WHIP authentication is not configured by this sample.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMP/RTMPSのURLとキー、SRT callerの完全URL、またはHTTP/HTTPSのWHIP完全URLを入力してください。このサンプルではWHIP認証を設定できません。"
+          }
+        }
+      }
+    },
+    "SRT requires H.264 or HEVC. WHIP requires H.264 in this sample. Select a compatible video codec before publishing.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRTにはH.264またはHEVC、このサンプルのWHIPにはH.264が必要です。配信前に対応する映像コーデックを選択してください。"
+          }
+        }
+      }
+    },
+    "RTMP/RTMPS + key, SRT caller URL (AAC), or WHIP URL (Opus). WHIP authentication is not configured by this sample.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMP/RTMPS＋キー、SRT caller URL（AAC）、WHIP URL（Opus）に対応。このサンプルではWHIP認証を設定できません。"
+          }
+        }
+      }
+    },
+    "SRT uses AAC and supports H.264/HEVC. WHIP uses Opus and H.264; enter the complete URL. SRT listener and WHIP authentication are not supported by this sample.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRTはAACとH.264/HEVC、WHIPはOpusとH.264に対応。完全なURLを入力してください。このサンプルはSRT listenerとWHIP認証には対応していません。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
