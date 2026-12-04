@@ -17,7 +17,7 @@ import Testing
         var decoded = 0
         for (index, packet) in packets.enumerated() {
             let format = try #require(packet.formatDescription)
-            let atoms = try #require(CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Data])
+            let atoms = try #require(format.extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] as? [String: Data])
             let encodedConfiguration = try #require(atoms["av1C"])
             let record = try #require(AV1DecoderConfigurationRecord(data: encodedConfiguration))
             _ = try #require(record.makeFormatDescription(), "av1C: \(encodedConfiguration as NSData)")
@@ -27,8 +27,8 @@ import Testing
             #expect(configuration[0] == 0x81)
             #expect(configuration[2] & 0x7F == 0x0C)
             let receivedFormat = try #require(sequence.makeFormatDescription())
-            #expect(CMVideoFormatDescriptionGetDimensions(receivedFormat).width == 64)
-            #expect(CMVideoFormatDescriptionGetDimensions(receivedFormat).height == 48)
+            #expect(receivedFormat.dimensions.width == 64)
+            #expect(receivedFormat.dimensions.height == 48)
             let sent = try #require(RTMPVideoMessage(streamId: 1, timestamp: UInt32(index * 33), sampleBuffer: packet))
             #expect(sent.videoFourCC == .av1)
             #expect(sent.packetType == RTMPVideoPacketType.codedFrames.rawValue)
@@ -40,8 +40,8 @@ import Testing
             let frames = try decoder.decode(received)
             decoded += frames.count
             let pixel = try #require(frames.first?.imageBuffer)
-            #expect(CVPixelBufferGetWidth(pixel) == 64)
-            #expect(CVPixelBufferGetHeight(pixel) == 48)
+            #expect(pixel.width == 64)
+            #expect(pixel.height == 48)
             #expect(frames.first?.presentationTimeStamp == packet.presentationTimeStamp)
         }
         #expect(decoded == packets.count)
@@ -143,9 +143,9 @@ import Testing
         let image = try #require(pixel)
         CVPixelBufferLockBaseAddress(image, [])
         for plane in 0..<3 {
-            let data = try #require(CVPixelBufferGetBaseAddressOfPlane(image, plane))
+            let data = try #require(image.baseAddress(ofPlane: plane))
             memset(data, plane == 0 ? Int32(80 + index) : (plane == 1 ? 96 : 160),
-                CVPixelBufferGetBytesPerRowOfPlane(image, plane) * CVPixelBufferGetHeightOfPlane(image, plane))
+                image.bytesPerRow(ofPlane: plane) * image.height(ofPlane: plane))
         }
         CVPixelBufferUnlockBaseAddress(image, [])
         var format: CMVideoFormatDescription?

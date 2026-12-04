@@ -33,8 +33,8 @@ import VPXHaishinKit
                 receivedFormat = record.makeFormatDescription(codec: fourCC, inBand: Data(coded.payload.dropFirst(5)))
             }
             let description = try #require(receivedFormat)
-            #expect(CMVideoFormatDescriptionGetDimensions(description).width == 64)
-            #expect(CMVideoFormatDescriptionGetDimensions(description).height == 48)
+            #expect(description.dimensions.width == 64)
+            #expect(description.dimensions.height == 48)
             let received = try #require(coded.makeSampleBuffer(packet.presentationTimeStamp, formatDesciption: description))
             #expect(received.isNotSync == packet.isNotSync)
             let images = try decoder.decode(received)
@@ -90,7 +90,7 @@ import VPXHaishinKit
             let decoder = try VPXVideoDecoder(format: format)
             defer { decoder.invalidate() }
             let image = try #require(decoder.decode(sample).first?.imageBuffer)
-            #expect(CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+            #expect(image.pixelFormatType == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
         }
     }
 
@@ -236,9 +236,9 @@ import VPXHaishinKit
         let image = try #require(pixel)
         CVPixelBufferLockBaseAddress(image, [])
         for plane in 0..<3 {
-            let data = try #require(CVPixelBufferGetBaseAddressOfPlane(image, plane))
+            let data = try #require(image.baseAddress(ofPlane: plane))
             memset(data, plane == 0 ? Int32(80 + index) : (plane == 1 ? 96 : 160),
-                CVPixelBufferGetBytesPerRowOfPlane(image, plane) * CVPixelBufferGetHeightOfPlane(image, plane))
+                image.bytesPerRow(ofPlane: plane) * image.height(ofPlane: plane))
         }
         CVPixelBufferUnlockBaseAddress(image, [])
         var format: CMVideoFormatDescription?

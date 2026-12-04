@@ -61,9 +61,9 @@ public final class TestSignalScreenObject: ScreenObject {
         var frame: Int64 = 0
         if time.isNumeric {
             if startTime == nil || time.epoch != startTime!.epoch || time < startTime! { startTime = time }
-            let elapsed = CMTimeSubtract(time, startTime!)
+            let elapsed = time - startTime!
             let limited = CMTimeMinimum(elapsed, CMTime(value: Int64(Int32.max), timescale: 1))
-            let converted = CMTimeConvertScale(limited, timescale: Int32(frameRate), method: .roundTowardZero)
+            let converted = limited.convertScale(Int32(frameRate), method: .roundTowardZero)
             if converted.isNumeric { frame = max(0, converted.value) }
         }
         if cachedFrame == frame { return cachedImage }

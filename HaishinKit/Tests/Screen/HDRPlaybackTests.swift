@@ -49,9 +49,9 @@ import Testing
         let sample = try makeSample(.hdr)
         let image = try #require(sample.imageBuffer)
         #expect(CVPixelBufferLockBaseAddress(image, []) == kCVReturnSuccess)
-        for plane in 0..<CVPixelBufferGetPlaneCount(image) {
-            let address = try #require(CVPixelBufferGetBaseAddressOfPlane(image, plane))
-            let count = CVPixelBufferGetBytesPerRowOfPlane(image, plane) * CVPixelBufferGetHeightOfPlane(image, plane) / 2
+        for plane in 0..<image.planeCount {
+            let address = try #require(image.baseAddress(ofPlane: plane))
+            let count = image.bytesPerRow(ofPlane: plane) * image.height(ofPlane: plane) / 2
             address.assumingMemoryBound(to: UInt16.self).initialize(repeating: (plane == 0 ? luma : 512) << 6, count: count)
         }
         #expect(CVPixelBufferUnlockBaseAddress(image, []) == kCVReturnSuccess)
@@ -168,9 +168,9 @@ import Testing
             let format = try #require(sample.formatDescription)
             let image = try #require(sample.imageBuffer)
             #expect(format.isHDR)
-            #expect(CMVideoFormatDescriptionMatchesImageBuffer(format, imageBuffer: image))
-            #expect(CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String)
-            #expect(CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_YCbCrMatrix) as? String == kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String)
+            #expect(format.matchesImageBuffer(image))
+            #expect(format.extensions[kCMFormatDescriptionExtension_ColorPrimaries] as? String == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String)
+            #expect(format.extensions[kCMFormatDescriptionExtension_YCbCrMatrix] as? String == kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String)
             retainedSamples.append(sample)
             if index == 3 {
                 retainedSamples.removeAll()

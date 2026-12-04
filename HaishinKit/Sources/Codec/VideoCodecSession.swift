@@ -39,9 +39,9 @@ public actor VideoCodecSession {
     public func append(_ sampleBuffer: CMSampleBuffer) throws {
         guard !closed, let strategy else { throw VideoCodecError.invalidState }
         guard let description = sampleBuffer.formatDescription,
-              CMFormatDescriptionGetMediaType(description) == kCMMediaType_Video else { throw VideoCodecError.invalidInput }
+              description.mediaType == .video else { throw VideoCodecError.invalidInput }
         if operation == .decode {
-            guard sampleBuffer.imageBuffer == nil, CMFormatDescriptionGetMediaSubType(description) == codecType.rawValue else {
+            guard sampleBuffer.imageBuffer == nil, description.mediaSubType.rawValue == codecType.rawValue else {
                 throw VideoCodecError.invalidInput
             }
         } else if sampleBuffer.imageBuffer == nil { throw VideoCodecError.invalidInput }

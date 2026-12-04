@@ -26,11 +26,11 @@ public final actor AudioPlayer {
             }
             connected[playerNode] = true
         } else {
-            if audioEngine.isRunning {
+            connected[playerNode] = nil
+            if connected.isEmpty && audioEngine.isRunning {
                 audioEngine.stop()
             }
             audioEngine.disconnectNodeOutput(avPlayerNode)
-            connected[playerNode] = nil
         }
     }
 

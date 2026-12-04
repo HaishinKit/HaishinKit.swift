@@ -62,7 +62,7 @@ import Testing
         let decodedTimestamps = values.map(\.presentationTimeStamp).sorted { $0 < $1 }
         let encodedTimestamps = packets.map(\.presentationTimeStamp).sorted { $0 < $1 }
         #expect(decodedTimestamps == encodedTimestamps)
-        #expect(values.allSatisfy { $0.imageBuffer.map { CVPixelBufferGetWidth($0) == 64 && CVPixelBufferGetHeight($0) == 48 } == true })
+        #expect(values.allSatisfy { $0.imageBuffer.map { $0.width == 64 && $0.height == 48 } == true })
     }
 
     @Test func fallbackIdentifierIsReservedAndCancellationRejectsTeardownOutput() async throws {
@@ -88,7 +88,7 @@ import Testing
         #expect(CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &pixel) == noErr)
         let image = try #require(pixel)
         CVPixelBufferLockBaseAddress(image, [])
-        if let base = CVPixelBufferGetBaseAddress(image) { memset(base, 0, CVPixelBufferGetBytesPerRow(image) * CVPixelBufferGetHeight(image)) }
+        if let base = image.baseAddress { memset(base, 0, image.bytesPerRow * image.height) }
         CVPixelBufferUnlockBaseAddress(image, [])
         var format: CMFormatDescription?
         #expect(CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image, formatDescriptionOut: &format) == noErr)

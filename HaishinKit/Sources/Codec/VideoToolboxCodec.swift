@@ -124,7 +124,7 @@ final class VideoToolboxCodec {
             (kCMFormatDescriptionExtension_TransferFunction, VTSessionOptionKey.transferFunction),
             (kCMFormatDescriptionExtension_YCbCrMatrix, VTSessionOptionKey.YCbCrMatrix)
         ] {
-            if let inputFormat, let value = CMFormatDescriptionGetExtension(inputFormat, extensionKey: extensionKey) {
+            if let inputFormat, let value = inputFormat.extensions[extensionKey] {
                 options.insert(.init(key: optionKey, value: value))
             }
         }
@@ -199,7 +199,7 @@ extension VideoToolboxCodec: Runner {
             object: nil
         )
         #endif
-        startedAt = passthrough ? .zero : CMClockGetTime(CMClockGetHostTimeClock())
+        startedAt = passthrough ? .zero : CMClock.hostTimeClock.time
         isRunning = true
     }
 

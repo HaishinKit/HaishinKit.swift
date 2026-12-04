@@ -20,14 +20,14 @@ import Testing
         }
         #expect(CVPixelBufferLockBaseAddress(image, []) == kCVReturnSuccess)
         if hdrInput {
-            for plane in 0..<CVPixelBufferGetPlaneCount(image) {
-                let address = try #require(CVPixelBufferGetBaseAddressOfPlane(image, plane))
-                let count = CVPixelBufferGetBytesPerRowOfPlane(image, plane) * CVPixelBufferGetHeightOfPlane(image, plane) / 2
+            for plane in 0..<image.planeCount {
+                let address = try #require(image.baseAddress(ofPlane: plane))
+                let count = image.bytesPerRow(ofPlane: plane) * image.height(ofPlane: plane) / 2
                 address.assumingMemoryBound(to: UInt16.self).initialize(repeating: (plane == 0 ? 940 : 512) << 6, count: count)
             }
         } else {
-            let address = try #require(CVPixelBufferGetBaseAddress(image)).assumingMemoryBound(to: UInt8.self)
-            let count = CVPixelBufferGetBytesPerRow(image) * 64
+            let address = try #require(image.baseAddress).assumingMemoryBound(to: UInt8.self)
+            let count = image.bytesPerRow * 64
             for offset in stride(from: 0, to: count, by: 4) {
                 address[offset] = 224
                 address[offset + 1] = 224

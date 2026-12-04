@@ -230,7 +230,7 @@ let logger = ModelTestLogger()
         // A second, independently clocked mono input exercises resampling and actual summation.
         let secondInput = Task {
             let format = AVAudioFormat(standardFormatWithSampleRate: 96_000, channels: 1)!
-            let start = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            let start = CMClock.hostTimeClock.time.seconds
             let clock = ContinuousClock()
             let started = clock.now
             var frame: Int64 = 0
@@ -267,7 +267,7 @@ let logger = ModelTestLogger()
             let track = try #require(tracks.first)
             #expect(try await track.load(.naturalSize) == CGSize(width: 320, height: 180))
             let formats = try await track.load(.formatDescriptions)
-            #expect(formats.first.map(CMFormatDescriptionGetMediaSubType) == kCMVideoCodecType_H264)
+            #expect(formats.first?.mediaSubType == .h264)
             let videoReader = try AVAssetReader(asset: asset)
             let decodedVideo = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
             videoReader.add(decodedVideo); #expect(videoReader.startReading())
@@ -286,7 +286,7 @@ let logger = ModelTestLogger()
             if let audioTrack = audios.first {
                 let descriptions = try await audioTrack.load(.formatDescriptions)
                 let audioDescription = try #require(descriptions.first)
-                let format = try #require(CMAudioFormatDescriptionGetStreamBasicDescription(audioDescription)).pointee
+                let format = try #require(audioDescription.audioStreamBasicDescription)
                 #expect(format.mSampleRate == 48_000 && format.mChannelsPerFrame == 2)
                 let reader = try AVAssetReader(asset: asset)
                 let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: [
@@ -297,7 +297,7 @@ let logger = ModelTestLogger()
                 var sine: Double = 0; var cosine: Double = 0; var frames = 0
                 var secondToneAmplitude: Double = 0
                 while let sample = output.copyNextSampleBuffer(), let block = sample.dataBuffer {
-                    let length = CMBlockBufferGetDataLength(block)
+                    let length = block.dataLength
                     var values = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
                     _ = values.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
                     power += values.reduce(0) { $0 + Double($1 * $1) }; samples += values.count

@@ -71,7 +71,7 @@ import Testing
         let sample = try #require(output.video.first)
         #expect(output.video.count == 1)
         #expect(sample.presentationTimeStamp == CMTime(value: 90000, timescale: 90000))
-        #expect(CMVideoFormatDescriptionGetDimensions(try #require(sample.formatDescription)).width == 64)
+        #expect(try #require(sample.formatDescription).dimensions.width == 64)
     }
 
     @Test func fragmentedFramesPreserveEachTimestamp() throws {
