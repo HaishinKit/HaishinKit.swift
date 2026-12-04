@@ -68,8 +68,9 @@ import VPXHaishinKit
         let decoder = try VPXVideoDecoder(format: format)
         let frames = try packets.flatMap { try decoder.decode($0) }
         #expect(frames.count == 3)
-        #expect(CVPixelBufferGetWidth(try #require(frames.first?.imageBuffer)) == 64)
-        #expect(CVPixelBufferGetHeight(try #require(frames.first?.imageBuffer)) == 48)
+        let image = try #require(frames.first?.imageBuffer)
+        #expect(image.width == 64)
+        #expect(image.height == 48)
         let wrong = try VPXVideoDecoder(format: format == .vp8 ? .vp9 : .vp8)
         #expect(throws: VPXVideoCodecError.self) { try wrong.decode(try #require(packets.first)) }
     }
@@ -200,7 +201,7 @@ import VPXHaishinKit
             try await decoder.finish()
             let values = await frames.value
             #expect(values.count == 4)
-            #expect(values.allSatisfy { $0.imageBuffer.map { CVPixelBufferGetWidth($0) == 64 && CVPixelBufferGetHeight($0) == 48 } == true })
+            #expect(values.allSatisfy { $0.imageBuffer.map { $0.width == 64 && $0.height == 48 } == true })
         }
     }
 

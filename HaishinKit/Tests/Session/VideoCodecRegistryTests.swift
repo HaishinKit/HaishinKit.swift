@@ -62,7 +62,7 @@ import Testing
         let decodedTimestamps = values.map(\.presentationTimeStamp).sorted { $0 < $1 }
         let encodedTimestamps = packets.map(\.presentationTimeStamp).sorted { $0 < $1 }
         #expect(decodedTimestamps == encodedTimestamps)
-        #expect(values.allSatisfy { $0.imageBuffer.map { CVPixelBufferGetWidth($0) == 64 && CVPixelBufferGetHeight($0) == 48 } == true })
+        #expect(values.allSatisfy { $0.imageBuffer.map { $0.width == 64 && $0.height == 48 } == true })
     }
 
     @Test func fallbackIdentifierIsReservedAndCancellationRejectsTeardownOutput() async throws {

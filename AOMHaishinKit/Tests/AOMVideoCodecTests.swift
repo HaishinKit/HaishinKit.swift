@@ -68,8 +68,9 @@ import AOMHaishinKit
         let decoder = try AOMVideoDecoder()
         let frames = try packets.flatMap { try decoder.decode($0) }
         #expect(frames.count == 3)
-        #expect(CVPixelBufferGetWidth(try #require(frames.first?.imageBuffer)) == 64)
-        #expect(CVPixelBufferGetHeight(try #require(frames.first?.imageBuffer)) == 48)
+        let image = try #require(frames.first?.imageBuffer)
+        #expect(image.width == 64)
+        #expect(image.height == 48)
 
     }
 
@@ -199,7 +200,7 @@ import AOMHaishinKit
             try await decoder.finish()
             let values = await frames.value
             #expect(values.count == 4)
-            #expect(values.allSatisfy { $0.imageBuffer.map { CVPixelBufferGetWidth($0) == 64 && CVPixelBufferGetHeight($0) == 48 } == true })
+            #expect(values.allSatisfy { $0.imageBuffer.map { $0.width == 64 && $0.height == 48 } == true })
         }
     }
 
