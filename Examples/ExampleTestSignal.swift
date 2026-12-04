@@ -26,7 +26,7 @@ final class ExampleTestSignal {
         else {
             throw CocoaError(.coderInvalidValue)
         }
-        let startTime = CMClockGetTime(CMClockGetHostTimeClock())
+        let startTime = CMClock.hostTimeClock.time
         let clock = ContinuousClock()
         let start = clock.now
         task = Task { [weak self] in

@@ -29,11 +29,11 @@ import VideoToolbox
         let message = message(tenBit ? sequence10 : sequence)
         #expect(message.isSupported)
         let format = try #require(message.makeFormatDescription())
-        #expect(CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_AV1)
-        #expect(CMVideoFormatDescriptionGetDimensions(format).width == 64)
-        #expect(CMVideoFormatDescriptionGetDimensions(format).height == 64)
+        #expect(format.mediaSubType.rawValue == kCMVideoCodecType_AV1)
+        #expect(format.dimensions.width == 64)
+        #expect(format.dimensions.height == 64)
         #expect(format.isCompressed)
-        let atoms = try #require(CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Data])
+        let atoms = try #require(format.extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] as? [String: Data])
         #expect(atoms["av1C"] == Data((tenBit ? sequence10 : sequence).dropFirst(5)))
         var frameData = tenBit ? keyframe10 : keyframe
         if codedFramesX { frameData[0] = 0x93 }
@@ -79,11 +79,11 @@ import VideoToolbox
         let receivedConfig = try #require(AV1DecoderConfigurationRecord(data: Data(header.payload.dropFirst(5))))
         #expect(receivedConfig.makeFormatDescription() == nil)
         let recovered = try #require(receivedConfig.makeFormatDescription(inBand: Data(coded.payload.dropFirst(5))))
-        #expect(CMVideoFormatDescriptionGetDimensions(recovered).width == 64)
+        #expect(recovered.dimensions.width == 64)
         #expect(config.makeFormatDescription(inBand: Data(interframe.dropFirst(5))) == nil)
         let format = try #require(config.makeFormatDescription(inBand: Data(keyframe.dropFirst(5))))
-        #expect(CMVideoFormatDescriptionGetDimensions(format).width == 64)
-        let atoms = try #require(CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Data])
+        #expect(format.dimensions.width == 64)
+        let atoms = try #require(format.extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] as? [String: Data])
         #expect(atoms["av1C"] == Data(sequence[5..<9]) + keyframe[5..<18])
     }
 
@@ -146,8 +146,8 @@ import VideoToolbox
         }
         let record = try #require(AV1DecoderConfigurationRecord(data: Data([0x81, 0, 0x0C, 0, 0x0A, UInt8(prefix.count)]) + prefix))
         let format = try #require(record.makeFormatDescription())
-        #expect(CMVideoFormatDescriptionGetDimensions(format).width == 64)
-        #expect(CMVideoFormatDescriptionGetDimensions(format).height == 32)
+        #expect(format.dimensions.width == 64)
+        #expect(format.dimensions.height == 32)
     }
 
     // Hosted runners may advertise AV1 hardware support without exposing a usable decoder.
@@ -174,8 +174,8 @@ import VideoToolbox
         for await frame in output { frames.append(frame) }
         #expect(frames.count == packets.count)
         let image = try #require(frames.first?.imageBuffer)
-        #expect(CVPixelBufferGetWidth(image) == 64)
-        #expect(CVPixelBufferGetHeight(image) == 64)
+        #expect(image.width == 64)
+        #expect(image.height == 64)
         #expect(frames.first?.presentationTimeStamp == .zero)
     }
 
