@@ -59,5 +59,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     ])], swiftLanguageModes: [.v5])
   SWIFT
   arguments = ENV['HAISHINKIT_MODEL_BUILD_PATH'] ? ['--scratch-path', ENV.fetch('HAISHINKIT_MODEL_BUILD_PATH')] : []
-  Dir.chdir(directory) { abort 'macOS MCP model regression tests failed.' unless system('swift', 'test', *arguments) }
+  # Individual suites are serialized, but the process-wide recording shutdown test
+  # can also stop recorders owned by other suites. Run the suites serially.
+  Dir.chdir(directory) { abort 'macOS MCP model regression tests failed.' unless system('swift', 'test', '--no-parallel', *arguments) }
 end
