@@ -59,6 +59,15 @@ let logger = ModelTestLogger()
         #expect(PublishViewModel.additionalPublishingURL(server: "https://localhost", key: "") != nil)
         #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost?mode=client", key: "") != nil)
         #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost?", key: "")?.query == nil)
+        for query in ["?", "??", "???"] {
+            #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost" + query, key: "")?.query == nil)
+            #expect(!PublishViewModel.validPublishingEndpoint(URL(string: "srt://localhost" + query)!))
+        }
+        for port in [0, 65536, 99999] {
+            #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost:\(port)/live", key: "test") == nil)
+        }
+        #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live/", key: "test") == PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "test"))
+        #expect(PublishViewModel.samePublishingEndpoint(URL(string: "rtmp://localhost/live//test"), URL(string: "rtmp://localhost/live/test")))
         #expect(!PublishViewModel.validPublishingEndpoint(URL(string: "srt://localhost?")!))
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp:///live", key: "second") == nil)
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "/") == nil)
@@ -78,6 +87,10 @@ let logger = ModelTestLogger()
             #expect(await model.makeSession(preference, endpoint: URL(string: endpoint)))
             #expect(await model.testedAudioSettings?.format == expected)
             #expect(preference.audioFormat == saved)
+            if endpoint.hasPrefix("http") {
+                #expect(await model.testedVideoSettings?.profileLevel == AVVideoProfileLevelH264BaselineAutoLevel)
+                #expect(await model.testedVideoSettings?.allowFrameReordering == false)
+            }
             model.stopRunning()
             await model.awaitTestedShutdown()
         }

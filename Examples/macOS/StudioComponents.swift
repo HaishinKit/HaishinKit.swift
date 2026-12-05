@@ -10,6 +10,7 @@ struct SessionStatus: View {
 
     var title: String {
         if waiting { return String(localized: "Waiting for sender") }
+        if state == .closing { return String(localized: "Stopping…") }
         if busy { return state == .open ? String(localized: "Stopping…") : String(localized: "Connecting…") }
         switch state {
         case .open: return publishing ? String(localized: "Live") : String(localized: "Playing")

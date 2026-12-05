@@ -186,7 +186,7 @@ final class PublishViewModel: ObservableObject {
             isShowError = true
             return
         }
-        if destination == additionalEndpoint {
+        if Self.samePublishingEndpoint(destination, additionalEndpoint) {
             error = PublishingDestinationError.duplicate
             isShowError = true
             return
@@ -282,6 +282,9 @@ final class PublishViewModel: ObservableObject {
             try? await session.close()
         }
         primaryEndpoint = nil
+        networkReport = nil
+        measuredFPS = nil
+        activeEncodingDescription = nil
         readyState = .closed
     }
 
@@ -351,7 +354,7 @@ final class PublishViewModel: ObservableObject {
         video.bitRate = videoBitRate
         video.videoSize = outputResolution.size
         video.profileLevel = outputCodec.profileLevel
-        if isTestSignal && outputCodec == .h264 {
+        if (isTestSignal || isWHIP) && outputCodec == .h264 {
             video.profileLevel = AVVideoProfileLevelH264BaselineAutoLevel
             video.allowFrameReordering = false
         }
@@ -368,10 +371,13 @@ final class PublishViewModel: ObservableObject {
 
     static func validPublishingEndpoint(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty,
-              url.fragment == nil, url.query != "" else { return false }
+              url.fragment == nil else { return false }
+        if let port = url.port, !(1...65535).contains(port) { return false }
         switch scheme {
         case "rtmp", "rtmps": return true
         case "srt":
+            // The SDK parser needs a nonempty component after its raw question-mark split.
+            guard !url.absoluteString.contains("?") || url.absoluteString.split(separator: "?").count > 1 else { return false }
             let modes = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name.lowercased() == "mode" } ?? []
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             return (!items.contains { $0.name.lowercased() == "adapter" } || !modes.isEmpty) && modes.allSatisfy { $0.name == "mode" && ["caller", "client"].contains($0.value ?? "") }
@@ -380,17 +386,35 @@ final class PublishViewModel: ObservableObject {
         }
     }
 
+    static func samePublishingEndpoint(_ first: URL?, _ second: URL?) -> Bool {
+        guard let first, let second else { return false }
+        func identity(_ url: URL) -> URL? {
+            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+            if ["rtmp", "rtmps"].contains(components.scheme?.lowercased() ?? "") {
+                // RTMPURL uses pathComponents, which treats repeated separators identically.
+                while components.percentEncodedPath.contains("//") {
+                    components.percentEncodedPath = components.percentEncodedPath.replacingOccurrences(of: "//", with: "/")
+                }
+            }
+            return components.url
+        }
+        return identity(first) == identity(second)
+    }
+
     static func additionalPublishingURL(server: String, key: String) -> URL? {
         guard var components = URLComponents(string: server.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = components.scheme?.lowercased() else { return nil }
         components.scheme = scheme
-        if components.percentEncodedQuery == "" { components.percentEncodedQuery = nil }
+        if scheme == "srt", let query = components.percentEncodedQuery, query.allSatisfy({ $0 == "?" }) {
+            components.percentEncodedQuery = nil
+        }
         guard let normalized = components.string else { return nil }
         let url: URL?
         if usesStreamKey(normalized) {
+            while components.percentEncodedPath.hasSuffix("/") { components.percentEncodedPath.removeLast() }
             let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !key.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty else { return nil }
-            url = PreferenceViewModel.makeURL(uri: normalized, streamName: key)
+            url = PreferenceViewModel.makeURL(uri: components.string ?? normalized, streamName: key)
         } else { url = components.url }
         guard let url, validPublishingEndpoint(url) else { return nil }
         return url
@@ -404,7 +428,7 @@ final class PublishViewModel: ObservableObject {
             additionalIssue = PublishingDestinationError.invalidEndpoint.localizedDescription
             return
         }
-        if url == primaryEndpoint, isBusy || readyState != .closed {
+        if Self.samePublishingEndpoint(url, primaryEndpoint), isBusy || readyState != .closed {
             additionalIssue = String(localized: "The primary destination already uses this endpoint.")
             return
         }

@@ -34,6 +34,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     extension PublishViewModel {
         var testedRunning: Bool { sourceIsRunning }
         var testedAudioSettings: AudioCodecSettings? { get async { guard let session else { return nil }; return await session.stream.audioSettings } }
+        var testedVideoSettings: VideoCodecSettings? { get async { guard let session else { return nil }; return await session.stream.videoSettings } }
         var testedExpectedMedias: Set<AVMediaType>? { get async { guard let stream = await session?.stream as? SRTStream else { return nil }; return await stream.expectedMedias } }
         var testedRecorderRunning: Bool { get async { await recorder.isRecording } }
         func awaitTestedShutdown() async { await shutdownTask?.value }
