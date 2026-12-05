@@ -55,9 +55,13 @@ actor PAGDecoder {
     private var handle: NativePAGHandle?
 
     init(data: Data) throws {
+        let activity = PAGApplicationActivity.shared
+        let initialActivity = activity.snapshot()
+        try activity.checkActive(since: initialActivity)
         guard !data.isEmpty, data.count <= 16 * 1024 * 1024 else { throw PAGSampleError.fileTooLarge }
         guard let file = data.withUnsafeBytes({ pag_file_load($0.baseAddress, $0.count, "") }) else { throw PAGSampleError.invalidFile }
         defer { pag_release(UnsafeRawPointer(file)) }
+        try activity.checkActive(since: initialActivity)
         let pointer = try makePAGDecoder(file)
         let owner = NativePAGHandle(pointer)
         let width = Int(pag_decoder_get_width(pointer))
@@ -67,6 +71,7 @@ actor PAGDecoder {
         guard (1...320).contains(width), (1...320).contains(height), count > 0, fps.isFinite, fps > 0 else {
             throw PAGSampleError.invalidFile
         }
+        try activity.checkActive(since: initialActivity)
         self.handle = owner
         self.width = width
         self.height = height
@@ -77,6 +82,7 @@ actor PAGDecoder {
     func close() { handle = nil }
 
     func frame(_ index: Int) throws -> CGImage {
+        try PAGApplicationActivity.shared.checkActive()
         guard let handle, index >= 0, index < frameCount else { throw PAGSampleError.invalidFrame }
         let row = width * 4
         var data = Data(count: row * height)
@@ -103,6 +109,10 @@ actor PAGDecoder {
 /// Construct, edit and control this object on ScreenActor. Call `close()` before discarding it.
 /// Only iOS and macOS are supported. Internal PAG text/image editing and scene persistence
 /// are outside this module. No PAGView or GPU texture sharing is required.
+/// On iOS, load while the application is active. Inactive transitions cancel loading and
+/// suspend new frame reads; transient background failures do not permanently close playback.
+/// Pause hidden views explicitly and resume on return. Native work already in flight uses
+/// libpag/tgfx's own background GPU gate; this module does not promise instantaneous shutdown.
 public final class PAGScreenObject: ScreenObject {
     /// The snapshot discriminator; the default scene factory cannot restore PAG layers.
     public override class var type: String { "pag" }
@@ -120,13 +130,18 @@ public final class PAGScreenObject: ScreenObject {
     ///   - id: Optional screen object identifier.
     ///   - onError: Playback failures, invoked on ScreenActor. The callback must return promptly.
     /// - Throws: Invalid, oversized or unsupported documents, or first-frame decoding failures.
-    /// Loading is asynchronous; cancellation discards the new layer without modifying a screen.
+    /// Loading is asynchronous; cancellation or iOS inactivity discards the new layer without
+    /// modifying a screen. Inactive loading throws `CancellationError`; retry while active.
     public init(data: Data, id: String? = nil, onError: @escaping @Sendable (any Error) -> Void = { _ in }) async throws {
+        let activity = PAGApplicationActivity.shared
+        let initialActivity = activity.snapshot()
+        try activity.checkActive(since: initialActivity)
         let decoder = try await Task.detached { try PAGDecoder(data: data) }.value
         let firstFrame: CGImage
         do {
             firstFrame = try await decoder.frame(0)
             try Task.checkCancellation()
+            try activity.checkActive(since: initialActivity)
         } catch {
             await decoder.close()
             throw error
@@ -146,25 +161,34 @@ public final class PAGScreenObject: ScreenObject {
         guard task == nil else { return }
         let decoder = decoder
         let currentEpoch = epoch
+        let activity = PAGApplicationActivity.shared
         task = Task { @ScreenActor [weak self] in
             let clock = ContinuousClock()
             let start = clock.now
             var previous = 0
             while !Task.isCancelled && self != nil {
+                var requestedActivity: PAGApplicationActivity.Snapshot?
                 do {
                     try await clock.sleep(for: .milliseconds(84))
+                    let currentActivity = activity.snapshot()
+                    guard currentActivity.isActive else { continue }
+                    requestedActivity = currentActivity
                     let elapsed = start.duration(to: clock.now).components
                     let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
                     let frame = Int((seconds * decoder.framesPerSecond).truncatingRemainder(dividingBy: Double(decoder.frameCount)))
                     guard frame != previous else { continue }
                     let next = try await decoder.frame(frame)
                     guard let self, self.epoch == currentEpoch, !Task.isCancelled else { return }
+                    guard activity.snapshot() == currentActivity else { continue }
                     self.image = CIImage(cgImage: next)
                     self.invalidateLayout()
                     previous = frame
                 } catch is CancellationError {
-                    return
+                    if Task.isCancelled { return }
+                    // Inactivity is temporary; retain the decoder and retry on return.
+                    continue
                 } catch {
+                    if let requestedActivity, activity.snapshot() != requestedActivity { continue }
                     if let self, self.epoch == currentEpoch {
                         self.isClosed = true
                         self.task = nil

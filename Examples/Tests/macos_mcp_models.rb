@@ -27,6 +27,8 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     text = File.read(scene)
     # Suspend native cleanup deterministically; the actual scene commit code is unchanged.
     text.sub!('await obsoletePAG?.close()', 'if let obsoletePAG { await PagSceneTestHooks.beforeRelease(); await obsoletePAG.close() }') || abort('PAG release seam changed')
+    text.sub!('await old?.close()', 'if let old { await PagSceneTestHooks.beforeRelease(); await old.close() }') || abort('PAG replacement seam changed')
+    text << "\nextension SceneEditorModel { func stopPAGTestPolling() { refreshTask?.cancel(); refreshTask = nil } }\n"
     File.write(scene, text)
   end
   FileUtils.cp(File.join(__dir__, 'MacMcpModelTests.swift'), sources)

@@ -89,6 +89,9 @@ private final class PreviewSceneEditor {
     }
     private var cornerStart: CornerStart?
     #endif
+    #if canImport(PAGHaishinKit) && os(iOS)
+    private var pagActive = true
+    #endif
     private var resizeEdit: (id: String, rendered: CGRect, requested: CGRect)?
 
     nonisolated init(mixer: MediaMixer, editAllObjects: Bool = false) {
@@ -298,9 +301,13 @@ private final class PreviewSceneEditor {
 
     #if canImport(PAGHaishinKit) && os(iOS)
     func addPAG(_ url: URL, at position: CGPoint, replacing id: String?, onError: @escaping @Sendable (any Error) -> Void) async throws -> String {
+        guard pagActive else { throw CancellationError() }
         let data = try await Task.detached { try SamplePAGFile.read(url) }.value
         let next = try await PAGScreenObject(data: data, id: Self.idPrefix + "pag-" + UUID().uuidString, onError: onError)
-        do { try Task.checkCancellation() } catch { await next.close(); throw error }
+        do {
+            try Task.checkCancellation()
+            guard pagActive else { throw CancellationError() }
+        } catch { await next.close(); throw error }
         let screen = mixer.screen
         let old = id.flatMap { screen.findById($0) as? PAGScreenObject }
         if let old {
@@ -317,6 +324,15 @@ private final class PreviewSceneEditor {
         await old?.close()
         next.play()
         return next.id
+    }
+
+    func setPAGActive(_ active: Bool) {
+        pagActive = active
+        let screen = mixer.screen
+        for node in ScreenObjectSnapshotFactory().make(screen).children where node.type == "pag" {
+            guard let object = screen.findById(node.id) as? PAGScreenObject else { continue }
+            if active { object.play() } else { object.pause() }
+        }
     }
 
     func clearPAG() async {
@@ -376,6 +392,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
     @State private var insertionPoint: CGPoint?
     @State private var showAddMenu = false
     #if canImport(PAGHaishinKit) && os(iOS)
+    @Environment(\.scenePhase) private var pagScenePhase
     @State private var showPAGPicker = false
     @State private var pagImportTask: Task<Void, Never>?
     @State private var pagViewActive = false
@@ -500,9 +517,16 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         .contextMenu {
             if focus?.contains("pag-") == true { Button("Replace PAG…") { showPAGPicker = true } }
         }
-        .onAppear { pagViewActive = true }
+        .onAppear {
+            pagViewActive = true
+            Task { await editor.setPAGActive(pagScenePhase == .active) }
+        }
+        .onChange(of: pagScenePhase) { phase in
+            if phase != .active { pagImportTask?.cancel(); pagImportTask = nil }
+            Task { await editor.setPAGActive(phase == .active) }
+        }
         .fileImporter(isPresented: $showPAGPicker, allowedContentTypes: [.data]) { result in
-            guard pagViewActive else { return }
+            guard pagViewActive, pagScenePhase == .active else { return }
             switch result {
             case .success(let url):
                 pagImportTask?.cancel()

@@ -1,5 +1,6 @@
 import Foundation
 import HaishinKit
+import PAGHaishinKit
 import Testing
 
 @MainActor
@@ -41,6 +42,7 @@ struct MacPagModelTests {
         let mixer = MediaMixer(captureSessionMode: .manual)
         let model = SceneEditorModel(mixer: mixer, defaults: defaults, sceneDirectory: root.appendingPathComponent("scenes"), mediaDirectory: root.appendingPathComponent("media"))
         await model.start()
+        model.stopPAGTestPolling()
         model.addPAG(URL(fileURLWithPath: fixture))
         do {
             try await SampleMcpModelHooks.wait { !model.busy }
@@ -83,4 +85,39 @@ struct MacPagModelTests {
             try await SampleMcpModelHooks.wait { !model.busy }
         }
     }
+@Test
+func previewDeletionCannotBeUndoneByAnImmediateSceneEdit() async throws {
+    try await withModel { model, mixer in
+        await Task { @ScreenActor in
+            let screen = mixer.screen
+            let overlay = screen.findById("example-overlay-pag") as? PAGHaishinKit.PAGScreenObject
+            await overlay?.close()
+            screen.removeChild(overlay)
+        }.value
+        // No polling turn may clear the renderer's pointer before this edit.
+        model.addLayer(.text)
+        try await SampleMcpModelHooks.wait { !model.busy }
+        let types = await Task { @ScreenActor in ScreenObjectSnapshotFactory().make(mixer.screen).children.map(\.type) }.value
+        #expect(!types.contains("pag"))
+        let document = await model.sceneDocument()
+        #expect(document != nil)
+    }
+}
+
+@Test
+func replacingPAGInHiddenSceneNeverExposesTheFirstFrame() async throws {
+    try await withModel { model, mixer in
+        model.setSceneVisible(false)
+        try await SampleMcpModelHooks.wait { !model.busy }
+        PagSceneTestHooks.holdRelease = true
+        let fixture = try #require(ProcessInfo.processInfo.environment["PAG_TEST_FIXTURE"])
+        model.addPAG(URL(fileURLWithPath: fixture))
+        try await SampleMcpModelHooks.wait { PagSceneTestHooks.releaseWaiting }
+        let visible = await Task { @ScreenActor in mixer.screen.findById("example-overlay-pag")?.isVisible }.value
+        #expect(visible == false)
+        PagSceneTestHooks.resume()
+        try await SampleMcpModelHooks.wait { !model.busy }
+    }
+}
+
 }

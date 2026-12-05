@@ -220,7 +220,7 @@ private final class StudioSceneRenderer {
         screen.size = CGSize(width: scene.canvasWidth ?? 1280, height: scene.canvasHeight ?? 720)
         screen.backgroundColor = NSColor.black.cgColor
         #if canImport(PAGHaishinKit)
-        let obsoletePAG = installedSceneID != scene.id ? detachPAG() : nil
+        let obsoletePAG = installedSceneID != scene.id || pag?.parent == nil ? detachPAG() : nil
         #endif
         objects = replacement
         effects = replacementEffects
@@ -413,14 +413,14 @@ private final class StudioSceneRenderer {
             next.horizontalAlignment = old.horizontalAlignment
             next.verticalAlignment = old.verticalAlignment
         }
+        next.isVisible = sceneVisible
         do { try mixer.screen.addChild(next) } catch { await next.close(); throw error }
         let old = pag
         pag = next
         pagFilename = filename
         mixer.screen.removeChild(old)
-        await old?.close()
-        next.isVisible = sceneVisible
         if sceneVisible { next.play() }
+        await old?.close()
         return next.id
     }
 

@@ -32,6 +32,14 @@ finish before cancellation is observed. `pause()` keeps the document; `play()` r
 its elapsed clock. `close()` is terminal and must be called when removing a layer.
 The `onError` callback runs on ScreenActor; dispatch UI changes to MainActor.
 
+On iOS, start loading while active. An inactive transition during loading throws
+`CancellationError`; retry from the foreground. Application notifications gate native
+frame reads, and a temporary background failure retains the decoder for retry rather
+than permanently closing it. The sample cancels pending imports and pauses surviving
+layers when its scene becomes inactive, then resumes those layers on return. Call
+`pause()` / `play()` for your own view visibility as well; an already-running native
+operation relies on libpag/tgfx background handling and cannot be interrupted instantly.
+
 The CPU bitmap bridge uses premultiplied BGRA and Core Image composition. There is no
 PAGView, audio playback, internal PAG text/image editing, scene restoration, zero-copy
 path or performance guarantee. SDR has been tested. HDR and additional Apple platforms

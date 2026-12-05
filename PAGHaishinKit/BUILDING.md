@@ -27,7 +27,7 @@ Do not select tvOS or visionOS in the generated project: the PAG binary covers i
 
 ```sh
 PAG_TEST_FIXTURE=/path/to/alpha.pag \
-  ruby scripts/with_xcode.rb swift test --package-path PAGHaishinKit
+  ruby scripts/with_xcode.rb swift test --package-path PAGHaishinKit --no-parallel
 ruby scripts/with_xcode.rb swift run --package-path PAGHaishinKit PAGProbe \
   /path/to/alpha.pag /path/to/RootLayerBitmap.pag /tmp/pag-output
 ```
@@ -60,3 +60,10 @@ HAISHINKIT_PAG_MODEL_TESTS=1 PAG_TEST_FIXTURE=/path/to/alpha.pag \
 
 This keeps the real scene implementation and suspends only native cleanup in the test
 copy, verifying overlay order after edits and scene commit before decoder release.
+
+The module's lifecycle tests simulate inactive/active transitions on macOS and inspect
+actual MediaMixer pixels: frames stay fixed while inactive and advance again on return
+without reloading the layer. They do not constitute iOS hardware/background verification.
+The associated native package includes a deterministic process-exit test for the
+VideoToolbox shared context holders. Assertions followed by an abnormal test-process
+exit are failures, not successful runs.
