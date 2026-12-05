@@ -109,7 +109,7 @@ struct MacSettingsView: View {
                 ConnectionFields()
             }
             Section {
-                Text(String(localized: "Audio format applies to RTMP/RTMPS. SRT uses AAC; WHIP uses Opus."))
+                Text(String(localized: "These defaults initialize the first output when Publish opens. Configure each output in Publish."))
                     .font(.callout).foregroundStyle(.secondary)
                 Picker(String(localized: "Audio format"), selection: $preference.audioFormat) {
                     ForEach(AudioCodecSettings.Format.allCases, id: \.self) { format in
@@ -125,7 +125,7 @@ struct MacSettingsView: View {
             } header: {
                 Text(String(localized: "Publishing"))
             } footer: {
-                Text(String(localized: "Changes apply to the next session. AAC and average bitrate are a good starting point."))
+                Text(String(localized: "AAC and average bitrate are a good starting point."))
             }
             Section(String(localized: "Capture")) {
                 Toggle(String(localized: "Enable primary audio input (track 0)"), isOn: $microphoneEnabled)

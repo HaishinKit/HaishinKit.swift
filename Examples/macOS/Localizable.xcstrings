@@ -4152,6 +4152,186 @@
           }
         }
       }
+    },
+    "Another output already uses this endpoint.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の出力がこの配信先を使用しています。"
+          }
+        }
+      }
+    },
+    "Couldn't publish this output. Check its URL and encoder settings.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この出力を配信できませんでした。URLとエンコーダー設定を確認してください。"
+          }
+        }
+      }
+    },
+    "This output disconnected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この出力の接続が切断されました。"
+          }
+        }
+      }
+    },
+    "Stop all outputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての配信を停止"
+          }
+        }
+      }
+    },
+    "Each output encodes independently. More outputs increase CPU, GPU, and network use.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力ごとに個別にエンコードします。出力数に応じてCPU・GPU・通信の使用量が増えます。"
+          }
+        }
+      }
+    },
+    "Add output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先を追加"
+          }
+        }
+      }
+    },
+    "Output %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力 %lld"
+          }
+        }
+      }
+    },
+    "Independent connection and encoder": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続とエンコーダーを個別に設定"
+          }
+        }
+      }
+    },
+    "Remove output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先を削除"
+          }
+        }
+      }
+    },
+    "Stop output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この配信を停止"
+          }
+        }
+      }
+    },
+    "Start output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この配信を開始"
+          }
+        }
+      }
+    },
+    "Output frame rate": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力フレームレート"
+          }
+        }
+      }
+    },
+    "Output FPS is capped by the shared source frame rate.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力FPSの上限は共有ソースのフレームレートです。"
+          }
+        }
+      }
+    },
+    "SRT uses AAC and H.264/HEVC. WHIP uses Opus and H.264. Use complete SRT caller or WHIP URLs. SRT listener and WHIP authentication are not supported.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRTはAACとH.264/HEVC、WHIPはOpusとH.264を使います。SRT caller・WHIPは完全URLを入力してください。SRT listenerとWHIP認証には対応していません。"
+          }
+        }
+      }
+    },
+    "Mixer HDR is shared. Each output codec must match its dynamic range.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミキサーHDRは共有設定です。各出力のコーデックをダイナミックレンジに合わせてください。"
+          }
+        }
+      }
+    },
+    "Active outputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中の出力"
+          }
+        }
+      }
+    },
+    "These defaults initialize the first output when Publish opens. Configure each output in Publish.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信画面を開いたときに最初の出力へ適用する初期値です。各出力の設定は配信画面で変更できます。"
+          }
+        }
+      }
+    },
+    "Uses the evaluation codec and the first output video bitrate at 640 × 360, 15 fps. AV1/VP8/VP9 require an IVF-capable VQMetrix receiver.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "評価コーデックと最初の出力の映像ビットレートを使い、640×360・15fpsで比較します。AV1/VP8/VP9にはIVF対応のVQMetrix受信側が必要です。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -146,24 +146,9 @@ struct PublishView: View {
                             Label(String(localized: "Check capture inputs"), systemImage: "exclamationmark.triangle")
                         }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
                     }
-                    if let issue = model.encodingConfigurationIssue {
-                        Label(issue, systemImage: "exclamationmark.triangle")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    Button {
-                        if model.readyState == .open { model.stopPublishing() }
-                        else { model.startPublishing(preference) }
-                    } label: {
-                        HStack {
-                            if model.isBusy { ProgressView().controlSize(.small) }
-                            Label(model.readyState == .open ? String(localized: "Stop publishing") : String(localized: "Go live"),
-                                  systemImage: model.readyState == .open ? "stop.fill" : "dot.radiowaves.left.and.right")
-                        }.frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(model.readyState == .open ? .red : .accentColor)
-                    .disabled(model.captureIsStarting || model.inputsAreUpdating || model.isBusy || model.isChangingDynamicRange || model.readyState == .connecting || model.readyState == .closing || (model.readyState == .closed && model.encodingConfigurationIssue != nil))
-                    Text(String(localized: "Go live sends the preview and the selected audio input."))
+                    Button(String(localized: "Stop all outputs"), role: .destructive) { model.stopAllPublishing() }
+                        .disabled(!model.hasActiveDestinations)
+                    Text(String(localized: "Each output encodes independently. More outputs increase CPU, GPU, and network use."))
                         .font(.callout).foregroundStyle(.secondary)
                 }.padding(20)
             }
@@ -196,9 +181,12 @@ struct PublishView: View {
 @ViewBuilder private var sidebarContents: some View {
     switch panel {
     case .broadcast:
-        destinationSection
-        additionalDestinationSection
-        encoderSection
+        ForEach(Array(model.destinations.enumerated()), id: \.element.id) { index, destination in
+            PublishDestinationCard(publisher: model, destination: destination, number: index + 1)
+        }
+        Button { model.addDestination() } label: {
+            Label(String(localized: "Add output"), systemImage: "plus")
+        }.frame(maxWidth: .infinity, alignment: .leading)
         DisclosureGroup(String(localized: "Advanced validation"), isExpanded: $advancedExpanded) {
             VQMetrixPanel(publisher: model).padding(.top, 8)
         }.font(.callout)
@@ -246,72 +234,6 @@ struct PublishView: View {
     }
 }
 
-    private var destinationSection: some View {
-        StudioSection(title: String(localized: "Destination"), subtitle: String(localized: "Where your broadcast goes")) {
-            Text(String(localized: "SRT uses AAC and supports H.264/HEVC. WHIP uses Opus and H.264; enter the complete URL. SRT listener and WHIP authentication are not supported by this sample."))
-                .font(.caption).foregroundStyle(.secondary)
-            ConnectionFields().disabled(model.isBusy || model.readyState != .closed || model.isChangingDynamicRange)
-            SessionStatus(state: model.readyState, busy: model.isBusy, publishing: true)
-        }
-    }
-
-    private var additionalDestinationSection: some View {
-        StudioSection(title: String(localized: "Second destination"), subtitle: String(localized: "RTMP/RTMPS + key, SRT caller URL (AAC), or WHIP URL (Opus). WHIP authentication is not configured by this sample.")) {
-            Group {
-                Text(String(localized: "Server URL")).font(.callout.weight(.medium))
-                TextField(String(localized: "Server URL"), text: $model.additionalServer, prompt: Text(verbatim: "rtmps://example.com/live"))
-                    .textFieldStyle(.roundedBorder)
-                if PublishViewModel.usesStreamKey(model.additionalServer) {
-                    Text(String(localized: "Stream name / key")).font(.callout.weight(.medium))
-                    SecureField(String(localized: "Stream name or key"), text: $model.additionalStreamKey)
-                        .textFieldStyle(.roundedBorder)
-                }
-            }.disabled(model.additionalState != .closed)
-            HStack {
-                SessionStatus(state: model.additionalState, publishing: true)
-                Spacer()
-                Button {
-                    if model.additionalState == .open { model.stopAdditionalPublishing() }
-                    else { model.startAdditionalPublishing(preference) }
-                } label: {
-                    Text(model.additionalState == .open ? String(localized: "Stop second output") : String(localized: "Start second output"))
-                }
-                .disabled(model.additionalState == .connecting || model.additionalState == .closing ||
-                          (model.additionalState == .closed && (model.captureIsStarting || model.inputsAreUpdating || model.isChangingDynamicRange ||
-                          model.encodingConfigurationIssue != nil || PublishViewModel.additionalPublishingURL(server: model.additionalServer, key: model.additionalStreamKey) == nil)))
-            }
-            if let issue = model.additionalIssue {
-                Label(issue, systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var encoderSection: some View {
-        StudioSection(title: String(localized: "Encoder"), subtitle: String(localized: "Settings for the next broadcast")) {
-            Picker(String(localized: "Resolution"), selection: $model.outputResolution) {
-                ForEach(OutputResolution.allCases) { Text($0.rawValue).tag($0) }
-            }
-            Picker(String(localized: "Video codec"), selection: $model.outputCodec) {
-                ForEach(OutputVideoCodec.allCases) { Text($0.rawValue).tag($0) }
-            }
-            if model.outputCodec.softwareCodec != .system {
-                Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
-                Text(preference.bitRateMode == .constant
-                    ? String(localized: "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.", table: "CodecSupport")
-                    : String(localized: "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off.", table: "CodecSupport"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if model.outputCodec == .hevcMain10 {
-                Text(String(localized: "10-bit HLG over Enhanced RTMP requires a compatible server and player."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Stepper(String(localized: "Video: \(model.videoBitRate / 1000) kbps"), value: $model.videoBitRate, in: 100_000...20_000_000, step: 100_000)
-            Stepper(String(localized: "Audio: \(model.audioBitRate / 1000) kbps"), value: $model.audioBitRate, in: 32_000...320_000, step: 16_000)
-            Toggle(String(localized: "Hardware encoding"), isOn: Binding(get: { model.outputCodec.softwareCodec == .system && model.useHardwareEncoder }, set: { model.useHardwareEncoder = $0 })).disabled(model.outputCodec.softwareCodec != .system)
-        }.disabled(locked)
-    }
-
     private var captureSettings: some View {
         StudioSection(title: String(localized: "Capture"), subtitle: String(localized: "Input frame rate and effects")) {
             VStack(alignment: .leading, spacing: 8) {
@@ -327,6 +249,94 @@ struct PublishView: View {
         }.disabled(model.source == .testSignal)
     }
 
+}
+
+private struct PublishDestinationCard: View {
+    @ObservedObject var publisher: PublishViewModel
+    @ObservedObject var destination: PublishDestination
+    let number: Int
+    @EnvironmentObject private var preference: PreferenceViewModel
+    @State private var encoderExpanded = false
+
+    var body: some View {
+        StudioSection(title: String(localized: "Output \(number)"), subtitle: String(localized: "Independent connection and encoder")) {
+            HStack {
+                SessionStatus(state: destination.state, publishing: true)
+                Spacer()
+                Button(role: .destructive) { publisher.removeDestination(destination) } label: {
+                    Image(systemName: "trash")
+                }.accessibilityLabel(String(localized: "Remove output"))
+                    .disabled(destination.isActive || publisher.destinations.count == 1)
+            }
+            Group {
+                Text(String(localized: "Server URL")).font(.callout.weight(.medium))
+                TextField(String(localized: "Server URL"), text: $destination.server, prompt: Text(verbatim: "rtmp:// · srt:// · https://"))
+                    .textFieldStyle(.roundedBorder)
+                if PublishViewModel.usesStreamKey(destination.server) {
+                    Text(String(localized: "Stream name / key")).font(.callout.weight(.medium))
+                    SecureField(String(localized: "Stream name or key"), text: $destination.streamKey).textFieldStyle(.roundedBorder)
+                }
+                DisclosureGroup(String(localized: "Encoder"), isExpanded: $encoderExpanded) {
+                    encoder.padding(.top, 8)
+                }
+            }.disabled(destination.isActive)
+            Text(destination.activeEncodingDescription ?? "\(destination.encoding.resolution.rawValue) · \(destination.encoding.codec.rawValue)")
+                .font(.caption).foregroundStyle(.secondary)
+            if destination.state == .open {
+                Text(destination.networkReport.map { "\($0.currentBytesOutPerSecond * 8 / 1000) kbps" } ?? "—")
+                    .font(.caption).monospacedDigit()
+            }
+            if let issue = destination.issue ?? publisher.encodingConfigurationIssue(for: destination) {
+                Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+            }
+            Button {
+                if destination.isActive { publisher.stopPublishing(destination) }
+                else { publisher.startPublishing(destination) }
+            } label: {
+                Label(destination.isActive ? String(localized: "Stop output") : String(localized: "Start output"), systemImage: destination.isActive ? "stop.fill" : "dot.radiowaves.left.and.right")
+                    .frame(maxWidth: .infinity)
+            }.buttonStyle(.borderedProminent)
+                .tint(destination.isActive ? .red : .accentColor)
+                .disabled(destination.state == .closing || (!destination.isActive && (!publisher.canStartPublishing || publisher.encodingConfigurationIssue(for: destination) != nil)))
+        }
+    }
+
+    private var encoder: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker(String(localized: "Resolution"), selection: $destination.encoding.resolution) {
+                ForEach(OutputResolution.allCases) { Text($0.rawValue).tag($0) }
+            }
+            Picker(String(localized: "Video codec"), selection: $destination.encoding.codec) {
+                ForEach(OutputVideoCodec.allCases) { Text($0.rawValue).tag($0) }
+            }
+            Picker(String(localized: "Output frame rate"), selection: $destination.encoding.frameRate) {
+                ForEach(FPS.allCases) { Text("\($0.rawValue) fps").tag($0) }
+            }
+            Text(String(localized: "Output FPS is capped by the shared source frame rate."))
+                .font(.caption).foregroundStyle(.secondary)
+            Stepper(String(localized: "Video: \(destination.encoding.videoBitRate / 1000) kbps"), value: $destination.encoding.videoBitRate, in: 100_000...20_000_000, step: 100_000)
+            Stepper(String(localized: "Audio: \(destination.encoding.audioBitRate / 1000) kbps"), value: $destination.encoding.audioBitRate, in: 32_000...320_000, step: 16_000)
+            if destination.encoding.codec.softwareCodec != .system {
+                Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
+            }
+            if PublishViewModel.usesStreamKey(destination.server) {
+                Picker(String(localized: "Audio format"), selection: $destination.encoding.audioFormat) {
+                    ForEach(AudioCodecSettings.Format.allCases, id: \.self) { Text(String(describing: $0).uppercased()).tag($0) }
+                }
+            }
+            Text(String(localized: "SRT uses AAC and H.264/HEVC. WHIP uses Opus and H.264. Use complete SRT caller or WHIP URLs. SRT listener and WHIP authentication are not supported."))
+                .font(.caption).foregroundStyle(.secondary)
+            Picker(String(localized: "Bitrate mode"), selection: $destination.encoding.bitRateMode) {
+                ForEach(preference.bitRateModes, id: \.description) { Text($0.description).tag($0) }
+            }
+            Toggle(String(localized: "Low latency"), isOn: $destination.encoding.lowLatency)
+                .disabled(destination.encoding.codec.softwareCodec != .system)
+            Toggle(String(localized: "Hardware encoding"), isOn: $destination.encoding.useHardwareEncoder)
+                .disabled(destination.encoding.codec.softwareCodec != .system)
+            Text(String(localized: "Mixer HDR is shared. Each output codec must match its dynamic range."))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
 }
 
 #Preview {
