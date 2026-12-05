@@ -280,7 +280,7 @@ final class PublishViewModel: ObservableObject {
     var canStartPublishing: Bool { !isShuttingDown && sourceIsRunning && !captureIsStarting && !inputsAreUpdating && !isChangingDynamicRange }
 
     func stopPublishing(_ destination: PublishDestination) {
-        guard destination.state == .open || destination.state == .connecting else { return }
+        guard destination.state == .open else { return }
         destination.attempt = UUID()
         destination.monitor?.cancel()
         let connection = destination.operation
@@ -620,7 +620,10 @@ final class PublishViewModel: ObservableObject {
     func stopRunning() {
         isShuttingDown = true
         let outputs = destinations
-        outputs.forEach { $0.attempt = UUID(); $0.monitor?.cancel(); $0.operation?.cancel() }
+        outputs.forEach { output in
+            output.attempt = UUID(); output.monitor?.cancel(); output.operation?.cancel()
+            if output.isActive { output.state = .closing }
+        }
         lifecycleRevision += 1
         sourceIsRunning = false
         configuredAudioTracks = []
@@ -642,8 +645,13 @@ final class PublishViewModel: ObservableObject {
             await previousShutdown?.value
             await startup?.value
             for destination in outputs {
-                await destination.operation?.value
-                await closeDestination(destination)
+                if let session = destination.session { await mixer.removeOutput(session.stream) }
+            }
+            let closing = outputs.map { destination in
+                Task {
+                    await destination.operation?.value
+                    await closeDestination(destination)
+                }
             }
             await inputs?.value
             await monitoring?.value
@@ -660,6 +668,7 @@ final class PublishViewModel: ObservableObject {
             await screenCapture.stop()
             await MacCaptureCoordinator.shared.deactivate(mixer)
             await mixer.stopRunning()
+            for task in closing { await task.value }
         }
     }
 

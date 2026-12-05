@@ -4332,6 +4332,26 @@
           }
         }
       }
+    },
+    "Stop live outputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中の出力を停止"
+          }
+        }
+      }
+    },
+    "Connection attempts cannot always be canceled. Stop this output after it connects, or leave Publish to stop sending media.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続待機は中断できない場合があります。接続完了後に停止するか、配信画面を離れると映像・音声の送信を停止できます。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

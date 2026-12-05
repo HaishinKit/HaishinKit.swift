@@ -45,6 +45,24 @@ let logger = ModelTestLogger()
     }
 }
 
+actor DelayedOutputCloseSession: StreamSession {
+    let stream: any StreamConvertible = RTMPStream(connection: RTMPConnection())
+    var connected = true
+    var closeStarted = false
+    private let delaysClose: Bool
+    private var continuation: CheckedContinuation<Void, Never>?
+    var readyState: AsyncStream<StreamSessionReadyState> { AsyncStream { $0.yield(.open); $0.finish() } }
+    init(uri: URL, mode: StreamSessionMode, configuration: (any StreamSessionConfiguration)?) { delaysClose = uri.path == "/slow" }
+    func setMaxRetryCount(_ maxRetryCount: Int) {}
+    func connect(_ disconnected: @Sendable @escaping () -> Void) async throws { connected = true }
+    func close() async throws {
+        closeStarted = true
+        if delaysClose { await withCheckedContinuation { continuation = $0 } }
+        connected = false
+    }
+    func releaseClose() { continuation?.resume(); continuation = nil }
+}
+
 @Suite(.serialized) @MainActor struct MacMcpModelTests {
     @Test func queryCompositionDoesNotSavePreferences() {
         for scheme in ["rtmp","rtmps"] {
@@ -135,6 +153,35 @@ let logger = ModelTestLogger()
         #expect(await !model.makeTestSession(endpoint: URL(string: "srt://127.0.0.1:19356")!))
         model.stopRunning()
         await model.awaitTestedShutdown()
+    }
+
+    @Test func leavingStopsSharedSourceAndOtherOutputsBeforeSlowCloseReturns() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        try await model.setSource(.testSignal, preference: preference)
+        let first = model.destinations[0], second = model.addDestination()
+        let slow = DelayedOutputCloseSession(uri: URL(string: "http://localhost/slow")!, mode: .publish, configuration: nil)
+        let fast = DelayedOutputCloseSession(uri: URL(string: "http://localhost/fast")!, mode: .publish, configuration: nil)
+        await model.installTestSession(slow, in: first)
+        await model.installTestSession(fast, in: second)
+        model.stopRunning()
+        do {
+            try await SampleMcpModelHooks.wait { second.state == .closed }
+            #expect(await slow.closeStarted)
+            #expect(await fast.closeStarted)
+            for _ in 0..<500 {
+            if await !model.mixer.isRunning { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await !model.mixer.isRunning)
+            #expect(first.state == .closing)
+            await slow.releaseClose()
+            await model.awaitTestedShutdown()
+            #expect(!model.hasActiveDestinations)
+        } catch {
+            await slow.releaseClose()
+            await model.awaitTestedShutdown()
+            throw error
+        }
     }
 
     @Test func arbitraryOutputsOwnIndependentSettingsAndStableIdentity() {

@@ -42,6 +42,11 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
             guard let stream = await destination.session?.stream else { return nil }
             return await (stream.audioSettings, stream.videoSettings)
         }
+        func installTestSession(_ session: any StreamSession, in destination: PublishDestination) async {
+            destination.session = session
+            destination.state = .open
+            await mixer.addOutput(session.stream)
+        }
         var testedRunning: Bool { sourceIsRunning }
         var testedAudioSettings: AudioCodecSettings? { get async { guard let session = destinations[0].session else { return nil }; return await session.stream.audioSettings } }
         var testedVideoSettings: VideoCodecSettings? { get async { guard let session = destinations[0].session else { return nil }; return await session.stream.videoSettings } }

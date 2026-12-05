@@ -146,7 +146,7 @@ final class SampleMcpController: ObservableObject {
             guard selected == .publish, stopped, let source = args["source"]?.stringValue.flatMap(PublishViewModel.Source.init(rawValue:)) else { throw MCPError.invalidParams("Stopped Publish screen required") }
             try await publish.setSource(source, preference: preference)
         case "sample_start_stream":
-            guard stopped else { throw MCPError.invalidRequest("Stream is not stopped") }
+            guard selected == .publish ? publish.readyState == .closed : stopped else { throw MCPError.invalidRequest("Target stream is not stopped") }
             if selected == .publish { guard !publish.captureIsStarting else { throw MCPError.invalidRequest("Source starting") }; publish.startPublishing(preference, endpoint: publish.mcpURL, configuration: publish.mcpConfiguration) }
             else if selected == .playback { playback.start(preference, endpoint: playback.mcpURL, configuration: playback.mcpConfiguration) }
             else { throw MCPError.invalidRequest("Select a stream screen") }

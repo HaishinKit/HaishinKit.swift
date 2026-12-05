@@ -146,8 +146,8 @@ struct PublishView: View {
                             Label(String(localized: "Check capture inputs"), systemImage: "exclamationmark.triangle")
                         }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
                     }
-                    Button(String(localized: "Stop all outputs"), role: .destructive) { model.stopAllPublishing() }
-                        .disabled(!model.hasActiveDestinations)
+                    Button(String(localized: "Stop live outputs"), role: .destructive) { model.stopAllPublishing() }
+                        .disabled(!model.destinations.contains { $0.state == .open })
                     Text(String(localized: "Each output encodes independently. More outputs increase CPU, GPU, and network use."))
                         .font(.callout).foregroundStyle(.secondary)
                 }.padding(20)
@@ -283,21 +283,28 @@ private struct PublishDestinationCard: View {
             Text(destination.activeEncodingDescription ?? "\(destination.encoding.resolution.rawValue) · \(destination.encoding.codec.rawValue)")
                 .font(.caption).foregroundStyle(.secondary)
             if destination.state == .open {
-                Text(destination.networkReport.map { "\($0.currentBytesOutPerSecond * 8 / 1000) kbps" } ?? "—")
-                    .font(.caption).monospacedDigit()
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack { Text(String(localized: "Measured TX")); Spacer(); Text(destination.networkReport.map { "\($0.currentBytesOutPerSecond * 8 / 1000) kbps" } ?? "—") }
+                    HStack { Text(String(localized: "Output FPS")); Spacer(); Text(destination.measuredFPS.map(String.init) ?? "—") }
+                    HStack { Text(String(localized: "Send queue")); Spacer(); Text(destination.networkReport.map { "\($0.currentQueueBytesOut / 1024) KB" } ?? "—") }
+                }.font(.caption).monospacedDigit()
+            }
+            if destination.state == .connecting {
+                Text(String(localized: "Connection attempts cannot always be canceled. Stop this output after it connects, or leave Publish to stop sending media."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if let issue = destination.issue ?? publisher.encodingConfigurationIssue(for: destination) {
                 Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
             }
             Button {
-                if destination.isActive { publisher.stopPublishing(destination) }
+                if destination.state == .open { publisher.stopPublishing(destination) }
                 else { publisher.startPublishing(destination) }
             } label: {
                 Label(destination.isActive ? String(localized: "Stop output") : String(localized: "Start output"), systemImage: destination.isActive ? "stop.fill" : "dot.radiowaves.left.and.right")
                     .frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent)
                 .tint(destination.isActive ? .red : .accentColor)
-                .disabled(destination.state == .closing || (!destination.isActive && (!publisher.canStartPublishing || publisher.encodingConfigurationIssue(for: destination) != nil)))
+                .disabled(destination.state == .connecting || destination.state == .closing || (!destination.isActive && (!publisher.canStartPublishing || publisher.encodingConfigurationIssue(for: destination) != nil)))
         }
     }
 
@@ -317,6 +324,10 @@ private struct PublishDestinationCard: View {
             Stepper(String(localized: "Video: \(destination.encoding.videoBitRate / 1000) kbps"), value: $destination.encoding.videoBitRate, in: 100_000...20_000_000, step: 100_000)
             Stepper(String(localized: "Audio: \(destination.encoding.audioBitRate / 1000) kbps"), value: $destination.encoding.audioBitRate, in: 32_000...320_000, step: 16_000)
             if destination.encoding.codec.softwareCodec != .system {
+                Text(destination.encoding.bitRateMode == .constant
+                    ? String(localized: "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.", table: "CodecSupport")
+                    : String(localized: "Software encoding uses average bitrate (Variable is treated as Average). VideoToolbox low-latency rate control is off.", table: "CodecSupport"))
+                    .font(.caption).foregroundStyle(.secondary)
                 Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
             }
             if PublishViewModel.usesStreamKey(destination.server) {
@@ -329,9 +340,9 @@ private struct PublishDestinationCard: View {
             Picker(String(localized: "Bitrate mode"), selection: $destination.encoding.bitRateMode) {
                 ForEach(preference.bitRateModes, id: \.description) { Text($0.description).tag($0) }
             }
-            Toggle(String(localized: "Low latency"), isOn: $destination.encoding.lowLatency)
+            Toggle(String(localized: "Low latency"), isOn: Binding(get: { destination.encoding.codec.softwareCodec == .system && destination.encoding.lowLatency }, set: { destination.encoding.lowLatency = $0 }))
                 .disabled(destination.encoding.codec.softwareCodec != .system)
-            Toggle(String(localized: "Hardware encoding"), isOn: $destination.encoding.useHardwareEncoder)
+            Toggle(String(localized: "Hardware encoding"), isOn: Binding(get: { destination.encoding.codec.softwareCodec == .system && destination.encoding.useHardwareEncoder }, set: { destination.encoding.useHardwareEncoder = $0 }))
                 .disabled(destination.encoding.codec.softwareCodec != .system)
             Text(String(localized: "Mixer HDR is shared. Each output codec must match its dynamic range."))
                 .font(.caption).foregroundStyle(.secondary)
