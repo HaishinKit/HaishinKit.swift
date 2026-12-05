@@ -19,8 +19,9 @@ File.write(File.join(root, 'PAGNotices.generated.txt'), File.read(File.join(root
 # Clone the existing iOS/macOS product links with independent identifiers.
 
 ids = %w[D0C000012F20000000941209 D0C000022F20000000941209 D0C200012F20000000941209 D0C300012F20000000941209]
+notice_ids = %w[D0C700002F20000000941209 D0C900012F20000000941209 D0C900022F20000000941209 D0C900032F20000000941209 D0C900042F20000000941209]
 source = source.lines.flat_map do |line|
-  if line.include?('LottieSampleLicense.txt')
+  if line.include?('LottieSampleLicense.txt') && notice_ids.any? { |id| line.include?(id) }
     extra = line.gsub('LottieSampleLicense.txt', 'PAGNotices.generated.txt').gsub(/D0C([0-9A-F]{21})/) { "E0D#{Regexp.last_match(1)}" }
     next [line, extra]
   end

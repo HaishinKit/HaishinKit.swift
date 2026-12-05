@@ -48,3 +48,15 @@ and leaving publishing remove the transient PAG; same-scene edits preserve it.
 
 These checks do not establish real-server publishing, A/V synchronization, HDR,
 performance, a complete dependency/license audit, or iOS hardware behavior.
+
+The standard review lane also runs the project-generator regression without native
+PAG dependencies. To exercise the actual macOS scene models with PAG enabled:
+
+```sh
+HAISHINKIT_PAG_MODEL_TESTS=1 PAG_TEST_FIXTURE=/path/to/alpha.pag \
+  LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 SWIFT_BACKTRACE=interactive=no \
+  ruby scripts/with_xcode.rb ruby Examples/Tests/macos_mcp_models.rb
+```
+
+This keeps the real scene implementation and suspends only native cleanup in the test
+copy, verifying overlay order after edits and scene commit before decoder release.

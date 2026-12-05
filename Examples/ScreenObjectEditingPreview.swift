@@ -300,7 +300,7 @@ private final class PreviewSceneEditor {
     func addPAG(_ url: URL, at position: CGPoint, replacing id: String?, onError: @escaping @Sendable (any Error) -> Void) async throws -> String {
         let data = try await Task.detached { try SamplePAGFile.read(url) }.value
         let next = try await PAGScreenObject(data: data, id: Self.idPrefix + "pag-" + UUID().uuidString, onError: onError)
-        try Task.checkCancellation()
+        do { try Task.checkCancellation() } catch { await next.close(); throw error }
         let screen = mixer.screen
         let old = id.flatMap { screen.findById($0) as? PAGScreenObject }
         if let old {
@@ -377,6 +377,8 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
     @State private var showAddMenu = false
     #if canImport(PAGHaishinKit) && os(iOS)
     @State private var showPAGPicker = false
+    @State private var pagImportTask: Task<Void, Never>?
+    @State private var pagViewActive = false
     #endif
     @State private var editingID: String?
     @State private var showEditor = false
@@ -498,12 +500,27 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         .contextMenu {
             if focus?.contains("pag-") == true { Button("Replace PAG…") { showPAGPicker = true } }
         }
+        .onAppear { pagViewActive = true }
         .fileImporter(isPresented: $showPAGPicker, allowedContentTypes: [.data]) { result in
+            guard pagViewActive else { return }
             switch result {
             case .success(let url):
-                enqueue {
-                    do { focus = try await editor.addPAG(url, at: insertionPoint ?? .zero, replacing: focus) { error in Task { @MainActor in errorMessage = error.localizedDescription; showError = true } } }
-                    catch { errorMessage = error.localizedDescription; showError = true }
+                pagImportTask?.cancel()
+                // Keep document loading separate from the gesture queue, so leaving always cancels it.
+                pagImportTask = Task {
+                    do {
+                        let id = try await editor.addPAG(url, at: insertionPoint ?? .zero, replacing: focus) { error in
+                            Task { @MainActor in errorMessage = error.localizedDescription; showError = true }
+                        }
+                        guard !Task.isCancelled else { return }
+                        focus = id
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        errorMessage = error.localizedDescription
+                        showError = true
+                    }
                 }
             case .failure(let error): errorMessage = error.localizedDescription; showError = true
             }
@@ -538,6 +555,9 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         .onDisappear {
             inputTask?.cancel()
             #if canImport(PAGHaishinKit) && os(iOS)
+            pagViewActive = false
+            pagImportTask?.cancel()
+            pagImportTask = nil
             Task { await editor.clearPAG() }
             #endif
             #if os(macOS)

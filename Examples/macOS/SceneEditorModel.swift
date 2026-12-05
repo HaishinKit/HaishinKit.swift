@@ -220,7 +220,7 @@ private final class StudioSceneRenderer {
         screen.size = CGSize(width: scene.canvasWidth ?? 1280, height: scene.canvasHeight ?? 720)
         screen.backgroundColor = NSColor.black.cgColor
         #if canImport(PAGHaishinKit)
-        if installedSceneID != scene.id { await removePAG() }
+        let obsoletePAG = installedSceneID != scene.id ? detachPAG() : nil
         #endif
         objects = replacement
         effects = replacementEffects
@@ -234,6 +234,15 @@ private final class StudioSceneRenderer {
             if let object = objects[layer.id] { apply(layer, to: object) }
             try screen.addChild(objects[layer.id])
         }
+        #if canImport(PAGHaishinKit)
+        // Scene layers are rebuilt below the transient overlay. Do not restart its clock.
+        if let pag {
+            screen.removeChild(pag)
+            try screen.addChild(pag)
+        }
+        // The complete new scene is visible before native release can suspend this actor.
+        await obsoletePAG?.close()
+        #endif
     }
 
     func imageAspectRatio(id: String) -> Double? {
@@ -415,12 +424,16 @@ private final class StudioSceneRenderer {
         return next.id
     }
 
-    func removePAG() async {
+    private func detachPAG() -> PAGScreenObject? {
         let old = pag
         pag = nil
         pagFilename = nil
         mixer.screen.removeChild(old)
-        await old?.close()
+        return old
+    }
+
+    func removePAG() async {
+        await detachPAG()?.close()
     }
     #endif
 

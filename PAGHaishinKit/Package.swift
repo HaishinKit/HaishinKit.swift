@@ -11,7 +11,7 @@ let package = Package(
     products: [.library(name: "PAGHaishinKit", targets: ["PAGHaishinKit"])],
     dependencies: [
         .package(name: "HaishinKit", path: ".."),
-        .package(path: binaryPackage)
+        .package(name: "libpag-xcframework", path: binaryPackage)
     ],
     targets: [
         .testTarget(name: "PAGHaishinKitTests", dependencies: ["PAGHaishinKit", .product(name: "libpag", package: "libpag-xcframework")], path: "Tests"),
