@@ -63,11 +63,23 @@ let logger = ModelTestLogger()
             #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost" + query, key: "")?.query == nil)
             #expect(!PublishViewModel.validPublishingEndpoint(URL(string: "srt://localhost" + query)!))
         }
+        for query in ["??mode=listener", "???mode=server", "?mode=caller&mode=listener", "?%6dode=caller&adapter=127.0.0.1", "?mode=%63aller&adapter=127.0.0.1", "?adapter=127.0.0.1"] {
+            #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:19356" + query, key: "") == nil)
+        }
+        for query in ["?mode=caller", "?mode=client", "??mode=caller", "?mode=caller&adapter=127.0.0.1"] {
+            #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:19356" + query, key: "") != nil)
+        }
         for port in [0, 65536, 99999] {
             #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost:\(port)/live", key: "test") == nil)
         }
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live/", key: "test") == PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "test"))
         #expect(PublishViewModel.samePublishingEndpoint(URL(string: "rtmp://localhost/live//test"), URL(string: "rtmp://localhost/live/test")))
+        for equivalent in ["rtmp://LOCALHOST/live/test", "rtmp://localhost:1935/live/test", "rtmp://localhost/live/test/"] {
+            #expect(PublishViewModel.samePublishingEndpoint(URL(string: "rtmp://localhost/live/test"), URL(string: equivalent)))
+        }
+        #expect(PublishViewModel.samePublishingEndpoint(URL(string: "rtmps://localhost/live/test"), URL(string: "rtmps://localhost:443/live/test")))
+        #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "rtmp://localhost/live/test"), URL(string: "rtmp://localhost/live/other")))
+        #expect(PublishViewModel.usesStreamKey(" RTMPS://localhost/live "))
         #expect(!PublishViewModel.validPublishingEndpoint(URL(string: "srt://localhost?")!))
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp:///live", key: "second") == nil)
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "/") == nil)
@@ -171,6 +183,8 @@ let logger = ModelTestLogger()
             model.stopPublishing()
             try await SampleMcpModelHooks.wait { model.readyState == .closed && !model.isBusy }
             #expect(model.additionalState == .open)
+            #expect(model.overallReadyState == .open)
+            #expect(model.networkReport == nil && model.measuredFPS == nil && model.activeEncodingDescription == nil)
             #expect(model.hasActiveDestinations)
             try await Task.sleep(for: .seconds(10))
 

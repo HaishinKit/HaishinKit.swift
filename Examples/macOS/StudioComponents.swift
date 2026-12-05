@@ -66,7 +66,7 @@ struct ConnectionFields: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(String(localized: "Server URL"))
             }
-            if preference.uri.lowercased().hasPrefix("rtmp://") || preference.uri.lowercased().hasPrefix("rtmps://") {
+            if PublishViewModel.usesStreamKey(preference.uri) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(String(localized: "Stream name / key")).font(.callout.weight(.medium))
                     SecureField(String(localized: "Stream name or key"), text: $preference.streamName)

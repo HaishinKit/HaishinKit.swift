@@ -170,7 +170,7 @@ struct PublishView: View {
             .frame(minWidth: 280, idealWidth: 310, maxWidth: 360)
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .navigationTitle(String(localized: "Publish") + " · " + SessionStatus(state: model.readyState, busy: model.isBusy, publishing: true).title)
+        .navigationTitle(String(localized: "Publish") + " · " + SessionStatus(state: model.overallReadyState, publishing: true).title)
         .onAppear { model.startRunning(preference) }
         .onDisappear { model.stopRunning() }
         .task(id: sceneOpenRequest?.id) {

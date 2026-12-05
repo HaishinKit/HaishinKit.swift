@@ -152,6 +152,14 @@ final class PublishViewModel: ObservableObject {
         isBusy || readyState != .closed || additionalState != .closed
     }
 
+    var overallReadyState: StreamSessionReadyState {
+        let states = [readyState, additionalState]
+        if states.contains(.open) { return .open }
+        if states.contains(.connecting) { return .connecting }
+        if states.contains(.closing) { return .closing }
+        return .closed
+    }
+
     private var currentPosition: AVCaptureDevice.Position = .back
     let preview = PreviewController()
 
@@ -378,9 +386,18 @@ final class PublishViewModel: ObservableObject {
         case "srt":
             // The SDK parser needs a nonempty component after its raw question-mark split.
             guard !url.absoluteString.contains("?") || url.absoluteString.split(separator: "?").count > 1 else { return false }
-            let modes = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name.lowercased() == "mode" } ?? []
-            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            return (!items.contains { $0.name.lowercased() == "adapter" } || !modes.isEmpty) && modes.allSatisfy { $0.name == "mode" && ["caller", "client"].contains($0.value ?? "") }
+            // Match SRTSocketURL's raw parser: it does not percent-decode query options.
+            // Decoded URLComponents queryItems can disagree about listener/rendezvous mode.
+            var options: [String: String] = [:]
+            let parts = url.absoluteString.split(separator: "?")
+            if parts.count > 1 {
+                for item in parts[1].split(separator: "&") {
+                    let pair = item.split(separator: "=", maxSplits: 1)
+                    if pair.count == 2 { options[String(pair[0])] = String(pair[1]) }
+                }
+            }
+            if let mode = options["mode"] { return ["caller", "client"].contains(mode) }
+            return options["adapter"] == nil
         case "http", "https": return url.user == nil && url.password == nil
         default: return false
         }
@@ -388,15 +405,16 @@ final class PublishViewModel: ObservableObject {
 
     static func samePublishingEndpoint(_ first: URL?, _ second: URL?) -> Bool {
         guard let first, let second else { return false }
-        func identity(_ url: URL) -> URL? {
-            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-            if ["rtmp", "rtmps"].contains(components.scheme?.lowercased() ?? "") {
-                // RTMPURL uses pathComponents, which treats repeated separators identically.
-                while components.percentEncodedPath.contains("//") {
-                    components.percentEncodedPath = components.percentEncodedPath.replacingOccurrences(of: "//", with: "/")
-                }
-            }
-            return components.url
+        let protocols = ["rtmp", "rtmps"]
+        guard protocols.contains(first.scheme?.lowercased() ?? ""), protocols.contains(second.scheme?.lowercased() ?? "") else {
+            return first == second
+        }
+        func identity(_ url: URL) -> [String?] {
+            let scheme = url.scheme?.lowercased() ?? ""
+            // Match RTMPConnection's host/port and RTMPURL's application/stream name.
+            return [scheme, url.host?.lowercased(), String(url.port ?? (scheme == "rtmps" ? RTMPConnection.defaultSecurePort : RTMPConnection.defaultPort)),
+                    url.pathComponents.dropFirst().first ?? "", url.pathComponents.dropFirst(2).joined(separator: "/"),
+                    URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery, url.user, url.password]
         }
         return identity(first) == identity(second)
     }
