@@ -146,7 +146,7 @@ struct SceneEditorView: View {
                         #if canImport(PAGHaishinKit)
                         if let filename = model.pagFilename {
                             HStack {
-                                Button(filename) { model.selectedObjectID = "example-overlay-pag" }
+                                Button(filename) { model.selectedObjectID = model.pagID }
                                 Spacer()
                                 Button(role: .destructive) { model.removePAG() } label: { Image(systemName: "trash") }
                                     .accessibilityLabel("Delete object")
@@ -332,7 +332,7 @@ struct SceneObjectInspector: View {
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 #if canImport(PAGHaishinKit)
-                if model.selectedObjectID == "example-overlay-pag" {
+                if let id = model.pagID, model.selectedObjectID == id {
                     Text(SamplePAGFile.editingMessage).font(.callout).foregroundStyle(.secondary)
                 } else {
                     Text(String(localized: "Select an object in the list or preview.")).font(.callout).foregroundStyle(.secondary)

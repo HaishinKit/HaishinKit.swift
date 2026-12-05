@@ -24,13 +24,14 @@ private final class NativePAGHandle: @unchecked Sendable {
 }
 
 // Shared with the opt-in short-document regression test; caller owns the returned decoder.
-func makePAGDecoder(_ file: OpaquePointer) throws -> OpaquePointer {
+func makePAGDecoder(_ file: OpaquePointer, maxFrameRate: Float = 12) throws -> OpaquePointer {
     let sourceWidth = Int(pag_composition_get_width(file))
     let sourceHeight = Int(pag_composition_get_height(file))
     let largest = max(sourceWidth, sourceHeight)
     let sourceRate = pag_layer_get_frame_rate(file)
-    guard sourceWidth > 0, sourceHeight > 0, largest <= 4096, sourceRate.isFinite, sourceRate > 0,
-        var pointer = pag_decoder_create(file, 12, largest > 320 ? 320 / Float(largest) : 1)
+    guard sourceWidth > 0, sourceHeight > 0, largest <= 4096, sourceRate.isFinite, sourceRate > 0, maxFrameRate.isFinite, maxFrameRate > 0,
+        maxFrameRate <= 12,
+        var pointer = pag_decoder_create(file, maxFrameRate, largest > 320 ? 320 / Float(largest) : 1)
     else {
         throw PAGSampleError.invalidFile
     }
@@ -39,7 +40,8 @@ func makePAGDecoder(_ file: OpaquePointer) throws -> OpaquePointer {
     if pag_decoder_get_num_frames(pointer) == 0 {
         pag_release(UnsafeRawPointer(pointer))
         guard sourceRate.isFinite, sourceRate > 0,
-              let fallback = pag_decoder_create(file, sourceRate, largest > 320 ? 320 / Float(largest) : 1) else {
+            let fallback = pag_decoder_create(file, sourceRate, largest > 320 ? 320 / Float(largest) : 1)
+        else {
             throw PAGSampleError.invalidFile
         }
         pointer = fallback
@@ -54,7 +56,7 @@ actor PAGDecoder {
     nonisolated let framesPerSecond: Double
     private var handle: NativePAGHandle?
 
-    init(data: Data) throws {
+    init(data: Data, maxFrameRate: Float = 12) throws {
         let activity = PAGApplicationActivity.shared
         let initialActivity = activity.snapshot()
         try activity.checkActive(since: initialActivity)
@@ -62,7 +64,7 @@ actor PAGDecoder {
         guard let file = data.withUnsafeBytes({ pag_file_load($0.baseAddress, $0.count, "") }) else { throw PAGSampleError.invalidFile }
         defer { pag_release(UnsafeRawPointer(file)) }
         try activity.checkActive(since: initialActivity)
-        let pointer = try makePAGDecoder(file)
+        let pointer = try makePAGDecoder(file, maxFrameRate: maxFrameRate)
         let owner = NativePAGHandle(pointer)
         let width = Int(pag_decoder_get_width(pointer))
         let height = Int(pag_decoder_get_height(pointer))
@@ -111,8 +113,10 @@ actor PAGDecoder {
 /// are outside this module. No PAGView or GPU texture sharing is required.
 /// On iOS, load while the application is active. Inactive transitions cancel loading and
 /// suspend new frame reads; transient background failures do not permanently close playback.
+/// iOS application extensions are unsupported.
 /// Pause hidden views explicitly and resume on return. Native work already in flight uses
 /// libpag/tgfx's own background GPU gate; this module does not promise instantaneous shutdown.
+@available(iOSApplicationExtension, unavailable, message: "PAG requires the foreground application lifecycle.")
 public final class PAGScreenObject: ScreenObject {
     /// The snapshot discriminator; the default scene factory cannot restore PAG layers.
     public override class var type: String { "pag" }
@@ -123,6 +127,7 @@ public final class PAGScreenObject: ScreenObject {
     private var image: CIImage?
     private var epoch = 0
     private var isClosed = false
+    private var displayedFrame = 0
 
     /// Loads and decodes a PAG document before exposing the layer.
     /// - Parameters:
@@ -132,11 +137,22 @@ public final class PAGScreenObject: ScreenObject {
     /// - Throws: Invalid, oversized or unsupported documents, or first-frame decoding failures.
     /// Loading is asynchronous; cancellation or iOS inactivity discards the new layer without
     /// modifying a screen. Inactive loading throws `CancellationError`; retry while active.
-    public init(data: Data, id: String? = nil, onError: @escaping @Sendable (any Error) -> Void = { _ in }) async throws {
+    public convenience init(data: Data, id: String? = nil, onError: @escaping @Sendable (any Error) -> Void = { _ in }) async throws {
+        try Task.checkCancellation()
         let activity = PAGApplicationActivity.shared
+        #if os(iOS)
+            await activity.prepare()
+        #endif
         let initialActivity = activity.snapshot()
         try activity.checkActive(since: initialActivity)
-        let decoder = try await Task.detached { try PAGDecoder(data: data) }.value
+        let decoder: PAGDecoder
+        do {
+            decoder = try await Task.detached { try PAGDecoder(data: data) }.value
+        } catch {
+            try Task.checkCancellation()
+            try activity.checkActive(since: initialActivity)
+            throw error
+        }
         let firstFrame: CGImage
         do {
             firstFrame = try await decoder.frame(0)
@@ -144,8 +160,15 @@ public final class PAGScreenObject: ScreenObject {
             try activity.checkActive(since: initialActivity)
         } catch {
             await decoder.close()
+            try Task.checkCancellation()
+            try activity.checkActive(since: initialActivity)
             throw error
         }
+        self.init(decoder: decoder, firstFrame: firstFrame, id: id, onError: onError)
+    }
+
+    // The lower-rate decoder seam lets tests exercise real low-fps frames without shipping assets.
+    init(decoder: PAGDecoder, firstFrame: CGImage, id: String? = nil, onError: @escaping @Sendable (any Error) -> Void = { _ in }) {
         self.decoder = decoder
         self.image = CIImage(cgImage: firstFrame)
         self.onError = onError
@@ -161,11 +184,12 @@ public final class PAGScreenObject: ScreenObject {
         guard task == nil else { return }
         let decoder = decoder
         let currentEpoch = epoch
+        let previouslyDisplayedFrame = displayedFrame
         let activity = PAGApplicationActivity.shared
         task = Task { @ScreenActor [weak self] in
             let clock = ContinuousClock()
             let start = clock.now
-            var previous = 0
+            var previous = previouslyDisplayedFrame
             while !Task.isCancelled && self != nil {
                 var requestedActivity: PAGApplicationActivity.Snapshot?
                 do {
@@ -181,6 +205,7 @@ public final class PAGScreenObject: ScreenObject {
                     guard let self, self.epoch == currentEpoch, !Task.isCancelled else { return }
                     guard activity.snapshot() == currentActivity else { continue }
                     self.image = CIImage(cgImage: next)
+                    self.displayedFrame = frame
                     self.invalidateLayout()
                     previous = frame
                 } catch is CancellationError {

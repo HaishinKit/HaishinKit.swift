@@ -20,8 +20,25 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   capture = File.join(sources, 'ScreenCaptureSource.swift')
   File.write(capture, File.read(capture).split('struct ScreenSourceControls: View').first)
   if pag_enabled
-    shared = File.read(File.join(root, 'Examples/ScreenObjectEditingPreview.swift')).split('private enum PreviewInput:').first
-    File.write(File.join(sources, 'SamplePAGFile.swift'), shared)
+    shared = File.read(File.join(root, 'Examples/ScreenObjectEditingPreview.swift'))
+    # Only enable the platform-independent PAG controller on macOS for deterministic testing.
+    # UIKit/App foreground notifications remain iOS-only in the actual module.
+    shared = shared.gsub('#if canImport(PAGHaishinKit) && os(iOS)', '#if canImport(PAGHaishinKit)')
+    shared.sub!('let data = try await Task.detached { try SamplePAGFile.read(url) }.value', 'let data = try await Task.detached { await PagPreviewTestHooks.beforeRead(); return try SamplePAGFile.read(url) }.value') || abort('PAG read seam changed')
+    shared.sub!('await old?.close()', 'if let old { await PagPreviewTestHooks.beforeRelease(); await old.close() }') || abort('Preview release seam changed')
+    shared << <<~SWIFT
+      @ScreenActor final class PagPreviewTestController {
+          private let editor: PreviewSceneEditor
+          init(mixer: MediaMixer) { editor = PreviewSceneEditor(mixer: mixer) }
+          func load(_ url: URL, replacing id: String? = nil) async throws -> String { try await editor.addPAG(url, at: .zero, replacing: id, onError: { _ in }) }
+          func remove(_ id: String) async { await editor.remove(id: id) }
+          func clear() async { await editor.clearPAG() }
+          func active(_ value: Bool) { editor.setPAGActive(value) }
+      }
+    SWIFT
+    File.write(File.join(sources, 'PAGPreview.swift'), shared)
+    FileUtils.cp(File.join(__dir__, 'MacPagPreviewTests.swift'), sources)
+    FileUtils.cp(File.join(root, 'PAGHaishinKit/Tests/PAGActivityOutput.swift'), sources)
     FileUtils.cp(File.join(__dir__, 'MacPagModelTests.swift'), sources)
     scene = File.join(sources, 'SceneEditorModel.swift')
     text = File.read(scene)

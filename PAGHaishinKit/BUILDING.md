@@ -59,7 +59,10 @@ HAISHINKIT_PAG_MODEL_TESTS=1 PAG_TEST_FIXTURE=/path/to/alpha.pag \
 ```
 
 This keeps the real scene implementation and suspends only native cleanup in the test
-copy, verifying overlay order after edits and scene commit before decoder release.
+copy, verifying overlay order, deletion, hidden replacements and scene commit before decoder release.
+The optional harness also compiles the actual iOS PAG preview controller with the macOS
+backend to check replacement/deletion and inactive-scene races deterministically. Only
+the platform guard and suspension seams change in that test copy; this is not an iOS UI test.
 
 The module's lifecycle tests simulate inactive/active transitions on macOS and inspect
 actual MediaMixer pixels: frames stay fixed while inactive and advance again on return

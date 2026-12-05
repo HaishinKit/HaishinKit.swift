@@ -24,7 +24,7 @@ dependencies: [.package(path: "../HaishinKit.swift/PAGHaishinKit")]
 ```
 
 See the [DocC guide](Sources/PAGHaishinKit.docc/PAGHaishinKit.md) for API ownership,
-limits and license notices. The binary is currently arm64-only.
+limits and license notices. The binary is currently arm64-only; iOS application extensions are unsupported.
 
 ## 🧪 Examples
 

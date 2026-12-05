@@ -32,7 +32,7 @@ finish before cancellation is observed. `pause()` keeps the document; `play()` r
 its elapsed clock. `close()` is terminal and must be called when removing a layer.
 The `onError` callback runs on ScreenActor; dispatch UI changes to MainActor.
 
-On iOS, start loading while active. An inactive transition during loading throws
+iOS application extensions are unsupported. On iOS, start loading while active. An inactive transition during loading throws
 `CancellationError`; retry from the foreground. Application notifications gate native
 frame reads, and a temporary background failure retains the decoder for retry rather
 than permanently closing it. The sample cancels pending imports and pauses surviving

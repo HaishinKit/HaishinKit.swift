@@ -303,13 +303,15 @@ private final class PreviewSceneEditor {
     func addPAG(_ url: URL, at position: CGPoint, replacing id: String?, onError: @escaping @Sendable (any Error) -> Void) async throws -> String {
         guard pagActive else { throw CancellationError() }
         let data = try await Task.detached { try SamplePAGFile.read(url) }.value
-        let next = try await PAGScreenObject(data: data, id: Self.idPrefix + "pag-" + UUID().uuidString, onError: onError)
+        let next = try await PAGScreenObject(data: data, id: id ?? Self.idPrefix + "pag-" + UUID().uuidString, onError: onError)
         do {
             try Task.checkCancellation()
             guard pagActive else { throw CancellationError() }
         } catch { await next.close(); throw error }
         let screen = mixer.screen
         let old = id.flatMap { screen.findById($0) as? PAGScreenObject }
+        // A replacement is not a new insertion if its target was deleted while loading.
+        if id != nil, old == nil { await next.close(); throw CancellationError() }
         if let old {
             next.size = old.size
             next.layoutMargin = old.layoutMargin
@@ -321,8 +323,9 @@ private final class PreviewSceneEditor {
         }
         do { try screen.addChild(next) } catch { await next.close(); throw error }
         screen.removeChild(old)
-        await old?.close()
         next.play()
+        await old?.close()
+        guard next.parent != nil else { await next.close(); throw CancellationError() }
         return next.id
     }
 
@@ -356,7 +359,12 @@ private final class PreviewSceneEditor {
         guard let object = screen.findById(id) else { return }
         (object as? AssetScreenObject)?.cancelReading()
         #if canImport(PAGHaishinKit)
-        await (object as? PAGScreenObject)?.close()
+        if let pag = object as? PAGScreenObject {
+            // Detach before suspension so an in-flight replacement cannot restore this slot.
+            screen.removeChild(pag)
+            await pag.close()
+            return
+        }
         #endif
         #if canImport(WebKit) && !os(tvOS)
         func stopWebPages(_ node: ScreenObjectSnapshot) {
@@ -394,6 +402,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
     #if canImport(PAGHaishinKit) && os(iOS)
     @Environment(\.scenePhase) private var pagScenePhase
     @State private var showPAGPicker = false
+    @State private var pagReplacementID: String?
     @State private var pagImportTask: Task<Void, Never>?
     @State private var pagViewActive = false
     #endif
@@ -497,7 +506,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         }
         .confirmationDialog("Add object", isPresented: $showAddMenu, titleVisibility: .visible) {
             #if canImport(PAGHaishinKit) && os(iOS)
-            Button("PAG…") { showPAGPicker = true }
+            Button("PAG…") { pagReplacementID = nil; showPAGPicker = true }
             #endif
             ForEach(OverlayKind.allCases) { kind in
                 Button(LocalizedStringKey(kind.rawValue)) {
@@ -515,7 +524,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         }
         #if canImport(PAGHaishinKit) && os(iOS)
         .contextMenu {
-            if focus?.contains("pag-") == true { Button("Replace PAG…") { showPAGPicker = true } }
+            if focus?.contains("pag-") == true { Button("Replace PAG…") { pagReplacementID = focus; showPAGPicker = true } }
         }
         .onAppear {
             pagViewActive = true
@@ -529,11 +538,13 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
             guard pagViewActive, pagScenePhase == .active else { return }
             switch result {
             case .success(let url):
+                let replacementID = pagReplacementID
+                let position = insertionPoint ?? .zero
                 pagImportTask?.cancel()
                 // Keep document loading separate from the gesture queue, so leaving always cancels it.
                 pagImportTask = Task {
                     do {
-                        let id = try await editor.addPAG(url, at: insertionPoint ?? .zero, replacing: focus) { error in
+                        let id = try await editor.addPAG(url, at: position, replacing: replacementID) { error in
                             Task { @MainActor in errorMessage = error.localizedDescription; showError = true }
                         }
                         guard !Task.isCancelled else { return }

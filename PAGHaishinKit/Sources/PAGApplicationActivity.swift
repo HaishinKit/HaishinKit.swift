@@ -1,6 +1,7 @@
 import Foundation
+
 #if os(iOS)
-import UIKit
+    import UIKit
 #endif
 
 // Notification callbacks and native decode actors can run on different threads. The generation
@@ -13,19 +14,37 @@ final class PAGApplicationActivity: @unchecked Sendable {
 
     static let shared = PAGApplicationActivity()
     private let lock = NSLock()
-    private var isActive = true
+    #if os(iOS)
+        private var isActive = false
+        private var prepared = false
+    #else
+        private var isActive = true
+    #endif
     private var generation: UInt64 = 0
     private var observers: [NSObjectProtocol] = []
 
-    private init() {
-        #if os(iOS)
-        let notifications = NotificationCenter.default
-        observers = [
-            notifications.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { [weak self] _ in self?.setActive(false) },
-            notifications.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in self?.setActive(true) }
-        ]
-        #endif
-    }
+    private init() {}
+
+    #if os(iOS)
+        @available(iOSApplicationExtension, unavailable)
+        @MainActor
+        func prepare() {
+            guard !prepared else { return }
+            // Subscription and the initial state query share one main-actor turn. No UIKit
+            // transition can be missed between them, including the first use while inactive.
+            let notifications = NotificationCenter.default
+            observers = [
+                notifications.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: nil) { [weak self] _ in
+                    self?.setActive(false)
+                },
+                notifications.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
+                    self?.setActive(true)
+                },
+            ]
+            setActive(UIApplication.shared.applicationState == .active)
+            prepared = true
+        }
+    #endif
 
     func snapshot() -> Snapshot {
         lock.withLock { Snapshot(isActive: isActive, generation: generation) }
