@@ -8,6 +8,7 @@ import SRTHaishinKit
 import SwiftUI
 
 struct PublishEncodingSettings {
+    static let rtmpAudioFormats: [AudioCodecSettings.Format] = [.aac, .opus]
     var videoBitRate = 2_500_000
     var audioBitRate = 64_000
     var resolution: OutputResolution = .hd720
@@ -17,6 +18,10 @@ struct PublishEncodingSettings {
     var audioFormat: AudioCodecSettings.Format = .aac
     var bitRateMode: VideoCodecSettings.BitRateMode = .average
     var lowLatency = true
+    var rtmpAudioFormat: AudioCodecSettings.Format {
+        get { Self.rtmpAudioFormats.contains(audioFormat) ? audioFormat : .aac }
+        set { audioFormat = newValue }
+    }
 }
 
 @MainActor
@@ -163,6 +168,10 @@ final class PublishViewModel: ObservableObject {
 
     func removeDestination(_ destination: PublishDestination) {
         guard destinations.count > 1, !destination.isActive else { return }
+        if destinations.first?.id == destination.id {
+            mcpURL = nil
+            mcpConfiguration = nil
+        }
         destinations.removeAll { $0.id == destination.id }
         observeDestinations()
     }
@@ -368,7 +377,7 @@ final class PublishViewModel: ObservableObject {
         let frameRate = encoding.frameRate.frameRate
         let useHardwareEncoder = encoding.useHardwareEncoder
         var audio = await stream.audioSettings
-        audio.format = encoding.audioFormat
+        audio.format = encoding.rtmpAudioFormat
         if isWHIP { audio.format = .opus }
         else if isSRT { audio.format = .aac }
         audio.bitRate = audioBitRate
@@ -430,7 +439,15 @@ final class PublishViewModel: ObservableObject {
         guard let first, let second else { return false }
         let protocols = ["rtmp", "rtmps"]
         guard protocols.contains(first.scheme?.lowercased() ?? ""), protocols.contains(second.scheme?.lowercased() ?? "") else {
-            return first == second
+            func normalized(_ url: URL) -> URL? {
+                guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+                parts.scheme = parts.scheme?.lowercased()
+                parts.host = parts.host?.lowercased()
+                // Preserve resource paths and raw queries; normalize only unambiguous authority aliases.
+                if parts.port == nil { parts.port = ["http": 80, "https": 443, "srt": 9710][parts.scheme ?? ""] }
+                return parts.url
+            }
+            return normalized(first) == normalized(second)
         }
         func identity(_ url: URL) -> [String?] {
             let scheme = url.scheme?.lowercased() ?? ""

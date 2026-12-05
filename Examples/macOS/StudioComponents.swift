@@ -125,7 +125,7 @@ struct MacSettingsView: View {
             } header: {
                 Text(String(localized: "Publishing"))
             } footer: {
-                Text(String(localized: "AAC and average bitrate are a good starting point."))
+                Text(String(localized: "RTMP outputs use AAC or Opus. Other saved audio formats initialize as AAC."))
             }
             Section(String(localized: "Capture")) {
                 Toggle(String(localized: "Enable primary audio input (track 0)"), isOn: $microphoneEnabled)

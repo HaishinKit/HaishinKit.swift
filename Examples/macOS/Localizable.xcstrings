@@ -4352,6 +4352,16 @@
           }
         }
       }
+    },
+    "RTMP outputs use AAC or Opus. Other saved audio formats initialize as AAC.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMP出力はAACまたはOpusを使います。それ以外の保存済み音声形式はAACで初期化します。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

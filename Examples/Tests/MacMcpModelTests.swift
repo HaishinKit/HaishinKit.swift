@@ -98,6 +98,11 @@ actor DelayedOutputCloseSession: StreamSession {
         #expect(PublishViewModel.samePublishingEndpoint(URL(string: "rtmps://localhost/live/test"), URL(string: "rtmps://localhost:443/live/test")))
         #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "rtmp://localhost/live/test"), URL(string: "rtmp://localhost/live/other")))
         #expect(PublishViewModel.usesStreamKey(" RTMPS://localhost/live "))
+        for pair in [("https://LOCALHOST/room/whip", "https://localhost:443/room/whip"), ("http://localhost/room/whip", "http://localhost:80/room/whip"), ("srt://LOCALHOST?streamid=publish:r", "srt://localhost:9710?streamid=publish:r")] {
+            #expect(PublishViewModel.samePublishingEndpoint(URL(string: pair.0), URL(string: pair.1)))
+        }
+        #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "http://localhost/a/whip"), URL(string: "http://localhost/b/whip")))
+        #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "srt://localhost?streamid=publish:a"), URL(string: "srt://localhost?streamid=publish:b")))
         #expect(!PublishViewModel.validPublishingEndpoint(URL(string: "srt://localhost?")!))
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp:///live", key: "second") == nil)
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "/") == nil)
@@ -110,9 +115,9 @@ actor DelayedOutputCloseSession: StreamSession {
         let preference = PreferenceViewModel()
         let previous = preference.audioFormat
         defer { preference.audioFormat = previous }
-        for (endpoint, expected) in [("rtmp://127.0.0.1/live/test", AudioCodecSettings.Format.opus), ("srt://127.0.0.1:19356?streamid=publish:test", AudioCodecSettings.Format.aac), ("http://127.0.0.1:19357/test/whip", .opus)] {
+        for (endpoint, expected) in [("rtmp://127.0.0.1/live/test", AudioCodecSettings.Format.opus), ("rtmp://127.0.0.1/live/pcm", .aac), ("srt://127.0.0.1:19356?streamid=publish:test", AudioCodecSettings.Format.aac), ("http://127.0.0.1:19357/test/whip", .opus)] {
             let model = PublishViewModel()
-            preference.audioFormat = endpoint.hasPrefix("rtmp") ? expected : (expected == .aac ? .opus : .aac)
+            preference.audioFormat = endpoint.hasSuffix("/pcm") ? .pcm : (endpoint.hasPrefix("rtmp") ? expected : (expected == .aac ? .opus : .aac))
             let saved = preference.audioFormat
             model.destinations[0].encoding.audioFormat = saved
             #expect(await model.makeTestSession(endpoint: URL(string: endpoint)!))
@@ -182,6 +187,25 @@ actor DelayedOutputCloseSession: StreamSession {
             await model.awaitTestedShutdown()
             throw error
         }
+    }
+
+    @Test func deletingTheFirstOutputDoesNotTransferItsMcpEndpointToAnotherRow() {
+        let model = PublishViewModel()
+        let first = model.destinations[0], second = model.addDestination(), third = model.addDestination()
+        second.server = "http://localhost/second/whip"
+        second.encoding.videoBitRate = 900_000
+        let endpoint = URL(string: "http://localhost/first/whip")!
+        model.mcpURL = endpoint
+        model.mcpConfiguration = HTTPSessionConfiguration()
+        model.removeDestination(third)
+        #expect(model.mcpURL == endpoint && model.mcpConfiguration != nil)
+        model.removeDestination(first)
+        #expect(model.destinations[0] === second)
+        #expect(model.mcpURL == nil && model.mcpConfiguration == nil)
+        #expect(second.server == "http://localhost/second/whip" && second.encoding.videoBitRate == 900_000)
+        model.mcpURL = endpoint
+        model.removeDestination(second) // The final row is retained, with its override intact.
+        #expect(model.destinations.count == 1 && model.mcpURL == endpoint)
     }
 
     @Test func arbitraryOutputsOwnIndependentSettingsAndStableIdentity() {

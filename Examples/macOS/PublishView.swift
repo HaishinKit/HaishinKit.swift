@@ -271,15 +271,15 @@ private struct PublishDestinationCard: View {
             Group {
                 Text(String(localized: "Server URL")).font(.callout.weight(.medium))
                 TextField(String(localized: "Server URL"), text: $destination.server, prompt: Text(verbatim: "rtmp:// · srt:// · https://"))
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.roundedBorder).disabled(destination.isActive)
                 if PublishViewModel.usesStreamKey(destination.server) {
                     Text(String(localized: "Stream name / key")).font(.callout.weight(.medium))
-                    SecureField(String(localized: "Stream name or key"), text: $destination.streamKey).textFieldStyle(.roundedBorder)
+                    SecureField(String(localized: "Stream name or key"), text: $destination.streamKey).textFieldStyle(.roundedBorder).disabled(destination.isActive)
                 }
                 DisclosureGroup(String(localized: "Encoder"), isExpanded: $encoderExpanded) {
-                    encoder.padding(.top, 8)
+                    encoder.padding(.top, 8).disabled(destination.isActive)
                 }
-            }.disabled(destination.isActive)
+            }
             Text(destination.activeEncodingDescription ?? "\(destination.encoding.resolution.rawValue) · \(destination.encoding.codec.rawValue)")
                 .font(.caption).foregroundStyle(.secondary)
             if destination.state == .open {
@@ -331,8 +331,8 @@ private struct PublishDestinationCard: View {
                 Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
             }
             if PublishViewModel.usesStreamKey(destination.server) {
-                Picker(String(localized: "Audio format"), selection: $destination.encoding.audioFormat) {
-                    ForEach(AudioCodecSettings.Format.allCases, id: \.self) { Text(String(describing: $0).uppercased()).tag($0) }
+                Picker(String(localized: "Audio format"), selection: $destination.encoding.rtmpAudioFormat) {
+                    ForEach(PublishEncodingSettings.rtmpAudioFormats, id: \.self) { Text(String(describing: $0).uppercased()).tag($0) }
                 }
             }
             Text(String(localized: "SRT uses AAC and H.264/HEVC. WHIP uses Opus and H.264. Use complete SRT caller or WHIP URLs. SRT listener and WHIP authentication are not supported."))
