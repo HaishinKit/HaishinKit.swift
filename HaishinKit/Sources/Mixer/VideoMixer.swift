@@ -10,26 +10,40 @@ protocol VideoMixerDelegate: AnyObject {
 private let kVideoMixer_lockFlags = CVPixelBufferLockFlags(rawValue: .zero)
 
 final class VideoMixer<T: VideoMixerDelegate> {
-    weak var delegate: T?
-    var settings: VideoMixerSettings = .default
-    private(set) var inputFormats: [UInt8: CMFormatDescription] = [:]
+    // Hardware callbacks and manual MediaMixer input use different executors.
+    // Keep synchronous delivery, including delegate reads of the current format.
+    private let lock = NSRecursiveLock()
+    private weak var outputDelegate: T?
+    var delegate: T? {
+        get { lock.withLock { outputDelegate } }
+        set { lock.withLock { outputDelegate = newValue } }
+    }
+    private var configuration: VideoMixerSettings = .default
+    var settings: VideoMixerSettings {
+        get { lock.withLock { configuration } }
+        set { lock.withLock { configuration = newValue } }
+    }
+    private var formats: [UInt8: CMFormatDescription] = [:]
+    var inputFormats: [UInt8: CMFormatDescription] { lock.withLock { formats } }
     private var currentPixelBuffer: CVPixelBuffer?
 
     func append(_ track: UInt8, sampleBuffer: CMSampleBuffer) {
-        inputFormats[track] = sampleBuffer.formatDescription
-        delegate?.videoMixer(self, track: track, didInput: sampleBuffer)
-        switch settings.mode {
+        lock.lock()
+        defer { lock.unlock() }
+        formats[track] = sampleBuffer.formatDescription
+        outputDelegate?.videoMixer(self, track: track, didInput: sampleBuffer)
+        switch configuration.mode {
         case .offscreen:
             break
         case .passthrough:
-            if settings.mainTrack == track {
+            if configuration.mainTrack == track {
                 outputSampleBuffer(sampleBuffer)
             }
         }
     }
 
     func reset(_ track: UInt8) {
-        inputFormats[track] = nil
+        lock.withLock { formats[track] = nil }
     }
 
     @inline(__always)
@@ -37,15 +51,15 @@ final class VideoMixer<T: VideoMixerDelegate> {
         defer {
             currentPixelBuffer = sampleBuffer.imageBuffer
         }
-        guard settings.isMuted else {
-            delegate?.videoMixer(self, didOutput: sampleBuffer)
+        guard configuration.isMuted else {
+            outputDelegate?.videoMixer(self, didOutput: sampleBuffer)
             return
         }
         do {
             try sampleBuffer.imageBuffer?.mutate(kVideoMixer_lockFlags) { imageBuffer in
                 try imageBuffer.copy(currentPixelBuffer)
             }
-            delegate?.videoMixer(self, didOutput: sampleBuffer)
+            outputDelegate?.videoMixer(self, didOutput: sampleBuffer)
         } catch {
             logger.warn(error)
         }
