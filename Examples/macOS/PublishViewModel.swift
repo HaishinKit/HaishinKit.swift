@@ -176,6 +176,16 @@ final class PublishViewModel: ObservableObject {
         observeDestinations()
     }
 
+    @discardableResult func applyPublishingPreset(_ url: URL) -> Bool {
+        let destination = destinations[0]
+        guard !destination.isActive, Self.validPublishingEndpoint(url) else { return false }
+        destination.server = url.absoluteString
+        // An explicit endpoint replacement must not keep a hidden override for the old target.
+        mcpURL = nil
+        mcpConfiguration = nil
+        return true
+    }
+
     // The existing MCP tools and quality comparison target the first listed output.
     var readyState: StreamSessionReadyState { destinations[0].state }
     var isBusy: Bool { readyState == .connecting || readyState == .closing }
@@ -409,6 +419,19 @@ final class PublishViewModel: ObservableObject {
         ["rtmp", "rtmps"].contains(URLComponents(string: server.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased() ?? "")
     }
 
+    private static func srtOptions(_ url: URL) -> [String: String] {
+        // Keep validation and identity aligned with SRTSocketURL's raw option parser.
+        var options: [String: String] = [:]
+        let parts = url.absoluteString.split(separator: "?")
+        if parts.count > 1 {
+            for item in parts[1].split(separator: "&") {
+                let pair = item.split(separator: "=", maxSplits: 1)
+                if pair.count == 2 { options[String(pair[0])] = String(pair[1]) }
+            }
+        }
+        return options
+    }
+
     static func validPublishingEndpoint(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty,
               url.fragment == nil else { return false }
@@ -420,14 +443,7 @@ final class PublishViewModel: ObservableObject {
             guard !url.absoluteString.contains("?") || url.absoluteString.split(separator: "?").count > 1 else { return false }
             // Match SRTSocketURL's raw parser: it does not percent-decode query options.
             // Decoded URLComponents queryItems can disagree about listener/rendezvous mode.
-            var options: [String: String] = [:]
-            let parts = url.absoluteString.split(separator: "?")
-            if parts.count > 1 {
-                for item in parts[1].split(separator: "&") {
-                    let pair = item.split(separator: "=", maxSplits: 1)
-                    if pair.count == 2 { options[String(pair[0])] = String(pair[1]) }
-                }
-            }
+            let options = srtOptions(url)
             if let mode = options["mode"] { return ["caller", "client"].contains(mode) }
             return options["adapter"] == nil
         case "http", "https": return url.user == nil && url.password == nil
@@ -437,6 +453,12 @@ final class PublishViewModel: ObservableObject {
 
     static func samePublishingEndpoint(_ first: URL?, _ second: URL?) -> Bool {
         guard let first, let second else { return false }
+        if first.scheme?.lowercased() == "srt", second.scheme?.lowercased() == "srt" {
+            // Caller paths and socket-tuning options do not select a different publisher resource.
+            return first.host?.lowercased() == second.host?.lowercased()
+                && (first.port ?? 9710) == (second.port ?? 9710)
+                && srtOptions(first)["streamid"] == srtOptions(second)["streamid"]
+        }
         let protocols = ["rtmp", "rtmps"]
         guard protocols.contains(first.scheme?.lowercased() ?? ""), protocols.contains(second.scheme?.lowercased() ?? "") else {
             func normalized(_ url: URL) -> URL? {

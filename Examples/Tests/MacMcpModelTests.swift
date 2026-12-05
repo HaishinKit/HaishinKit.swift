@@ -103,6 +103,9 @@ actor DelayedOutputCloseSession: StreamSession {
         }
         #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "http://localhost/a/whip"), URL(string: "http://localhost/b/whip")))
         #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "srt://localhost?streamid=publish:a"), URL(string: "srt://localhost?streamid=publish:b")))
+        for equivalent in ["srt://localhost:9000/?streamid=publish:live/x", "srt://localhost:9000/ignored?mode=caller&streamid=publish:live/x", "srt://localhost:9000?streamid=publish:live/x&mode=client&latency=100"] {
+            #expect(PublishViewModel.samePublishingEndpoint(URL(string: "srt://localhost:9000?streamid=publish:live/x"), URL(string: equivalent)))
+        }
         #expect(!PublishViewModel.validPublishingEndpoint(URL(string: "srt://localhost?")!))
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp:///live", key: "second") == nil)
         #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "/") == nil)
@@ -206,6 +209,22 @@ actor DelayedOutputCloseSession: StreamSession {
         model.mcpURL = endpoint
         model.removeDestination(second) // The final row is retained, with its override intact.
         #expect(model.destinations.count == 1 && model.mcpURL == endpoint)
+    }
+
+    @Test func explicitPublishPresetUpdatesTheFirstRowWithoutChangingEncoders() {
+        let model = PublishViewModel()
+        let first = model.destinations[0], second = model.addDestination()
+        first.encoding.videoBitRate = 700_000
+        first.encoding.resolution = .sd480
+        second.server = "srt://localhost:9000?streamid=publish:second"
+        model.mcpURL = URL(string: "http://localhost/old/whip")
+        model.mcpConfiguration = HTTPSessionConfiguration()
+        let preset = URL(string: "http://localhost/new/whip")!
+        #expect(model.applyPublishingPreset(preset))
+        #expect(first.server == preset.absoluteString)
+        #expect(first.encoding.videoBitRate == 700_000 && first.encoding.resolution == .sd480)
+        #expect(second.server == "srt://localhost:9000?streamid=publish:second")
+        #expect(model.mcpURL == nil && model.mcpConfiguration == nil)
     }
 
     @Test func arbitraryOutputsOwnIndependentSettingsAndStableIdentity() {

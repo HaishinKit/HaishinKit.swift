@@ -4362,6 +4362,26 @@
           }
         }
       }
+    },
+    "Wait for the first output to stop before applying a publish preset.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信プリセットを適用する前に、最初の出力が停止するまで待ってください。"
+          }
+        }
+      }
+    },
+    "First publish output: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最初の配信先：%@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

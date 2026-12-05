@@ -14,19 +14,29 @@ language preference.
 ## Publish and inspect
 
 Use **Publish** for a camera preview, screen sharing, scene overlay editing,
-frame-rate changes, and monochrome effects. **Encoder** controls set the output
-resolution, codec, video/audio target bitrates, and hardware encoding for the
-next publishing session. **Settings** contains audio format, bitrate mode, and
-low-latency options.
+frame-rate changes, and monochrome effects. Choose **Add output** for each
+RTMP/RTMPS, SRT caller, or WHIP destination. Each row owns its connection and
+**Encoder** settings: resolution, codec, video/audio target bitrates, output FPS,
+RTMP audio format, bitrate mode, low latency, and hardware encoding. SRT uses AAC;
+WHIP uses Opus and H.264 Baseline. **Settings** supplies initial defaults for the
+first row. Outputs encode independently and resource use grows with their number.
+
+Use **Start output** or **Stop output** on a row. Stop a row before removing it;
+other rows keep their connections and settings. **Stop live outputs** remains
+available across the inspector panels. Connection attempts cannot always be
+canceled by the transport SDK; leave Publish to detach all outputs and stop
+capture. A pending connection can still delay completing shutdown or reopening
+Publish. Encoder settings are read-only while the row is active, but the
+**Encoder** disclosure remains available for inspecting them.
 
 For HDR publishing, enable **MediaMixer → Mixer HDR (HLG)** and select
-**Encoder → Video codec → HEVC Main10 (HDR)** before going live. The mixer
-switch controls 10-bit HLG scene mixing and preview; native camera HDR capture
-depends on the device. The encoder choice selects the HEVC Main10 profile for
-the next stream. The app shows a configuration message and disables **Go live**
-when the mixer and encoder dynamic ranges differ. Enhanced RTMP HDR also
-requires a compatible server and player. Both controls are locked during a
-broadcast; HDR can be previewed while disconnected.
+**Encoder → Video codec → HEVC Main10 (HDR)** for each intended HDR output before
+starting it. The mixer switch controls shared 10-bit HLG scene mixing and preview;
+native camera HDR capture depends on the device. Every output codec must match
+the mixer's dynamic range. The app shows a configuration message and disables
+**Start output** for incompatible rows. Enhanced RTMP HDR also requires a
+compatible server and player. Mixer HDR is locked while any output is active;
+HDR can be previewed while disconnected.
 
 Both **Publish** and **Playback** offer **MTHKView** (Metal) and
 **PiPView** (sample-buffer display) below the preview. With either renderer,
@@ -150,7 +160,7 @@ In **Publish → VQMetrix**, choose **Capture preview sample** while the preview
 running. The app captures 45 composed frames, normalized to a 640 × 360,
 15 fps, limited-range BT.709 reference. Capture spacing uses a monotonic arrival
 clock; source timestamps do not control the sampling interval. It replays those exact pixels through
-an offline encoder using **Evaluation codec** and the **Encoder** video bitrate. Resolution,
+an offline encoder using **Evaluation codec** and the first output row’s video bitrate. Resolution,
 frame rate, codec, and hardware selection in the live encoder controls do not apply to
 this offline encoder. Audio is excluded, and this comparison does not measure
 network effects or the exact live encoded bitstream.
