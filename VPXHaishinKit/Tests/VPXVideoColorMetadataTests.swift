@@ -89,7 +89,7 @@ import VPXHaishinKit
             let actual = try #require(CVBufferGetAttachment(image, kCVImageBufferGammaLevelKey, nil)?.takeUnretainedValue() as? NSNumber)
             #expect(abs(actual.doubleValue - gamma) < 0.000001)
             let description = try #require(output.formatDescription)
-            let described = try #require(CMFormatDescriptionGetExtension(description, extensionKey: kCMFormatDescriptionExtension_GammaLevel) as? NSNumber)
+            let described = try #require(description.extensions[kCMFormatDescriptionExtension_GammaLevel] as? NSNumber)
             #expect(abs(described.doubleValue - gamma) < 0.000001)
         }
     }
@@ -133,13 +133,13 @@ import VPXHaishinKit
         let first = try #require(decoder.decode(gamma).first)
         try expectColors(first, ["ITU_R_709_2", "UseGamma", "ITU_R_601_4"])
         let firstDescription = try #require(first.formatDescription)
-        let actualGamma = try #require(CMFormatDescriptionGetExtension(firstDescription, extensionKey: kCMFormatDescriptionExtension_GammaLevel) as? NSNumber)
+        let actualGamma = try #require(firstDescription.extensions[kCMFormatDescriptionExtension_GammaLevel] as? NSNumber)
         #expect(abs(actualGamma.doubleValue - 2.2) < 0.000001)
         let second = try #require(decoder.decode(replaceFormat(packets[1], codes: [6, 1, 6], extensions: [
             kCMFormatDescriptionExtension_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2
         ])).first)
         try expectColors(second, ["SMPTE_C", "ITU_R_709_2", "ITU_R_709_2"])
-        #expect(CMFormatDescriptionGetExtension(try #require(second.formatDescription), extensionKey: kCMFormatDescriptionExtension_GammaLevel) == nil)
+        #expect(try #require(second.formatDescription).extensions[kCMFormatDescriptionExtension_GammaLevel] == nil)
         let third = try #require(decoder.decode(replaceFormat(packets[2], codes: nil)).first)
         try expectColors(third, [nil, nil, nil])
         let invalidGamma = try #require(decoder.decode(replaceFormat(packets[3], codes: [6, 1, 6], extensions: [
@@ -167,7 +167,7 @@ import VPXHaishinKit
         let plainImage = try #require(plain.imageBuffer)
         let taggedImage = try #require(tagged.imageBuffer)
         let expected = fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        #expect(CVPixelBufferGetPixelFormatType(taggedImage) == expected)
+        #expect(taggedImage.pixelFormatType == expected)
         #expect(try visibleBytes(plainImage) == visibleBytes(taggedImage))
         #expect(plain.presentationTimeStamp == tagged.presentationTimeStamp)
         #expect(plain.duration == tagged.duration)
@@ -196,7 +196,7 @@ import VPXHaishinKit
                     (kCVImageBufferYCbCrMatrixKey, kCMFormatDescriptionExtension_YCbCrMatrix)]
         for (index, keys) in keys.enumerated() {
             let imageValue = CVBufferGetAttachment(image, keys.0, nil)?.takeUnretainedValue() as? String
-            let formatValue = CMFormatDescriptionGetExtension(description, extensionKey: keys.1) as? String
+            let formatValue = description.extensions[keys.1] as? String
             #expect(imageValue == expected[index])
             #expect(formatValue == expected[index])
         }
@@ -210,7 +210,7 @@ import VPXHaishinKit
         }
         let original = try #require(sample.formatDescription)
         var description: CMVideoFormatDescription?
-        let status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: CMFormatDescriptionGetMediaSubType(original),
+        let status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: original.mediaSubType.rawValue,
             width: 64, height: 48, extensions: fields as CFDictionary, formatDescriptionOut: &description)
         #expect(status == noErr)
         var block = sample.dataBuffer
@@ -232,10 +232,10 @@ import VPXHaishinKit
         defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
         var result = Data()
         for plane in 0..<2 {
-            let base = try #require(CVPixelBufferGetBaseAddressOfPlane(image, plane))
-            let width = CVPixelBufferGetWidthOfPlane(image, plane) * (plane == 0 ? 1 : 2)
-            for row in 0..<CVPixelBufferGetHeightOfPlane(image, plane) {
-                result.append(Data(bytes: base.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(image, plane)), count: width))
+            let base = try #require(image.baseAddress(ofPlane: plane))
+            let width = image.width(ofPlane: plane) * (plane == 0 ? 1 : 2)
+            for row in 0..<image.height(ofPlane: plane) {
+                result.append(Data(bytes: base.advanced(by: row * image.bytesPerRow(ofPlane: plane)), count: width))
             }
         }
         return result
@@ -256,9 +256,9 @@ import VPXHaishinKit
         let image = try #require(pixel)
         #expect(CVPixelBufferLockBaseAddress(image, []) == noErr)
         for plane in 0..<3 {
-            let bytes = try #require(CVPixelBufferGetBaseAddressOfPlane(image, plane))
+            let bytes = try #require(image.baseAddress(ofPlane: plane))
             memset(bytes, plane == 0 ? Int32(64 + index) : 128,
-                CVPixelBufferGetBytesPerRowOfPlane(image, plane) * CVPixelBufferGetHeightOfPlane(image, plane))
+                image.bytesPerRow(ofPlane: plane) * image.height(ofPlane: plane))
         }
         CVPixelBufferUnlockBaseAddress(image, [])
         var description: CMVideoFormatDescription?

@@ -26,7 +26,7 @@ struct ImageScreenObjectTests {
             let pixel = try #require(sample.imageBuffer)
             #expect(image.isVisible)
             #expect(CVPixelBufferLockBaseAddress(pixel, .readOnly) == kCVReturnSuccess)
-            let address = try #require(CVPixelBufferGetBaseAddressOfPlane(pixel, 0))
+            let address = try #require(pixel.baseAddress(ofPlane: 0))
             let luma = mode == .hdr ? Int(address.assumingMemoryBound(to: UInt16.self).pointee >> 6) : Int(address.assumingMemoryBound(to: UInt8.self).pointee)
             #expect(luma > (mode == .hdr ? 512 : 128))
             #expect(CVPixelBufferUnlockBaseAddress(pixel, .readOnly) == kCVReturnSuccess)

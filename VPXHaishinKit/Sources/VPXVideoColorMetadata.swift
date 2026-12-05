@@ -36,10 +36,10 @@ struct VPXVideoColorMetadata {
         if let value = transfer ?? bitstream.transfer { attachments[kCVImageBufferTransferFunctionKey] = value }
         if let value = matrix ?? bitstream.matrix { attachments[kCVImageBufferYCbCrMatrixKey] = value }
         if transfer as String? == kCVImageBufferTransferFunction_UseGamma as String {
-            let explicitTransfer = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+            let explicitTransfer = format.extensions[kCMFormatDescriptionExtension_TransferFunction] as? String
             let gamma: NSNumber?
             if explicitTransfer == kCVImageBufferTransferFunction_UseGamma as String {
-                gamma = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_GammaLevel) as? NSNumber
+                gamma = format.extensions[kCMFormatDescriptionExtension_GammaLevel] as? NSNumber
             } else {
                 // H.273 transfer code points 4 and 5 specify exact display gamma.
                 gamma = record.flatMap { $0[8] == 4 ? NSNumber(value: 2.2) : ($0[8] == 5 ? NSNumber(value: 2.8) : nil) }
@@ -89,12 +89,12 @@ struct VPXVideoColorMetadata {
     }
 
     private static func value(_ format: CMVideoFormatDescription, key: CFString, fallback: CFString?, among values: [CFString]) -> CFString? {
-        let explicit = (CMFormatDescriptionGetExtension(format, extensionKey: key) as? String).map { $0 as CFString }
+        let explicit = (format.extensions[key] as? String).map { $0 as CFString }
         return supported(explicit, among: values) ?? supported(fallback, among: values)
     }
 
     private static func record(_ format: CMVideoFormatDescription) -> [UInt8]? {
-        guard let atoms = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? NSDictionary,
+        guard let atoms = format.extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] as? NSDictionary,
               let data = atoms["vpcC"] as? Data else { return nil }
         let bytes = [UInt8](data)
         guard bytes.count == 12, Array(bytes.prefix(4)) == [1, 0, 0, 0], bytes[4] == 0,

@@ -39,7 +39,7 @@ struct MixerSettingsView: View {
                 get: { model.mixerDynamicRangeMode == .hdr },
                 set: { model.setMixerDynamicRangeMode($0 ? .hdr : .sdr) }
             ))
-            .disabled(model.isBusy || model.isChangingDynamicRange || model.readyState != .closed || model.captureIsStarting)
+            .disabled(model.hasActiveDestinations || model.isChangingDynamicRange || model.captureIsStarting)
             Text(String(localized: "Mix the scene in 10-bit HLG. Change this before publishing."))
                 .font(.caption).foregroundStyle(.secondary)
             if let issue = model.dynamicRangeIssue {

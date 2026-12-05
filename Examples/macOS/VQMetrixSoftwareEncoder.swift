@@ -55,7 +55,7 @@ enum VQMetrixSoftwareEncoder {
             let pts = Int64(index) * 1_000_000 / 15
             guard packet.presentationTimeStamp == CMTime(value: pts, timescale: 1_000_000),
                   let block = packet.dataBuffer else { throw VQMetrixError(message: String(localized: "Software encoder output timing differs from the reference.")) }
-            let length = CMBlockBufferGetDataLength(block)
+            let length = block.dataLength
             guard length > 0, length <= Int(UInt32.max) else { throw VQMetrixError(message: String(localized: "Invalid encoded packet size.")) }
             var bytes = Data(count: length)
             let status = bytes.withUnsafeMutableBytes {

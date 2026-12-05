@@ -38,8 +38,8 @@ import VPXHaishinKit
             #expect(sample.isNotSync == (index != 0))
             let decoded = try decoder.decode(sample)
             let pixels = try #require(decoded.first?.imageBuffer)
-            #expect(CVPixelBufferGetWidth(pixels) == 64)
-            #expect(CVPixelBufferGetHeight(pixels) == 64)
+            #expect(pixels.width == 64)
+            #expect(pixels.height == 64)
         }
     }
 
@@ -275,8 +275,8 @@ import VPXHaishinKit
         CVPixelBufferLockBaseAddress(image, [])
         defer { CVPixelBufferUnlockBaseAddress(image, []) }
         for plane in 0..<3 {
-            let address = try #require(CVPixelBufferGetBaseAddressOfPlane(image, plane))
-            memset(address, plane == 0 ? Int32(value) : 128, CVPixelBufferGetBytesPerRowOfPlane(image, plane) * CVPixelBufferGetHeightOfPlane(image, plane))
+            let address = try #require(image.baseAddress(ofPlane: plane))
+            memset(address, plane == 0 ? Int32(value) : 128, image.bytesPerRow(ofPlane: plane) * image.height(ofPlane: plane))
         }
         return image
     }

@@ -1,7 +1,8 @@
 import CoreMedia
 import CoreVideo
-import Foundation
 import Dispatch
+import Foundation
+import HaishinKit
 import VPXBridge
 
 /// A synchronous encoder. Confine the instance and its calls to one actor or serial executor.
@@ -91,14 +92,14 @@ public final class VPXVideoEncoder {
     public func encode(_ sampleBuffer: CMSampleBuffer) throws -> [CMSampleBuffer] {
         guard let context, !finished else { throw VPXVideoCodecError.invalidSession }
         guard let source = sampleBuffer.imageBuffer,
-              CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_420YpCbCr8Planar,
-              CVPixelBufferGetWidth(source) == width, CVPixelBufferGetHeight(source) == height,
-              CVPixelBufferGetPlaneCount(source) == 3 else {
+              source.pixelFormatType == kCVPixelFormatType_420YpCbCr8Planar,
+              source.width == width, source.height == height,
+              source.planeCount == 3 else {
             throw VPXVideoCodecError.unsupportedFormat
         }
-        let pts = CMTimeConvertScale(sampleBuffer.presentationTimeStamp, timescale: 1_000_000, method: .default)
+        let pts = sampleBuffer.presentationTimeStamp.convertScale(1_000_000, method: .default)
         guard pts.isNumeric, pts.epoch == 0, lastPTS.map({ pts.value > $0 }) ?? true else { throw VPXVideoCodecError.invalidTimestamp }
-        let duration = CMTimeConvertScale(sampleBuffer.duration, timescale: 1_000_000, method: .default)
+        let duration = sampleBuffer.duration.convertScale(1_000_000, method: .default)
         let ticks = duration.isNumeric && duration.value > 0 ? duration.value : max(1, Int64((1_000_000 / (try Self.frameRate(settings))).rounded()))
         try checkStatus(CVPixelBufferLockBaseAddress(source, .readOnly))
         defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
@@ -107,11 +108,11 @@ public final class VPXVideoEncoder {
         for plane in 0..<3 {
             let planeWidth = plane == 0 ? width : width / 2
             let planeHeight = plane == 0 ? height : height / 2
-            let stride = CVPixelBufferGetBytesPerRowOfPlane(source, plane)
-            guard CVPixelBufferGetWidthOfPlane(source, plane) == planeWidth,
-                  CVPixelBufferGetHeightOfPlane(source, plane) == planeHeight,
+            let stride = source.bytesPerRow(ofPlane: plane)
+            guard source.width(ofPlane: plane) == planeWidth,
+                  source.height(ofPlane: plane) == planeHeight,
                   stride >= planeWidth, stride <= Int(Int32.max),
-                  let base = CVPixelBufferGetBaseAddressOfPlane(source, plane) else {
+                  let base = source.baseAddress(ofPlane: plane) else {
                 throw VPXVideoCodecError.unsupportedFormat
             }
             planes.append(UnsafePointer(base.assumingMemoryBound(to: UInt8.self)))
@@ -161,9 +162,8 @@ public final class VPXVideoEncoder {
                 sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &output
             ))
             guard let output else { throw VPXVideoCodecError.unsupportedFormat }
-            if keyframe == 0, let attachments = CMSampleBufferGetSampleAttachmentsArray(output, createIfNecessary: true) {
-                let values = attachments as NSArray
-                if let first = values.firstObject as? NSMutableDictionary { first[kCMSampleAttachmentKey_NotSync] = true }
+            if keyframe == 0 {
+                output.sampleAttachments[0][.notSync] = true
             }
             outputPackets.append(output)
         }
