@@ -91,8 +91,12 @@ The caller must demultiplex a container and supply packet timing; this module do
 read/write MP4, IVF, or WebM files, nor add RTP/Enhanced RTMP/TS framing.
 Only decoded pixel range is signaled here; interpreting and attaching container colorimetry remains the caller’s responsibility.
 
-Encoding and decoding follow the package's existing platform minimums; this module
-does not require VideoToolbox pixel transfer for standalone encoders or matching I420 input. Registered adapters use pixel transfer for conversion and scaling on iOS/tvOS 16 and later and macOS 12 and later; iOS/tvOS 15 require matching I420 input. The libaom 3.15.3 artifact supports arm64, including Apple silicon
+Encoding and decoding follow the package's platform minimums. Standalone encoders accept
+matching I420. Registered adapters use VideoToolbox for conversion and scaling where
+available, and automatically use vImage on iOS/tvOS 15 for even-sized 8-bit SDR input.
+To explicitly select vImage, register `AOMVideoCodecFactory(pixelTransferStrategy: .vImage)`.
+
+The libaom 3.15.3 artifact supports arm64, including Apple silicon
 simulators; it does not include Intel slices. Preserve the libaom LICENSE and PATENTS
 notices from libaom-xcframework when distributing an app.
 
