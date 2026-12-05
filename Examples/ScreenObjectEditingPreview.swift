@@ -2,6 +2,33 @@ import AVFoundation
 import CoreImage
 import HaishinKit
 import SwiftUI
+#if canImport(PAGHaishinKit)
+import PAGHaishinKit
+import UniformTypeIdentifiers
+
+enum SamplePAGFile {
+    static var editingMessage: String {
+        Locale.current.language.languageCode?.identifier == "ja"
+            ? "PAGはプレビューで移動・拡縮できます。追加 → PAGからファイルを差し替えられます。"
+            : "Move or resize PAG in the preview. Choose Add → PAG to replace its file."
+    }
+    static var persistenceMessage: String {
+        Locale.current.language.languageCode?.identifier == "ja"
+            ? "PAGは一時的なレイヤーです。シーン保存と音声には対応していません。"
+            : "PAG is a temporary layer. Scene saving and audio are unsupported."
+    }
+    static func read(_ url: URL) throws -> Data {
+        guard url.pathExtension.lowercased() == "pag" else { throw CocoaError(.fileReadCorruptFile) }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        let data = try input.read(upToCount: 16 * 1024 * 1024 + 1) ?? Data()
+        guard !data.isEmpty, data.count <= 16 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+        return data
+    }
+}
+#endif
 
 private enum PreviewInput: Sendable {
     case tap(CGPoint)
@@ -269,6 +296,39 @@ private final class PreviewSceneEditor {
         return id
     }
 
+    #if canImport(PAGHaishinKit) && os(iOS)
+    func addPAG(_ url: URL, at position: CGPoint, replacing id: String?, onError: @escaping @Sendable (any Error) -> Void) async throws -> String {
+        let data = try await Task.detached { try SamplePAGFile.read(url) }.value
+        let next = try await PAGScreenObject(data: data, id: Self.idPrefix + "pag-" + UUID().uuidString, onError: onError)
+        try Task.checkCancellation()
+        let screen = mixer.screen
+        let old = id.flatMap { screen.findById($0) as? PAGScreenObject }
+        if let old {
+            next.size = old.size
+            next.layoutMargin = old.layoutMargin
+            next.horizontalAlignment = old.horizontalAlignment
+            next.verticalAlignment = old.verticalAlignment
+        } else {
+            next.layoutMargin.left = position.x
+            next.layoutMargin.top = position.y
+        }
+        do { try screen.addChild(next) } catch { await next.close(); throw error }
+        screen.removeChild(old)
+        await old?.close()
+        next.play()
+        return next.id
+    }
+
+    func clearPAG() async {
+        let screen = mixer.screen
+        for node in ScreenObjectSnapshotFactory().make(screen).children where node.type == "pag" {
+            guard let object = screen.findById(node.id) as? PAGScreenObject else { continue }
+            screen.removeChild(object)
+            await object.close()
+        }
+    }
+    #endif
+
     func updateText(id: String, value: String) async {
         let screen = await mixer.screen
         guard let text = screen.findById(id) as? TextScreenObject else { return }
@@ -279,6 +339,9 @@ private final class PreviewSceneEditor {
         let screen = await mixer.screen
         guard let object = screen.findById(id) else { return }
         (object as? AssetScreenObject)?.cancelReading()
+        #if canImport(PAGHaishinKit)
+        await (object as? PAGScreenObject)?.close()
+        #endif
         #if canImport(WebKit) && !os(tvOS)
         func stopWebPages(_ node: ScreenObjectSnapshot) {
             (object.findById(node.id) as? WebViewScreenObject)?.stop()
@@ -312,6 +375,9 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
     @State private var inputTask: Task<Void, Never>?
     @State private var insertionPoint: CGPoint?
     @State private var showAddMenu = false
+    #if canImport(PAGHaishinKit) && os(iOS)
+    @State private var showPAGPicker = false
+    #endif
     @State private var editingID: String?
     @State private var showEditor = false
     @State private var text = ""
@@ -411,6 +477,9 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
             }
         }
         .confirmationDialog("Add object", isPresented: $showAddMenu, titleVisibility: .visible) {
+            #if canImport(PAGHaishinKit) && os(iOS)
+            Button("PAG…") { showPAGPicker = true }
+            #endif
             ForEach(OverlayKind.allCases) { kind in
                 Button(LocalizedStringKey(kind.rawValue)) {
                     guard let position = insertionPoint else { return }
@@ -425,6 +494,21 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
                 }
             }
         }
+        #if canImport(PAGHaishinKit) && os(iOS)
+        .contextMenu {
+            if focus?.contains("pag-") == true { Button("Replace PAG…") { showPAGPicker = true } }
+        }
+        .fileImporter(isPresented: $showPAGPicker, allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url):
+                enqueue {
+                    do { focus = try await editor.addPAG(url, at: insertionPoint ?? .zero, replacing: focus) { error in Task { @MainActor in errorMessage = error.localizedDescription; showError = true } } }
+                    catch { errorMessage = error.localizedDescription; showError = true }
+                }
+            case .failure(let error): errorMessage = error.localizedDescription; showError = true
+            }
+        }
+        #endif
         .sheet(isPresented: $showEditor) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Edit text").font(.headline)
@@ -453,6 +537,9 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         }
         .onDisappear {
             inputTask?.cancel()
+            #if canImport(PAGHaishinKit) && os(iOS)
+            Task { await editor.clearPAG() }
+            #endif
             #if os(macOS)
             Task { await editor.finishCornerResize() }
             #endif

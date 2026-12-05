@@ -1,0 +1,50 @@
+# 🛠️ Local validation
+
+Use the repository's `.xcode-version` through `ruby scripts/with_xcode.rb`.
+The local binary package must contain the self-built iOS/macOS arm64 XCFramework,
+its notice collection, and a versioned macOS framework bundle. The original shallow
+macOS framework layout fails when Xcode embeds it in an app.
+
+## 📦 Sample builds
+
+```sh
+export PAG_XCFRAMEWORK_PACKAGE_DIR=/absolute/path/to/libpag-xcframework
+ruby Examples/scripts/prepare-pag-example.rb
+ruby scripts/with_xcode.rb xcodebuild \
+  -workspace Examples/Examples-PAG.xcworkspace -scheme 'Example macOS' \
+  -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO build
+ruby scripts/with_xcode.rb xcodebuild \
+  -workspace Examples/Examples-PAG.xcworkspace -scheme 'Example iOS' \
+  -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+```
+
+For the standard sample, build `Examples/Examples.xcworkspace` instead. Neither that
+project nor the root Swift package depends on PAG. The generated project and its local
+binary path are ignored by Git; regenerate after updating the standard sample project.
+Do not select tvOS or visionOS in the generated project: the PAG binary covers iOS/macOS only.
+
+## 🧪 Decoder and output checks
+
+```sh
+PAG_TEST_FIXTURE=/path/to/alpha.pag \
+  ruby scripts/with_xcode.rb swift test --package-path PAGHaishinKit
+ruby scripts/with_xcode.rb swift run --package-path PAGHaishinKit PAGProbe \
+  /path/to/alpha.pag /path/to/RootLayerBitmap.pag /tmp/pag-output
+```
+
+The opt-in regression shortens a source above 12 fps to one source frame and checks
+that the preview decoder still returns drawable pixels. It runs native work away from
+the main thread, matching the module. Without a fixture it is skipped, not verified.
+The probe uses one running MediaMixer, replaces the first document with the second,
+and writes two 640×360 output frames per document. Compare those images for timing
+changes and transparency; encoded-frame hashes alone do not establish correct blending.
+No third-party PAG assets are committed. Fetch actual files, not Git LFS pointer text.
+
+For UI checks, choose PAG through the publishing screen, drag and resize it, replace
+it with the second file, try an invalid document, and use the existing preview delete
+button. Invalid replacement must retain the previous layer. On macOS, exporting with
+a PAG must show the unsupported-persistence message. Successful scene replacement
+and leaving publishing remove the transient PAG; same-scene edits preserve it.
+
+These checks do not establish real-server publishing, A/V synchronization, HDR,
+performance, a complete dependency/license audit, or iOS hardware behavior.
