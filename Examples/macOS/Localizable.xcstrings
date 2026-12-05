@@ -4142,6 +4142,16 @@
           }
         }
       }
+    },
+    "Audio format applies to RTMP/RTMPS. SRT uses AAC; WHIP uses Opus.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声形式の設定はRTMP/RTMPSに適用します。SRTはAAC、WHIPはOpusを使います。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

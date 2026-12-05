@@ -108,6 +108,8 @@ struct MacSettingsView: View {
                 ConnectionFields()
             }
             Section {
+                Text(String(localized: "Audio format applies to RTMP/RTMPS. SRT uses AAC; WHIP uses Opus."))
+                    .font(.callout).foregroundStyle(.secondary)
                 Picker(String(localized: "Audio format"), selection: $preference.audioFormat) {
                     ForEach(AudioCodecSettings.Format.allCases, id: \.self) { format in
                         Text(String(describing: format).uppercased()).tag(format)

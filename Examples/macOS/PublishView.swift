@@ -162,7 +162,7 @@ struct PublishView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(model.readyState == .open ? .red : .accentColor)
-                    .disabled(model.isBusy || model.isChangingDynamicRange || model.readyState == .connecting || model.readyState == .closing || (model.readyState == .closed && model.encodingConfigurationIssue != nil))
+                    .disabled(model.captureIsStarting || model.inputsAreUpdating || model.isBusy || model.isChangingDynamicRange || model.readyState == .connecting || model.readyState == .closing || (model.readyState == .closed && model.encodingConfigurationIssue != nil))
                     Text(String(localized: "Go live sends the preview and the selected audio input."))
                         .font(.callout).foregroundStyle(.secondary)
                 }.padding(20)
@@ -258,9 +258,11 @@ struct PublishView: View {
     private var additionalDestinationSection: some View {
         StudioSection(title: String(localized: "Second destination"), subtitle: String(localized: "RTMP/RTMPS + key, SRT caller URL (AAC), or WHIP URL (Opus). WHIP authentication is not configured by this sample.")) {
             Group {
+                Text(String(localized: "Server URL")).font(.callout.weight(.medium))
                 TextField(String(localized: "Server URL"), text: $model.additionalServer, prompt: Text(verbatim: "rtmps://example.com/live"))
                     .textFieldStyle(.roundedBorder)
                 if PublishViewModel.usesStreamKey(model.additionalServer) {
+                    Text(String(localized: "Stream name / key")).font(.callout.weight(.medium))
                     SecureField(String(localized: "Stream name or key"), text: $model.additionalStreamKey)
                         .textFieldStyle(.roundedBorder)
                 }
@@ -275,7 +277,7 @@ struct PublishView: View {
                     Text(model.additionalState == .open ? String(localized: "Stop second output") : String(localized: "Start second output"))
                 }
                 .disabled(model.additionalState == .connecting || model.additionalState == .closing ||
-                          (model.additionalState == .closed && (model.captureIsStarting || model.isChangingDynamicRange ||
+                          (model.additionalState == .closed && (model.captureIsStarting || model.inputsAreUpdating || model.isChangingDynamicRange ||
                           model.encodingConfigurationIssue != nil || PublishViewModel.additionalPublishingURL(server: model.additionalServer, key: model.additionalStreamKey) == nil)))
             }
             if let issue = model.additionalIssue {

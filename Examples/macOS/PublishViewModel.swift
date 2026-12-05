@@ -116,7 +116,6 @@ final class PublishViewModel: ObservableObject {
     private(set) var mixer = MediaMixer(captureSessionMode: .multi, multiTrackAudioMixingEnabled: true)
     lazy var screenCapture = ScreenCaptureSource(mixer: mixer)
     lazy var sceneEditor = SceneEditorModel(mixer: mixer)
-    private var tasks: [Task<Void, Swift.Error>] = []
     private var telemetryTask: Task<Void, Never>?
     private var telemetry: PublishTelemetry?
     private var startupTask: Task<Void, Never>?
@@ -142,6 +141,9 @@ final class PublishViewModel: ObservableObject {
     private var additionalSession: (any StreamSession)?
     private var additionalTask: Task<Void, Never>?
     private var additionalAttempt = UUID()
+    private var primaryAttempt = UUID()
+    private var primaryMonitor: Task<Void, Never>?
+    private var additionalMonitor: Task<Void, Never>?
     private var primaryEndpoint: URL?
     private var additionalEndpoint: URL?
     private var isShuttingDown = false
@@ -177,7 +179,7 @@ final class PublishViewModel: ObservableObject {
     }
 
     func startPublishing(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) {
-        guard !isShuttingDown, !isBusy, !isChangingDynamicRange, readyState == .closed, encodingConfigurationIssue == nil else { return }
+        guard !isShuttingDown, sourceIsRunning, !captureIsStarting, !inputsAreUpdating, !isBusy, !isChangingDynamicRange, readyState == .closed, encodingConfigurationIssue == nil else { return }
         let destination = endpoint ?? Self.additionalPublishingURL(server: preference.uri, key: preference.streamName)
         guard let destination, Self.validPublishingEndpoint(destination) else {
             error = PublishingDestinationError.invalidEndpoint
@@ -189,27 +191,42 @@ final class PublishViewModel: ObservableObject {
             isShowError = true
             return
         }
+        let attempt = UUID()
+        primaryAttempt = attempt
         primaryEndpoint = destination
+        readyState = .connecting
         isBusy = true
-        publishingTask = Task {
+        publishingTask = Task { [self] in
             defer { isBusy = false }
             if let session { await mixer.removeOutput(session.stream) }
-            tasks.forEach { $0.cancel() }
-            tasks.removeAll()
             telemetryTask?.cancel()
             networkReport = nil
             measuredFPS = nil
             activeEncodingDescription = nil
             session = nil
-            guard await makeSession(preference, endpoint: destination, configuration: configuration), let session, !Task.isCancelled else { return }
+            guard await makeSession(preference, endpoint: destination, configuration: configuration), let session, !Task.isCancelled else {
+                await closePrimarySession()
+                return
+            }
             do {
-                try await session.connect {
-                    Task { @MainActor in
-                        self.isShowError = true
+                try await session.connect { [weak self] in
+                    Task { @MainActor in self?.primaryDisconnected(attempt) }
+                }
+                try await Self.waitUntilConnected(session)
+                guard primaryAttempt == attempt else { throw CancellationError() }
+                readyState = .open
+                primaryMonitor = Task { [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        guard !Task.isCancelled else { return }
+                        if await !session.connected {
+                            self?.primaryDisconnected(attempt)
+                            return
+                        }
                     }
                 }
-                if Task.isCancelled { try? await session.close() }
             } catch {
+                await closePrimarySession()
                 guard !Task.isCancelled else { return }
                 self.error = error
                 self.isShowError = true
@@ -220,21 +237,52 @@ final class PublishViewModel: ObservableObject {
 
     func stopPublishing() {
         guard !isBusy else { return }
+        primaryAttempt = UUID()
+        primaryMonitor?.cancel()
+        readyState = .closing
         isBusy = true
         publishingTask = Task {
-            defer {
-                isBusy = false
-                primaryEndpoint = nil
-            }
-            do {
-                try await session?.close()
-            } catch {
-                logger.error(error)
-            }
-            if let session {
-                await mixer.removeOutput(session.stream)
-            }
+            await closePrimarySession()
+            isBusy = false
         }
+    }
+
+    private static func waitUntilConnected(_ session: any StreamSession) async throws {
+        for _ in 0..<100 {
+            try Task.checkCancellation()
+            if await session.connected { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw URLError(.timedOut)
+    }
+
+    private func primaryDisconnected(_ attempt: UUID) {
+        guard primaryAttempt == attempt, !isShuttingDown, readyState == .open else { return }
+        primaryAttempt = UUID()
+        primaryMonitor?.cancel()
+        readyState = .closing
+        error = URLError(.networkConnectionLost)
+        isShowError = true
+        isBusy = true
+        let connection = publishingTask
+        publishingTask = Task {
+            await connection?.value
+            await closePrimarySession()
+            isBusy = false
+        }
+    }
+
+    private func closePrimarySession() async {
+        primaryAttempt = UUID()
+        primaryMonitor?.cancel()
+        telemetryTask?.cancel()
+        if let session {
+            self.session = nil
+            await mixer.removeOutput(session.stream)
+            try? await session.close()
+        }
+        primaryEndpoint = nil
+        readyState = .closed
     }
 
     func makeSession(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) async -> Bool {
@@ -248,7 +296,8 @@ final class PublishViewModel: ObservableObject {
                 return false
             }
             await session.setMaxRetryCount(0)
-            // Attach only after settings have been validated.
+            activeEncodingDescription = try await configureOutput(session.stream, preference: preference)
+            await mixer.addOutput(session.stream)
             let telemetry = PublishTelemetry()
             self.telemetry = telemetry
             await session.stream.setBitRateStrategy(telemetry)
@@ -262,23 +311,8 @@ final class PublishViewModel: ObservableObject {
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
-
-            tasks.append(Task {
-                for await readyState in await session.readyState {
-                    self.readyState = readyState
-                }
-            })
         } catch {
-            self.error = error
-            isShowError = true
-            return false
-        }
-        do {
-            if let session {
-                activeEncodingDescription = try await configureOutput(session.stream, preference: preference)
-                await mixer.addOutput(session.stream)
-            }
-        } catch {
+            await closePrimarySession()
             self.error = error
             isShowError = true
             return false
@@ -293,7 +327,8 @@ final class PublishViewModel: ObservableObject {
             throw PublishingDestinationError.incompatibleVideo
         }
         if let stream = stream as? SRTStream {
-            await stream.setExpectedMedias([.audio, .video])
+            // Wait for both formats only when this source supplies audio.
+            await stream.setExpectedMedias(source == .testSignal || !configuredAudioTracks.isEmpty ? [.audio, .video] : [.video])
         }
         let isTestSignal = source == .testSignal
         let audioBitRate = audioBitRate
@@ -303,7 +338,8 @@ final class PublishViewModel: ObservableObject {
         let frameRate = isTestSignal ? 30 : mixerFPS.frameRate
         let useHardwareEncoder = useHardwareEncoder
         var audio = await preference.makeAudioCodecSettings(stream.audioSettings)
-        audio.format = isWHIP ? .opus : .aac
+        if isWHIP { audio.format = .opus }
+        else if isSRT { audio.format = .aac }
         audio.bitRate = audioBitRate
         if isTestSignal {
             audio.downmix = false
@@ -332,14 +368,14 @@ final class PublishViewModel: ObservableObject {
 
     static func validPublishingEndpoint(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty,
-              url.fragment == nil else { return false }
+              url.fragment == nil, url.query != "" else { return false }
         switch scheme {
         case "rtmp", "rtmps": return true
         case "srt":
             let modes = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name.lowercased() == "mode" } ?? []
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            return url.port != nil && !items.contains { $0.name.lowercased() == "adapter" } && modes.allSatisfy { $0.name == "mode" && $0.value == "caller" }
-        case "http", "https": return url.user == nil && url.password == nil && !url.path.isEmpty && url.path != "/"
+            return (!items.contains { $0.name.lowercased() == "adapter" } || !modes.isEmpty) && modes.allSatisfy { $0.name == "mode" && ["caller", "client"].contains($0.value ?? "") }
+        case "http", "https": return url.user == nil && url.password == nil
         default: return false
         }
     }
@@ -348,6 +384,7 @@ final class PublishViewModel: ObservableObject {
         guard var components = URLComponents(string: server.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = components.scheme?.lowercased() else { return nil }
         components.scheme = scheme
+        if components.percentEncodedQuery == "" { components.percentEncodedQuery = nil }
         guard let normalized = components.string else { return nil }
         let url: URL?
         if usesStreamKey(normalized) {
@@ -360,7 +397,7 @@ final class PublishViewModel: ObservableObject {
     }
 
     func startAdditionalPublishing(_ preference: PreferenceViewModel) {
-        guard !isShuttingDown, sourceIsRunning, !captureIsStarting, !isChangingDynamicRange,
+        guard !isShuttingDown, sourceIsRunning, !captureIsStarting, !inputsAreUpdating, !isChangingDynamicRange,
               additionalState == .closed, encodingConfigurationIssue == nil else { return }
         let key = additionalStreamKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = Self.additionalPublishingURL(server: additionalServer, key: key) else {
@@ -392,8 +429,19 @@ final class PublishViewModel: ObservableObject {
                 try await session.connect { [weak self] in
                     Task { @MainActor in self?.additionalDisconnected(attempt) }
                 }
-                try Task.checkCancellation()
+                try await Self.waitUntilConnected(session)
+                guard additionalAttempt == attempt else { throw CancellationError() }
                 if additionalState == .connecting { additionalState = .open }
+                additionalMonitor = Task { [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        guard !Task.isCancelled else { return }
+                        if await !session.connected {
+                            self?.additionalDisconnected(attempt)
+                            return
+                        }
+                    }
+                }
             } catch {
                 if !Task.isCancelled {
                     additionalIssue = (error as? PublishingDestinationError)?.localizedDescription ?? String(localized: "Couldn't publish to the second destination. Check its URL, key, and encoder settings.")
@@ -422,6 +470,7 @@ final class PublishViewModel: ObservableObject {
 
     private func closeAdditionalSession() async {
         additionalAttempt = UUID()
+        additionalMonitor?.cancel()
         if let additionalSession {
             self.additionalSession = nil
             await mixer.removeOutput(additionalSession.stream)
@@ -581,6 +630,9 @@ final class PublishViewModel: ObservableObject {
 
     func stopRunning() {
         isShuttingDown = true
+        primaryAttempt = UUID()
+        primaryMonitor?.cancel()
+        additionalMonitor?.cancel()
         lifecycleRevision += 1
         sourceIsRunning = false
         configuredAudioTracks = []
@@ -625,15 +677,9 @@ final class PublishViewModel: ObservableObject {
             await mixer.removeOutput(preview)
             if stoppingSource == .camera { await sceneEditor.stop() }
             await screenCapture.stop()
-            try? await session?.close()
-            primaryEndpoint = nil
+            await closePrimarySession()
             await MacCaptureCoordinator.shared.deactivate(mixer)
             await mixer.stopRunning()
-            if let session {
-                await mixer.removeOutput(session.stream)
-            }
-            tasks.forEach { $0.cancel() }
-            tasks.removeAll()
         }
     }
 
