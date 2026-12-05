@@ -110,8 +110,12 @@ struct DebugView: View {
 
     private func applyPreset(_ operation: String) {
         guard let url = endpoint(operation) else { return }
+        if operation == "whip", !mcp.publish.applyPublishingPreset(url) {
+            presetMessage = String(localized: "Wait for the first output to stop before applying a publish preset.")
+            return
+        }
         preference.uri = url.absoluteString
         if operation == "whip" { preference.audioFormat = .opus }
-        presetMessage = String(localized: "Next session: \(url.absoluteString)")
+        presetMessage = operation == "whip" ? String(localized: "First publish output: \(url.absoluteString)") : String(localized: "Next session: \(url.absoluteString)")
     }
 }

@@ -10,6 +10,7 @@ struct SessionStatus: View {
 
     var title: String {
         if waiting { return String(localized: "Waiting for sender") }
+        if state == .closing { return String(localized: "Stopping…") }
         if busy { return state == .open ? String(localized: "Stopping…") : String(localized: "Connecting…") }
         switch state {
         case .open: return publishing ? String(localized: "Live") : String(localized: "Playing")
@@ -65,7 +66,7 @@ struct ConnectionFields: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(String(localized: "Server URL"))
             }
-            if preference.uri.lowercased().hasPrefix("rtmp://") || preference.uri.lowercased().hasPrefix("rtmps://") {
+            if PublishViewModel.usesStreamKey(preference.uri) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(String(localized: "Stream name / key")).font(.callout.weight(.medium))
                     SecureField(String(localized: "Stream name or key"), text: $preference.streamName)
@@ -108,6 +109,8 @@ struct MacSettingsView: View {
                 ConnectionFields()
             }
             Section {
+                Text(String(localized: "These defaults initialize the first output when Publish opens. Configure each output in Publish."))
+                    .font(.callout).foregroundStyle(.secondary)
                 Picker(String(localized: "Audio format"), selection: $preference.audioFormat) {
                     ForEach(AudioCodecSettings.Format.allCases, id: \.self) { format in
                         Text(String(describing: format).uppercased()).tag(format)
@@ -122,7 +125,7 @@ struct MacSettingsView: View {
             } header: {
                 Text(String(localized: "Publishing"))
             } footer: {
-                Text(String(localized: "Changes apply to the next session. AAC and average bitrate are a good starting point."))
+                Text(String(localized: "RTMP outputs use AAC or Opus. Other saved audio formats initialize as AAC."))
             }
             Section(String(localized: "Capture")) {
                 Toggle(String(localized: "Enable primary audio input (track 0)"), isOn: $microphoneEnabled)

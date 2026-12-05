@@ -32,8 +32,25 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   text.sub!('let size = await mixer.screen.size', 'await SampleMcpModelHooks.beforePreviewCanvas(); let size = await mixer.screen.size') || abort('Preview canvas seam changed')
   text << <<~SWIFT
     extension PublishViewModel {
+        func makeTestSession(endpoint: URL) async -> Bool {
+            do {
+                try await makeSession(destinations[0], endpoint: endpoint, encoding: destinations[0].encoding)
+                return true
+            } catch { await closeDestination(destinations[0]); return false }
+        }
+        func testedSettings(_ destination: PublishDestination) async -> (AudioCodecSettings, VideoCodecSettings)? {
+            guard let stream = await destination.session?.stream else { return nil }
+            return await (stream.audioSettings, stream.videoSettings)
+        }
+        func installTestSession(_ session: any StreamSession, in destination: PublishDestination) async {
+            destination.session = session
+            destination.state = .open
+            await mixer.addOutput(session.stream)
+        }
         var testedRunning: Bool { sourceIsRunning }
-        var testedAudioSettings: AudioCodecSettings? { get async { guard let session else { return nil }; return await session.stream.audioSettings } }
+        var testedAudioSettings: AudioCodecSettings? { get async { guard let session = destinations[0].session else { return nil }; return await session.stream.audioSettings } }
+        var testedVideoSettings: VideoCodecSettings? { get async { guard let session = destinations[0].session else { return nil }; return await session.stream.videoSettings } }
+        var testedExpectedMedias: Set<AVMediaType>? { get async { guard let stream = await destinations[0].session?.stream as? SRTStream else { return nil }; return await stream.expectedMedias } }
         var testedRecorderRunning: Bool { get async { await recorder.isRecording } }
         func awaitTestedShutdown() async { await shutdownTask?.value }
         func holdTestedShutdown() { shutdownTask = Task { await SampleMcpModelHooks.holdShutdown() } }
@@ -50,6 +67,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
         .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)})
     ], targets: [.testTarget(name: "Models", dependencies: [
         .product(name: "HaishinKit", package: "HaishinKit"),
+        .product(name: "SRTHaishinKit", package: "HaishinKit"),
         .product(name: "RTMPHaishinKit", package: "HaishinKit"),
         .product(name: "RTCHaishinKit", package: "HaishinKit"),
         .product(name: "LottieHaishinKit", package: "HaishinKit"),

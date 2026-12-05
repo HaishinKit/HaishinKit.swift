@@ -124,7 +124,7 @@ struct VQMetrixPanel: View {
             Button(String(localized: "Capture preview sample")) {
                 model.capture(mixer: publisher.mixer, codec: codec, bitrate: publisher.videoBitRate)
             }.disabled(model.busy || publisher.captureIsStarting)
-            Text(String(localized: "Uses the evaluation codec and Encoder video bitrate at 640 × 360, 15 fps. AV1/VP8/VP9 require an IVF-capable VQMetrix receiver."))
+            Text(String(localized: "Uses the evaluation codec and the first output video bitrate at 640 × 360, 15 fps. AV1/VP8/VP9 require an IVF-capable VQMetrix receiver."))
                 .font(.caption).foregroundStyle(.secondary)
             if model.hasPackage {
                 if let sampleDescription = model.sampleDescription {

@@ -4,6 +4,8 @@ import Foundation
 import CoreImage
 import HaishinKit
 import RTCHaishinKit
+import RTMPHaishinKit
+import SRTHaishinKit
 @preconcurrency import ScreenCaptureKit
 import Testing
 
@@ -43,12 +45,323 @@ let logger = ModelTestLogger()
     }
 }
 
+actor DelayedOutputCloseSession: StreamSession {
+    let stream: any StreamConvertible = RTMPStream(connection: RTMPConnection())
+    var connected = true
+    var closeStarted = false
+    private let delaysClose: Bool
+    private var continuation: CheckedContinuation<Void, Never>?
+    var readyState: AsyncStream<StreamSessionReadyState> { AsyncStream { $0.yield(.open); $0.finish() } }
+    init(uri: URL, mode: StreamSessionMode, configuration: (any StreamSessionConfiguration)?) { delaysClose = uri.path == "/slow" }
+    func setMaxRetryCount(_ maxRetryCount: Int) {}
+    func connect(_ disconnected: @Sendable @escaping () -> Void) async throws { connected = true }
+    func close() async throws {
+        closeStarted = true
+        if delaysClose { await withCheckedContinuation { continuation = $0 } }
+        connected = false
+    }
+    func releaseClose() { continuation?.resume(); continuation = nil }
+}
+
 @Suite(.serialized) @MainActor struct MacMcpModelTests {
     @Test func queryCompositionDoesNotSavePreferences() {
         for scheme in ["rtmp","rtmps"] {
             #expect(PreferenceViewModel.makeURL(uri:"\(scheme)://localhost/live?token=t",streamName:"camera?quality=hd")?.absoluteString == "\(scheme)://localhost/live/camera?token=t&quality=hd")
         }
     }
+    @Test func publishingEndpointsRespectProtocolRequirements() {
+        #expect(PublishViewModel.additionalPublishingURL(server: " RTMPS://localhost/live?token=t ", key: "second?quality=hd")?.absoluteString == "rtmps://localhost/live/second?token=t&quality=hd")
+        #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:9000?streamid=publish:second", key: "ignored")?.absoluteString == "srt://localhost:9000?streamid=publish:second")
+        #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:9000?mode=listener", key: "") == nil)
+        #expect(PublishViewModel.additionalPublishingURL(server: "https://localhost/second/whip", key: "ignored")?.path == "/second/whip")
+        #expect(PublishViewModel.additionalPublishingURL(server: "https://localhost", key: "") != nil)
+        #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost?mode=client", key: "") != nil)
+        #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost?", key: "")?.query == nil)
+        for query in ["?", "??", "???"] {
+            #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost" + query, key: "")?.query == nil)
+            #expect(!PublishViewModel.validPublishingEndpoint(URL(string: "srt://localhost" + query)!))
+        }
+        for query in ["??mode=listener", "???mode=server", "?mode=caller&mode=listener", "?%6dode=caller&adapter=127.0.0.1", "?mode=%63aller&adapter=127.0.0.1", "?adapter=127.0.0.1"] {
+            #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:19356" + query, key: "") == nil)
+        }
+        for query in ["?mode=caller", "?mode=client", "??mode=caller", "?mode=caller&adapter=127.0.0.1"] {
+            #expect(PublishViewModel.additionalPublishingURL(server: "srt://localhost:19356" + query, key: "") != nil)
+        }
+        for port in [0, 65536, 99999] {
+            #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost:\(port)/live", key: "test") == nil)
+        }
+        #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live/", key: "test") == PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "test"))
+        #expect(PublishViewModel.samePublishingEndpoint(URL(string: "rtmp://localhost/live//test"), URL(string: "rtmp://localhost/live/test")))
+        for equivalent in ["rtmp://LOCALHOST/live/test", "rtmp://localhost:1935/live/test", "rtmp://localhost/live/test/"] {
+            #expect(PublishViewModel.samePublishingEndpoint(URL(string: "rtmp://localhost/live/test"), URL(string: equivalent)))
+        }
+        #expect(PublishViewModel.samePublishingEndpoint(URL(string: "rtmps://localhost/live/test"), URL(string: "rtmps://localhost:443/live/test")))
+        #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "rtmp://localhost/live/test"), URL(string: "rtmp://localhost/live/other")))
+        #expect(PublishViewModel.usesStreamKey(" RTMPS://localhost/live "))
+        for pair in [("https://LOCALHOST/room/whip", "https://localhost:443/room/whip"), ("http://localhost/room/whip", "http://localhost:80/room/whip"), ("srt://LOCALHOST?streamid=publish:r", "srt://localhost:9710?streamid=publish:r")] {
+            #expect(PublishViewModel.samePublishingEndpoint(URL(string: pair.0), URL(string: pair.1)))
+        }
+        #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "http://localhost/a/whip"), URL(string: "http://localhost/b/whip")))
+        #expect(!PublishViewModel.samePublishingEndpoint(URL(string: "srt://localhost?streamid=publish:a"), URL(string: "srt://localhost?streamid=publish:b")))
+        for equivalent in ["srt://localhost:9000/?streamid=publish:live/x", "srt://localhost:9000/ignored?mode=caller&streamid=publish:live/x", "srt://localhost:9000?streamid=publish:live/x&mode=client&latency=100"] {
+            #expect(PublishViewModel.samePublishingEndpoint(URL(string: "srt://localhost:9000?streamid=publish:live/x"), URL(string: equivalent)))
+        }
+        #expect(!PublishViewModel.validPublishingEndpoint(URL(string: "srt://localhost?")!))
+        #expect(PublishViewModel.additionalPublishingURL(server: "rtmp:///live", key: "second") == nil)
+        #expect(PublishViewModel.additionalPublishingURL(server: "rtmp://localhost/live", key: "/") == nil)
+    }
+
+    @Test func protocolAudioSettingsDoNotMutatePreferences() async throws {
+        await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+        await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+        await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
+        let preference = PreferenceViewModel()
+        let previous = preference.audioFormat
+        defer { preference.audioFormat = previous }
+        for (endpoint, expected) in [("rtmp://127.0.0.1/live/test", AudioCodecSettings.Format.opus), ("rtmp://127.0.0.1/live/pcm", .aac), ("srt://127.0.0.1:19356?streamid=publish:test", AudioCodecSettings.Format.aac), ("http://127.0.0.1:19357/test/whip", .opus)] {
+            let model = PublishViewModel()
+            preference.audioFormat = endpoint.hasSuffix("/pcm") ? .pcm : (endpoint.hasPrefix("rtmp") ? expected : (expected == .aac ? .opus : .aac))
+            let saved = preference.audioFormat
+            model.destinations[0].encoding.audioFormat = saved
+            #expect(await model.makeTestSession(endpoint: URL(string: endpoint)!))
+            #expect(await model.testedAudioSettings?.format == expected)
+            #expect(preference.audioFormat == saved)
+            if endpoint.hasPrefix("http") {
+                #expect(await model.testedVideoSettings?.profileLevel == AVVideoProfileLevelH264BaselineAutoLevel)
+                #expect(await model.testedVideoSettings?.allowFrameReordering == false)
+            }
+            model.stopRunning()
+            await model.awaitTestedShutdown()
+        }
+    }
+
+    @Test func srtDeclaresOnlyTheAvailableSourceTracks() async {
+        await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+        let preference = PreferenceViewModel()
+        for hasAudio in [false, true] {
+            let model = PublishViewModel()
+            if hasAudio { model.prepareMcpTestSource() }
+            #expect(await model.makeTestSession(endpoint: URL(string: "srt://127.0.0.1:19356?streamid=publish:test")!))
+            #expect(await model.testedExpectedMedias == (hasAudio ? [.video, .audio] : [.video]))
+            model.stopRunning()
+            await model.awaitTestedShutdown()
+        }
+    }
+
+    @Test func rejectsIncompatibleVideoAndPrematurePrimaryStart() async {
+        await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
+        await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+        let preference = PreferenceViewModel(), model = PublishViewModel()
+        model.startPublishing(preference, endpoint: URL(string: "rtmp://127.0.0.1/live/test"))
+        #expect(model.readyState == .closed)
+        #expect(!model.isBusy)
+        model.destinations[0].encoding.codec = .hevc
+        #expect(await !model.makeTestSession(endpoint: URL(string: "http://127.0.0.1/test/whip")!))
+        model.destinations[0].encoding.codec = .vp9
+        #expect(await !model.makeTestSession(endpoint: URL(string: "srt://127.0.0.1:19356")!))
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+    }
+
+    @Test func leavingStopsSharedSourceAndOtherOutputsBeforeSlowCloseReturns() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        try await model.setSource(.testSignal, preference: preference)
+        let first = model.destinations[0], second = model.addDestination()
+        let slow = DelayedOutputCloseSession(uri: URL(string: "http://localhost/slow")!, mode: .publish, configuration: nil)
+        let fast = DelayedOutputCloseSession(uri: URL(string: "http://localhost/fast")!, mode: .publish, configuration: nil)
+        await model.installTestSession(slow, in: first)
+        await model.installTestSession(fast, in: second)
+        model.stopRunning()
+        do {
+            try await SampleMcpModelHooks.wait { second.state == .closed }
+            #expect(await slow.closeStarted)
+            #expect(await fast.closeStarted)
+            for _ in 0..<500 {
+            if await !model.mixer.isRunning { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await !model.mixer.isRunning)
+            #expect(first.state == .closing)
+            await slow.releaseClose()
+            await model.awaitTestedShutdown()
+            #expect(!model.hasActiveDestinations)
+        } catch {
+            await slow.releaseClose()
+            await model.awaitTestedShutdown()
+            throw error
+        }
+    }
+
+    @Test func deletingTheFirstOutputDoesNotTransferItsMcpEndpointToAnotherRow() {
+        let model = PublishViewModel()
+        let first = model.destinations[0], second = model.addDestination(), third = model.addDestination()
+        second.server = "http://localhost/second/whip"
+        second.encoding.videoBitRate = 900_000
+        let endpoint = URL(string: "http://localhost/first/whip")!
+        model.mcpURL = endpoint
+        model.mcpConfiguration = HTTPSessionConfiguration()
+        model.removeDestination(third)
+        #expect(model.mcpURL == endpoint && model.mcpConfiguration != nil)
+        model.removeDestination(first)
+        #expect(model.destinations[0] === second)
+        #expect(model.mcpURL == nil && model.mcpConfiguration == nil)
+        #expect(second.server == "http://localhost/second/whip" && second.encoding.videoBitRate == 900_000)
+        model.mcpURL = endpoint
+        model.removeDestination(second) // The final row is retained, with its override intact.
+        #expect(model.destinations.count == 1 && model.mcpURL == endpoint)
+    }
+
+    @Test func explicitPublishPresetUpdatesTheFirstRowWithoutChangingEncoders() {
+        let model = PublishViewModel()
+        let first = model.destinations[0], second = model.addDestination()
+        first.encoding.videoBitRate = 700_000
+        first.encoding.resolution = .sd480
+        second.server = "srt://localhost:9000?streamid=publish:second"
+        model.mcpURL = URL(string: "http://localhost/old/whip")
+        model.mcpConfiguration = HTTPSessionConfiguration()
+        let preset = URL(string: "http://localhost/new/whip")!
+        #expect(model.applyPublishingPreset(preset))
+        #expect(first.server == preset.absoluteString)
+        #expect(first.encoding.videoBitRate == 700_000 && first.encoding.resolution == .sd480)
+        #expect(second.server == "srt://localhost:9000?streamid=publish:second")
+        #expect(model.mcpURL == nil && model.mcpConfiguration == nil)
+    }
+
+    @Test func arbitraryOutputsOwnIndependentSettingsAndStableIdentity() {
+        let model = PublishViewModel()
+        for _ in 0..<15 { model.addDestination() }
+        #expect(model.destinations.count == 16)
+        let retained = model.destinations[9]
+        retained.encoding.videoBitRate = 800_000
+        retained.encoding.resolution = .sd480
+        retained.encoding.frameRate = .fps15
+        retained.encoding.audioFormat = .opus
+        #expect(model.destinations[0].encoding.videoBitRate == 2_500_000)
+        #expect(model.destinations[0].encoding.resolution == .hd720)
+        model.removeDestination(model.destinations[2])
+        #expect(model.destinations.contains { $0 === retained })
+        #expect(retained.encoding.audioFormat == .opus)
+        for output in Array(model.destinations.dropFirst()) { model.removeDestination(output) }
+        model.removeDestination(model.destinations[0])
+        #expect(model.destinations.count == 1)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HAISHINKIT_N_OUTPUTS_TEST"] == "1"))
+    func threeProtocolsUseIndependentEncodersAndSurviveRemoval() async throws {
+        await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+        await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+        await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        try await model.setSource(.testSignal, preference: preference)
+        let rtmp = model.destinations[0], srt = model.addDestination(), whip = model.addDestination()
+        let suffix = UUID().uuidString
+        rtmp.server = "rtmp://127.0.0.1:19355/live"; rtmp.streamKey = "n-rtmp-\(suffix)"
+        rtmp.encoding.resolution = .sd480; rtmp.encoding.frameRate = .fps15
+        rtmp.encoding.videoBitRate = 600_000; rtmp.encoding.audioBitRate = 64_000
+        srt.server = "srt://127.0.0.1:19356?streamid=publish:live/n-srt-\(suffix)"
+        srt.encoding.resolution = .hd720; srt.encoding.frameRate = .fps30
+        srt.encoding.videoBitRate = 1_400_000; srt.encoding.audioBitRate = 96_000
+        whip.server = "http://127.0.0.1:19357/live/n-whip-\(suffix)/whip"
+        whip.encoding.resolution = .sd480; whip.encoding.frameRate = .fps30
+        whip.encoding.videoBitRate = 900_000; whip.encoding.audioBitRate = 80_000
+        do {
+            for output in model.destinations { model.startPublishing(output) }
+            try await SampleMcpModelHooks.wait { model.destinations.allSatisfy { $0.state == .open } }
+            let rtmpSettings = try #require(await model.testedSettings(rtmp))
+            let srtSettings = try #require(await model.testedSettings(srt))
+            let whipSettings = try #require(await model.testedSettings(whip))
+            #expect(rtmpSettings.1.videoSize == OutputResolution.sd480.size)
+            #expect(rtmpSettings.1.expectedFrameRate == 15)
+            #expect(srtSettings.1.bitRate == 1_400_000 && srtSettings.0.bitRate == 96_000)
+            #expect(whipSettings.0.format == .opus && whipSettings.0.bitRate == 80_000)
+            print("N_OUTPUT_PATHS n-rtmp-\(suffix) n-srt-\(suffix) n-whip-\(suffix)")
+            model.removeDestination(srt)
+            #expect(model.destinations.count == 3)
+            let extra = model.addDestination()
+            extra.server = "http://127.0.0.1:1/failed/whip"
+            model.startPublishing(extra)
+            try await SampleMcpModelHooks.wait { extra.state == .closed }
+            #expect(extra.issue != nil)
+            model.removeDestination(extra)
+            try await Task.sleep(for: .seconds(30))
+            model.stopPublishing(srt)
+            try await SampleMcpModelHooks.wait { srt.state == .closed }
+            model.removeDestination(srt)
+            #expect(model.destinations.count == 2)
+            #expect(rtmp.state == .open && whip.state == .open)
+            try await Task.sleep(for: .seconds(10))
+            model.stopAllPublishing()
+            try await SampleMcpModelHooks.wait { !model.hasActiveDestinations }
+            model.stopRunning()
+            await model.awaitTestedShutdown()
+        } catch {
+            model.stopRunning(); await model.awaitTestedShutdown(); throw error
+        }
+    }
+
+    // Set HAISHINKIT_DUAL_RTMP_TEST=1 with a permissive local MediaMTX on RTMP port 19355.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["HAISHINKIT_DUAL_RTMP_TEST"] == "1"))
+    func stopsEitherDestinationWithoutStoppingTheOther() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+        let previousAudioFormat = preference.audioFormat
+        defer { preference.audioFormat = previousAudioFormat }
+        preference.audioFormat = .aac
+        try await model.setSource(.testSignal, preference: preference)
+        let second = model.addDestination()
+        let suffix = UUID().uuidString
+        let base = "rtmp://127.0.0.1:19355/live"
+        let secondProtocol = ProcessInfo.processInfo.environment["HAISHINKIT_SECOND_PROTOCOL"] ?? "rtmp"
+        let primary = try #require(URL(string: "\(base)/primary-\(suffix)"))
+        second.server = secondProtocol == "srt" ? "srt://127.0.0.1:19356?streamid=publish:live/secondary-\(suffix)" : secondProtocol == "whip" ? "http://127.0.0.1:19357/live/secondary-\(suffix)/whip" : base
+        await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+        await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
+        second.streamKey = "secondary-\(suffix)"
+        do {
+            model.startPublishing(preference, endpoint: primary)
+            model.startPublishing(second)
+            try await SampleMcpModelHooks.wait { model.readyState == .open && second.state == .open && !model.isBusy }
+            print("DUAL_RTMP_PATHS primary-\(suffix) secondary-\(suffix)")
+            try await Task.sleep(for: .seconds(30))
+
+            model.stopPublishing(second)
+            try await SampleMcpModelHooks.wait { second.state == .closed }
+            #expect(model.readyState == .open)
+            let secondServer = second.server
+            second.server = "http://127.0.0.1:1/unavailable/whip"
+            model.startPublishing(second)
+            try await SampleMcpModelHooks.wait { second.state == .closed }
+            #expect(second.issue != nil)
+            #expect(model.readyState == .open)
+            second.server = base
+            second.streamKey = "primary-\(suffix)"
+            model.startPublishing(second)
+            #expect(second.state == .closed)
+            #expect(second.issue != nil)
+            second.streamKey = "secondary-\(suffix)"
+            second.server = secondServer
+            try await Task.sleep(for: .seconds(2))
+
+            model.startPublishing(second)
+            try await SampleMcpModelHooks.wait { second.state == .open }
+            model.stopPublishing()
+            try await SampleMcpModelHooks.wait { model.readyState == .closed && !model.isBusy }
+            #expect(second.state == .open)
+            #expect(model.overallReadyState == .open)
+            #expect(model.destinations[0].networkReport == nil && model.destinations[0].measuredFPS == nil && model.destinations[0].activeEncodingDescription == nil)
+            #expect(model.hasActiveDestinations)
+            try await Task.sleep(for: .seconds(10))
+
+            model.stopRunning()
+            await model.awaitTestedShutdown()
+            #expect(!model.hasActiveDestinations)
+        } catch {
+            model.stopRunning()
+            await model.awaitTestedShutdown()
+            throw error
+        }
+    }
+
     @Test func sceneSurvivesInterruptedReturnFromSignal() async throws {
         _ = NSApplication.shared
         let model = PublishViewModel(), preference = PreferenceViewModel()
@@ -107,7 +420,7 @@ let logger = ModelTestLogger()
         defer { preference.audioFormat = previous }
         preference.audioFormat = .opus
         model.prepareMcpTestSource()
-        #expect(await model.makeSession(preference,endpoint:URL(string:"http://127.0.0.1:1/unused/whip")))
+        #expect(await model.makeTestSession(endpoint:URL(string:"http://127.0.0.1:1/unused/whip")!))
         let settings = await model.testedAudioSettings
         #expect(settings?.channelMap == [0,1])
         #expect(settings?.downmix == false)
