@@ -1,0 +1,48 @@
+require 'fileutils'
+require 'json'
+require 'minitest/autorun'
+require 'open3'
+require 'rbconfig'
+require 'tmpdir'
+
+class PagProjectGenerationTest < Minitest::Test
+  def test_generated_license_phase_keeps_both_notice_inputs_and_is_repeatable
+    repository = File.expand_path('../..', __dir__)
+    Dir.mktmpdir('pag-project-test-') do |directory|
+      root = File.join(directory, 'HaishinKit.swift')
+      examples = File.join(root, 'Examples')
+      FileUtils.mkdir_p(File.join(examples, 'scripts'))
+      FileUtils.mkdir_p(File.join(examples, 'Examples.xcodeproj'))
+      FileUtils.mkdir_p(File.join(examples, 'Examples.xcworkspace'))
+      FileUtils.mkdir_p(File.join(root, 'PAGHaishinKit'))
+      FileUtils.cp(File.join(repository, 'LICENSE.md'), root)
+      File.write(File.join(root, 'PAGHaishinKit/Package.swift'), '// test package placeholder')
+      %w[Examples.xcodeproj/project.pbxproj Examples.xcworkspace/contents.xcworkspacedata scripts/prepare-pag-example.rb].each do |name|
+        FileUtils.cp(File.join(repository, 'Examples', name), File.join(examples, name))
+      end
+      FileUtils.cp_r(File.join(repository, 'Examples/Examples.xcodeproj/xcshareddata'), File.join(examples, 'Examples.xcodeproj'))
+      binary = File.join(directory, 'renamed-binary-package')
+      FileUtils.mkdir_p(File.join(binary, 'libpag.xcframework/Licenses'))
+      File.write(File.join(binary, 'Package.swift'), '// test binary placeholder')
+      %w[THIRD-PARTY-LICENSES.txt SOURCE-NOTICE.txt SOURCES.json].each do |name|
+        File.write(File.join(binary, 'libpag.xcframework/Licenses', name), "test notice #{name}\n")
+      end
+      original = File.read(File.join(examples, 'Examples.xcodeproj/project.pbxproj'))
+      generated = File.join(examples, 'Examples-PAG.xcodeproj/project.pbxproj')
+      2.times do
+        output, error, status = Open3.capture3({ 'PAG_XCFRAMEWORK_PACKAGE_DIR' => binary }, RbConfig.ruby, File.join(examples, 'scripts/prepare-pag-example.rb'))
+        assert status.success?, output + error
+        json, error, status = Open3.capture3('plutil', '-convert', 'json', '-o', '-', generated)
+        assert status.success?, error
+        objects = JSON.parse(json).fetch('objects')
+        phase = objects.values.find { |object| object['isa'] == 'PBXShellScriptBuildPhase' && object['name'] == 'Bundle License Notices' }
+        refute_nil phase
+        inputs = phase.fetch('inputPaths')
+        assert_includes inputs, '$(SRCROOT)/LottieSampleLicense.txt'
+        assert_includes inputs, '$(SRCROOT)/PAGNotices.generated.txt'
+        assert_equal inputs.uniq, inputs
+      end
+      assert_equal original, File.read(File.join(examples, 'Examples.xcodeproj/project.pbxproj'))
+    end
+  end
+end

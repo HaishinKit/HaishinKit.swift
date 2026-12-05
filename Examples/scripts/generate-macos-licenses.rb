@@ -8,11 +8,16 @@ state = JSON.parse(File.read(File.join(packages, 'workspace-state.json'))).fetch
 versions = state.fetch('dependencies').map do |dependency|
   version = dependency.dig('state', 'checkoutState', 'version') || dependency.dig('state', 'checkoutState', 'revision')
   [dependency.fetch('packageRef').fetch('identity'), version] if version
-end.to_h
+end.compact.to_h
 read = ->(path) { text = File.read(path, encoding: 'UTF-8'); abort "Empty license: #{path}" if text.strip.empty?; text }
 checkout = ->(name, file) { File.join(packages, 'checkouts', name, file) }
 artifact = ->(name, product, file) { File.join(packages, 'artifacts', name, product, "#{product}.xcframework", 'Licenses', file) }
 entries = []
+if ENV['HAISHINKIT_PAG_ENABLED'] == 'YES'
+  entries << { name: 'PAGHaishinKit / libpag', version: 'Development',
+               url: 'https://github.com/HaishinKit/libpag-xcframework',
+               text: read.call(File.join(root, 'Examples/PAGNotices.generated.txt')) }
+end
 add = lambda do |name, identity, url, paths|
   entries << { name: name, version: identity ? versions.fetch(identity) : ENV.fetch('MARKETING_VERSION', 'Development'), url: url,
                text: paths.map { |path| "#{File.basename(path)}\n\n#{read.call(path)}" }.join("\n\n————————————————————————\n\n") }
