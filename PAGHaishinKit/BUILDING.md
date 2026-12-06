@@ -1,9 +1,9 @@
 # 🛠️ Local validation
 
 Use the repository's `.xcode-version` through `ruby scripts/with_xcode.rb`.
-The local binary package must contain the self-built iOS/macOS arm64 XCFramework,
-its notice collection, and a versioned macOS framework bundle. The original shallow
-macOS framework layout fails when Xcode embeds it in an app.
+The local binary package must contain the self-built iOS/macOS arm64 XCFramework
+and its notice collection. Each slice uses a static `libpag.a` and a namespaced
+`Headers/libpag/module.modulemap`, matching libsrt/libdatachannel's header layout.
 
 ## 📦 Sample builds
 
