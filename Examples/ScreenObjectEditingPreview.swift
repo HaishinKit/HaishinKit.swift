@@ -24,7 +24,8 @@ enum SamplePAGFile {
         let input = try FileHandle(forReadingFrom: url)
         defer { try? input.close() }
         let data = try input.read(upToCount: 16 * 1024 * 1024 + 1) ?? Data()
-        guard !data.isEmpty, data.count <= 16 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+        guard !data.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        guard data.count <= 16 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
         return data
     }
 }

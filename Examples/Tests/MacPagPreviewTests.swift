@@ -54,6 +54,19 @@ struct MacPagPreviewTests {
     }
 
     @Test
+    func emptyFileReportsInvalidDataRatherThanCapacity() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("pag")
+        try Data().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            _ = try SamplePAGFile.read(url)
+            Issue.record("An empty PAG must be rejected")
+        } catch let error as CocoaError {
+            #expect(error.code == .fileReadCorruptFile)
+        }
+    }
+
+    @Test
     func replacementRetainsItsPositionAmongOtherLayers() async throws {
         try await withController { controller, mixer, fixture in
             try await Task { @ScreenActor in

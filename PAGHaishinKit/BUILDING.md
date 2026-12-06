@@ -25,6 +25,8 @@ Do not select tvOS or visionOS in the generated project: the PAG binary covers i
 To use a self-built binary, set `PAG_XCFRAMEWORK_PACKAGE_DIR=/absolute/path/to/libpag-xcframework`
 before generation. Without it, the generator removes the saved local override and
 resolves the published binary, using that artifact's checksum-verified license notices.
+The variable is only a generator input. Package resolution/builds read the saved
+configuration, so an exported variable from a failed attempt cannot change the binary.
 The local path stays in an ignored file. Switching binaries also updates a path-free
 configuration comment in the module manifest to invalidate SwiftPM/Xcode caches.
 Regenerate without the variable to restore the released configuration before committing.

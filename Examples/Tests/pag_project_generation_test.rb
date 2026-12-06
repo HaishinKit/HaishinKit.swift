@@ -65,6 +65,9 @@ class PagProjectGenerationTest < Minitest::Test
         output, error, status = Open3.capture3(environment, RbConfig.ruby, File.join(examples, 'scripts/prepare-pag-example.rb'))
         refute status.success?, output + error
         assert_equal previous, snapshot(paths), 'Failure must retain the previous binary, notices and generated workspace together'
+        dependency = manifest_dependency(repository, root, environment)
+        assert_equal File.realpath(other_binary), dependency.dig('fileSystem', 0, 'path'),
+                     'A lingering environment variable must not override the restored binary selection'
       end
       paths.drop(1).each { |path| FileUtils.rm_rf(path) }
       FileUtils.cp(File.join(repository, 'PAGHaishinKit/Package.swift'), manifest)
@@ -72,8 +75,19 @@ class PagProjectGenerationTest < Minitest::Test
       _, _, status = Open3.capture3({ 'PAG_XCFRAMEWORK_PACKAGE_DIR' => broken_binary }, RbConfig.ruby, File.join(examples, 'scripts/prepare-pag-example.rb'))
       refute status.success?
       assert_equal initial, snapshot(paths), 'A failed first generation must not leave partial configuration or outputs'
+      dependency = manifest_dependency(repository, root, { 'PAG_XCFRAMEWORK_PACKAGE_DIR' => broken_binary })
+      assert_equal ['4.5.106'], dependency.dig('sourceControl', 0, 'requirement', 'exact'),
+                   'An unsuccessful first override must leave the published binary selected'
       assert_equal original, File.read(File.join(examples, 'Examples.xcodeproj/project.pbxproj'))
     end
+  end
+
+  def manifest_dependency(repository, root, environment)
+    output, error, status = Open3.capture3(environment, RbConfig.ruby, File.join(repository, 'scripts/with_xcode.rb'),
+                                         'swift', 'package', '--package-path', File.join(root, 'PAGHaishinKit'),
+                                         '--scratch-path', File.join(root, 'manifest-test-build'), '--manifest-cache', 'none', 'dump-package')
+    assert status.success?, output + error
+    JSON.parse(output).fetch('dependencies').last
   end
 
   def snapshot(paths)

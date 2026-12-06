@@ -5,7 +5,7 @@ import PackageDescription
 // PAG binary configuration: release
 let localConfiguration = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(".pag-binary-package-path")
 let configuredPath = try? String(contentsOf: localConfiguration, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-let binaryPackage = ProcessInfo.processInfo.environment["PAG_XCFRAMEWORK_PACKAGE_DIR"] ?? configuredPath
+let binaryPackage = configuredPath
 let binaryDependency: Package.Dependency
 if let binaryPackage {
     binaryDependency = .package(name: "libpag-xcframework", path: binaryPackage)

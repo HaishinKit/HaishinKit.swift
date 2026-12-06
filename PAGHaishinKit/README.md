@@ -40,6 +40,8 @@ The generator resolves the release and bundles its exact license notices. For an
 optional self-built binary, set `PAG_XCFRAMEWORK_PACKAGE_DIR` before generating;
 its local path is recorded in an ignored file for Xcode. Run the generator without
 that variable to return to the published binary.
+The variable is only a generator input; subsequent builds use the last successful
+configuration, including when generation fails.
 
 Choose **Example macOS** or **Example iOS**. On macOS, choose **Objects → Add → PAG…**;
 choosing again replaces the current PAG while retaining its position and size. Drag or

@@ -57,10 +57,11 @@ actor PAGDecoder {
     private var handle: NativePAGHandle?
 
     init(data: Data, maxFrameRate: Float = 12) throws {
+        guard !data.isEmpty else { throw PAGSampleError.invalidFile }
+        guard data.count <= 16 * 1024 * 1024 else { throw PAGSampleError.fileTooLarge }
         let activity = PAGApplicationActivity.shared
         let initialActivity = activity.snapshot()
         try activity.checkActive(since: initialActivity)
-        guard !data.isEmpty, data.count <= 16 * 1024 * 1024 else { throw PAGSampleError.fileTooLarge }
         guard let file = data.withUnsafeBytes({ pag_file_load($0.baseAddress, $0.count, "") }) else { throw PAGSampleError.invalidFile }
         defer { pag_release(UnsafeRawPointer(file)) }
         try activity.checkActive(since: initialActivity)
