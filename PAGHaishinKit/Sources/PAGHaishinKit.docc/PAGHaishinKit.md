@@ -5,8 +5,10 @@ Compose silent PAG animation frames with MediaMixer using an optional, source-bu
 ## Installation
 
 This development package is separate from the root HaishinKit package. Add the local
-`PAGHaishinKit` directory and set `PAG_XCFRAMEWORK_PACKAGE_DIR` to the self-built
-[libpag-xcframework](https://github.com/HaishinKit/libpag-xcframework) package.
+`PAGHaishinKit` directory. SwiftPM resolves
+[libpag-xcframework v4.5.106](https://github.com/HaishinKit/libpag-xcframework/releases/tag/v4.5.106)
+by default. For a self-built development binary, set `PAG_XCFRAMEWORK_PACKAGE_DIR`
+to that local package instead.
 No published PAGHaishinKit version is implied. iOS 16+ and macOS 13+ are supported;
 the current binary contains arm64 device, simulator and macOS slices only.
 

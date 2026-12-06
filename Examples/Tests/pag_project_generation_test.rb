@@ -16,7 +16,7 @@ class PagProjectGenerationTest < Minitest::Test
       FileUtils.mkdir_p(File.join(examples, 'Examples.xcworkspace'))
       FileUtils.mkdir_p(File.join(root, 'PAGHaishinKit'))
       FileUtils.cp(File.join(repository, 'LICENSE.md'), root)
-      File.write(File.join(root, 'PAGHaishinKit/Package.swift'), '// test package placeholder')
+      FileUtils.cp(File.join(repository, 'PAGHaishinKit/Package.swift'), File.join(root, 'PAGHaishinKit/Package.swift'))
       %w[Examples.xcodeproj/project.pbxproj Examples.xcworkspace/contents.xcworkspacedata scripts/prepare-pag-example.rb].each do |name|
         FileUtils.cp(File.join(repository, 'Examples', name), File.join(examples, name))
       end
@@ -42,6 +42,16 @@ class PagProjectGenerationTest < Minitest::Test
         assert_includes inputs, '$(SRCROOT)/PAGNotices.generated.txt'
         assert_equal inputs.uniq, inputs
       end
+      manifest = File.join(root, 'PAGHaishinKit/Package.swift')
+      first_configuration = File.read(manifest)
+      refute_equal File.read(File.join(repository, 'PAGHaishinKit/Package.swift')), first_configuration,
+                   'Selecting a local binary must invalidate the cached release manifest'
+      other_binary = File.join(directory, 'another-binary-package')
+      FileUtils.cp_r(binary, other_binary)
+      output, error, status = Open3.capture3({ 'PAG_XCFRAMEWORK_PACKAGE_DIR' => other_binary }, RbConfig.ruby, File.join(examples, 'scripts/prepare-pag-example.rb'))
+      assert status.success?, output + error
+      refute_equal first_configuration, File.read(manifest),
+                   'Changing the local path must invalidate the cached manifest'
       assert_equal original, File.read(File.join(examples, 'Examples.xcodeproj/project.pbxproj'))
     end
   end

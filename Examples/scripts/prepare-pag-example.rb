@@ -1,17 +1,41 @@
 #!/usr/bin/env ruby
 # Generate an opt-in project without changing the default package graph or sample project.
 require 'fileutils'
+require 'rbconfig'
+require 'digest'
 root = File.expand_path('..', __dir__)
-binary = ENV.fetch('PAG_XCFRAMEWORK_PACKAGE_DIR') { abort 'Set PAG_XCFRAMEWORK_PACKAGE_DIR to the self-built libpag-xcframework package.' }
-abort 'Missing self-built XCFramework package' unless File.file?(File.join(binary, 'Package.swift')) && File.directory?(File.join(binary, 'libpag.xcframework'))
-binary = File.realpath(binary)
-File.write(File.join(root, '../PAGHaishinKit/.pag-binary-package-path'), binary + "\n")
-FileUtils.touch(File.join(root, '../PAGHaishinKit/Package.swift'))
+module_directory = File.expand_path('../PAGHaishinKit', root)
+configuration = File.join(module_directory, '.pag-binary-package-path')
+manifest = File.join(module_directory, 'Package.swift')
+# SwiftPM caches manifest contents, but does not track the ignored configuration file.
+# A path-free stamp invalidates both CLI and Xcode caches when switching binaries.
+refresh_manifest = lambda do |value|
+  source = File.read(manifest)
+  updated = source.sub(/^\/\/ PAG binary configuration: .*$/, "// PAG binary configuration: #{value}")
+  abort 'Missing PAG binary configuration marker' unless source.match?(/^\/\/ PAG binary configuration: /)
+  File.write(manifest, updated) if updated != source
+end
+if (binary = ENV['PAG_XCFRAMEWORK_PACKAGE_DIR'])
+  abort 'Missing self-built XCFramework package' unless File.file?(File.join(binary, 'Package.swift')) && File.directory?(File.join(binary, 'libpag.xcframework'))
+  binary = File.realpath(binary)
+  File.write(configuration, binary + "\n")
+  refresh_manifest.call(Digest::SHA256.hexdigest(binary))
+  framework = File.join(binary, 'libpag.xcframework')
+else
+  FileUtils.rm_f(configuration)
+  refresh_manifest.call('release')
+  # Resolve through SwiftPM so notices come from the exact checksum-verified binary.
+  wrapper = File.expand_path('../scripts/with_xcode.rb', root)
+  abort 'Could not resolve the released PAG binary' unless system(RbConfig.ruby, wrapper, 'swift', 'package', '--package-path', module_directory, 'resolve')
+  frameworks = Dir[File.join(module_directory, '.build/artifacts/libpag-xcframework/**/libpag.xcframework')].select { |path| File.directory?(path) }
+  abort 'Expected one resolved libpag XCFramework' unless frameworks.size == 1
+  framework = frameworks.first
+end
 project = File.join(root, 'Examples-PAG.xcodeproj')
 FileUtils.mkdir_p(project)
 source = File.read(File.join(root, 'Examples.xcodeproj/project.pbxproj'))
 notices = %w[THIRD-PARTY-LICENSES.txt SOURCE-NOTICE.txt SOURCES.json].map do |name|
-  path = File.join(binary, 'libpag.xcframework/Licenses', name)
+  path = File.join(framework, 'Licenses', name)
   abort "Missing license notice: #{path}" unless File.file?(path)
   "#{name}\n\n#{File.read(path)}"
 end

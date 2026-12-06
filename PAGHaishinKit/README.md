@@ -3,7 +3,7 @@
 [![Platform](https://img.shields.io/badge/platform-iOS%2016%2B%20%7C%20macOS%2013%2B-blue)](Sources/PAGHaishinKit.docc/PAGHaishinKit.md)
 [![License](https://img.shields.io/badge/HaishinKit-BSD--3--Clause-blue)](LICENSE.md)
 
-Optional `.pag` animation layers for MediaMixer, backed by the self-built
+Optional `.pag` animation layers for MediaMixer, backed by the source-built
 [libpag-xcframework](https://github.com/HaishinKit/libpag-xcframework). The root SDK and
 standard sample builds have no libpag dependency.
 
@@ -15,8 +15,9 @@ standard sample builds have no libpag dependency.
 
 ## 📦 Installation
 
-This is a local development package, not a published release. Set
-`PAG_XCFRAMEWORK_PACKAGE_DIR=/absolute/path/to/libpag-xcframework`, then add the
+PAGHaishinKit is a local development package, not a published SDK release. It uses
+[libpag-xcframework v4.5.106](https://github.com/HaishinKit/libpag-xcframework/releases/tag/v4.5.106)
+through SwiftPM by default. Add the
 `PAGHaishinKit` directory as a local Swift package and select its `PAGHaishinKit` product.
 
 ```swift
@@ -28,16 +29,17 @@ limits and license notices. The binary is currently arm64-only; iOS application 
 
 ## 🧪 Examples
 
-From the repository root, using a self-built XCFramework package:
+From the repository root:
 
 ```sh
-export PAG_XCFRAMEWORK_PACKAGE_DIR=/absolute/path/to/libpag-xcframework
 ruby Examples/scripts/prepare-pag-example.rb
 open Examples/Examples-PAG.xcworkspace
 ```
 
-The generator records the local binary checkout path in an ignored file so Xcode can
-resolve it without inheriting shell environment variables.
+The generator resolves the release and bundles its exact license notices. For an
+optional self-built binary, set `PAG_XCFRAMEWORK_PACKAGE_DIR` before generating;
+its local path is recorded in an ignored file for Xcode. Run the generator without
+that variable to return to the published binary.
 
 Choose **Example macOS** or **Example iOS**. On macOS, choose **Objects → Add → PAG…**;
 choosing again replaces the current PAG while retaining its position and size. Drag or

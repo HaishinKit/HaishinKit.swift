@@ -1,14 +1,14 @@
 # 🛠️ Local validation
 
 Use the repository's `.xcode-version` through `ruby scripts/with_xcode.rb`.
-The local binary package must contain the self-built iOS/macOS arm64 XCFramework
-and its notice collection. Each slice uses a static `libpag.a` and a namespaced
+The default binary is libpag-xcframework v4.5.106 from SwiftPM. An optional local
+binary package must contain its built XCFramework and notice collection.
+Each slice uses a static `libpag.a` and a namespaced
 `Headers/libpag/module.modulemap`, matching libsrt/libdatachannel's header layout.
 
 ## 📦 Sample builds
 
 ```sh
-export PAG_XCFRAMEWORK_PACKAGE_DIR=/absolute/path/to/libpag-xcframework
 ruby Examples/scripts/prepare-pag-example.rb
 ruby scripts/with_xcode.rb xcodebuild \
   -workspace Examples/Examples-PAG.xcworkspace -scheme 'Example macOS' \
@@ -22,6 +22,12 @@ For the standard sample, build `Examples/Examples.xcworkspace` instead. Neither 
 project nor the root Swift package depends on PAG. The generated project and its local
 binary path are ignored by Git; regenerate after updating the standard sample project.
 Do not select tvOS or visionOS in the generated project: the PAG binary covers iOS/macOS only.
+To use a self-built binary, set `PAG_XCFRAMEWORK_PACKAGE_DIR=/absolute/path/to/libpag-xcframework`
+before generation. Without it, the generator removes the saved local override and
+resolves the published binary, using that artifact's checksum-verified license notices.
+The local path stays in an ignored file. Switching binaries also updates a path-free
+configuration comment in the module manifest to invalidate SwiftPM/Xcode caches.
+Regenerate without the variable to restore the released configuration before committing.
 
 ## 🧪 Decoder and output checks
 
