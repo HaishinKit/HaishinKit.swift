@@ -33,6 +33,8 @@ Regenerate without the variable to restore the released configuration before com
 If resolution or generation fails, the previous dependency selection, notices and
 generated workspace are restored together. A failed first generation leaves no partial
 workspace, notices or local override; SwiftPM's download/build caches may remain for retry.
+Overlapping generator calls in the same checkout are serialized through an ignored,
+checkout-local lock held until generation or restoration completes.
 
 ## 🧪 Decoder and output checks
 

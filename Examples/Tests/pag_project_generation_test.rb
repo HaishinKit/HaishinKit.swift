@@ -4,6 +4,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'rbconfig'
 require 'tmpdir'
+require 'timeout'
 
 class PagProjectGenerationTest < Minitest::Test
   def test_generated_workspace_keeps_notice_inputs_and_dependency_consistency
@@ -78,6 +79,55 @@ class PagProjectGenerationTest < Minitest::Test
       dependency = manifest_dependency(repository, root, { 'PAG_XCFRAMEWORK_PACKAGE_DIR' => broken_binary })
       assert_equal ['4.5.106'], dependency.dig('sourceControl', 0, 'requirement', 'exact'),
                    'An unsuccessful first override must leave the published binary selected'
+      release_notices = File.join(root, 'PAGHaishinKit/.build/artifacts/libpag-xcframework/libpag/libpag.xcframework/Licenses')
+      FileUtils.mkdir_p(release_notices)
+      %w[THIRD-PARTY-LICENSES.txt SOURCE-NOTICE.txt SOURCES.json].each do |name|
+        File.write(File.join(release_notices, name), "public release notice #{name}\n")
+      end
+      File.write(File.join(other_binary, 'libpag.xcframework/Licenses/THIRD-PARTY-LICENSES.txt'), "local B license\n")
+      File.write(File.join(root, 'scripts/with_xcode.rb'), <<~RUBY)
+        gate = ENV.fetch('PAG_TEST_GATE')
+        File.write(File.join(gate, 'entered'), 'ready')
+        sleep 0.01 until File.exist?(File.join(gate, 'resume'))
+        exit(ENV['PAG_TEST_RESOLVE_FAIL'] == '1' ? 1 : 0)
+      RUBY
+      [false, true].each do |fail_public|
+        gate = File.join(directory, "overlap-#{fail_public}")
+        FileUtils.mkdir_p(gate)
+        local_binary = fail_public ? binary : other_binary
+        processes = []
+        begin
+          public_run = Open3.popen3({ 'PAG_XCFRAMEWORK_PACKAGE_DIR' => nil, 'PAG_TEST_GATE' => gate,
+                                     'PAG_TEST_RESOLVE_FAIL' => fail_public ? '1' : '0' },
+                                   RbConfig.ruby, File.join(examples, 'scripts/prepare-pag-example.rb'))
+          processes << public_run
+          public_run[0].close
+          Timeout.timeout(10) { sleep 0.01 until File.exist?(File.join(gate, 'entered')) }
+          local_run = Open3.popen3({ 'PAG_XCFRAMEWORK_PACKAGE_DIR' => local_binary }, RbConfig.ruby,
+                                  File.join(examples, 'scripts/prepare-pag-example.rb'))
+          processes << local_run
+          local_run[0].close
+          assert_nil local_run[3].join(1), 'The second generation must wait while the first is resolving'
+          File.write(File.join(gate, 'resume'), 'continue')
+          public_status, local_status = Timeout.timeout(20) { [public_run[3].value, local_run[3].value] }
+          assert_equal !fail_public, public_status.success?, public_run[2].read
+          assert local_status.success?, local_run[2].read
+          assert_equal File.realpath(local_binary), File.read(configuration).strip
+          notices = File.read(File.join(examples, 'PAGNotices.generated.txt'))
+          %w[THIRD-PARTY-LICENSES.txt SOURCE-NOTICE.txt SOURCES.json].each do |name|
+            assert_includes notices, File.read(File.join(local_binary, 'libpag.xcframework/Licenses', name))
+          end
+        ensure
+          File.write(File.join(gate, 'resume'), 'continue')
+          processes.each do |process|
+            unless process[3].join(10)
+              Process.kill('TERM', process[3].pid) rescue nil
+              process[3].join(5)
+            end
+            process.first(3).each { |io| io.close unless io.closed? }
+          end
+        end
+      end
       assert_equal original, File.read(File.join(examples, 'Examples.xcodeproj/project.pbxproj'))
     end
   end

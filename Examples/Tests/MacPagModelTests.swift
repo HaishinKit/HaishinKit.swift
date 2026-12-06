@@ -60,6 +60,22 @@ struct MacPagModelTests {
     }
 
     @Test
+    func pagOnlySceneIsNotPresentedAsEmpty() async throws {
+        try await withModel { model, _ in
+            for layer in model.scene.layers {
+                model.removeLayer(layer.id)
+                try await SampleMcpModelHooks.wait { !model.busy }
+            }
+            #expect(model.scene.layers.isEmpty)
+            #expect(model.pagFilename != nil)
+            #expect(!model.isSceneEmpty)
+            model.removePAG()
+            try await SampleMcpModelHooks.wait { !model.busy }
+            #expect(model.isSceneEmpty)
+        }
+    }
+
+    @Test
     func sameSceneEditsKeepPAGAboveCaptureWithoutReplacingIt() async throws {
         try await withModel { model, mixer in
             let id = try #require(model.pagID)

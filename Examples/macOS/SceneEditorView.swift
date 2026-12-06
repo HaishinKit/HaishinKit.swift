@@ -138,7 +138,7 @@ struct SceneEditorView: View {
                 }
                 ScrollView {
                     VStack(spacing: 4) {
-                        if model.scene.layers.isEmpty {
+                        if model.isSceneEmpty {
                             Text(String(localized: "Add an object to compose this scene.")).font(.callout).foregroundStyle(
                                 .secondary
                             ).padding(12)

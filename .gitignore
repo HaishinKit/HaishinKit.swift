@@ -41,3 +41,4 @@ PAGHaishinKit/.build/
 PAGHaishinKit/Package.resolved
 Examples/PAGNotices.generated.txt
 PAGHaishinKit/.pag-binary-package-path
+PAGHaishinKit/.pag-generation.lock

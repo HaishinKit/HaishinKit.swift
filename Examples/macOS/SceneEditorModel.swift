@@ -475,6 +475,14 @@ private final class StudioSceneRenderer {
 
 @MainActor
 final class SceneEditorModel: ObservableObject {
+    var isSceneEmpty: Bool {
+        #if canImport(PAGHaishinKit)
+        return scene.layers.isEmpty && pagFilename == nil
+        #else
+        return scene.layers.isEmpty
+        #endif
+    }
+
     @Published private(set) var scenes: [StudioScene]
     @Published private(set) var selectedSceneID: String
     @Published var selectedObjectID: String?
