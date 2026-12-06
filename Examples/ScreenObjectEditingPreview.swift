@@ -317,12 +317,30 @@ private final class PreviewSceneEditor {
             next.layoutMargin = old.layoutMargin
             next.horizontalAlignment = old.horizontalAlignment
             next.verticalAlignment = old.verticalAlignment
-        } else {
-            next.layoutMargin.left = position.x
-            next.layoutMargin.top = position.y
         }
-        do { try screen.addChild(next) } catch { await next.close(); throw error }
-        screen.removeChild(old)
+        let parent = old?.parent
+        let order = parent.map { ScreenObjectSnapshotFactory().make($0).children } ?? []
+        let following = old.flatMap { previous in order.firstIndex { $0.id == previous.id } }.map { index in
+            order.dropFirst(index + 1).compactMap { parent?.findById($0.id) }
+        } ?? []
+        do {
+            if let parent {
+                try parent.addChild(next)
+                parent.removeChild(old)
+                // Reappend following siblings without suspension to retain the original draw order.
+                for sibling in following {
+                    parent.removeChild(sibling)
+                    try parent.addChild(sibling)
+                }
+            } else {
+                try screen.addChild(next)
+                ScreenObjectEditor(screen: screen).move(
+                    next,
+                    to: CGPoint(x: position.x - next.size.width / 2, y: position.y - next.size.height / 2),
+                    size: next.size
+                )
+            }
+        } catch { next.parent?.removeChild(next); await next.close(); throw error }
         next.play()
         await old?.close()
         guard next.parent != nil else { await next.close(); throw CancellationError() }

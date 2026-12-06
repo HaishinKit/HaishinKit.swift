@@ -30,7 +30,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
       @ScreenActor final class PagPreviewTestController {
           private let editor: PreviewSceneEditor
           init(mixer: MediaMixer) { editor = PreviewSceneEditor(mixer: mixer) }
-          func load(_ url: URL, replacing id: String? = nil) async throws -> String { try await editor.addPAG(url, at: .zero, replacing: id, onError: { _ in }) }
+          func load(_ url: URL, replacing id: String? = nil, at position: CGPoint = .zero) async throws -> String { try await editor.addPAG(url, at: position, replacing: id, onError: { _ in }) }
           func remove(_ id: String) async { await editor.remove(id: id) }
           func clear() async { await editor.clearPAG() }
           func active(_ value: Bool) { editor.setPAGActive(value) }

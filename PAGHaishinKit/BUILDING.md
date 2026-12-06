@@ -28,6 +28,9 @@ resolves the published binary, using that artifact's checksum-verified license n
 The local path stays in an ignored file. Switching binaries also updates a path-free
 configuration comment in the module manifest to invalidate SwiftPM/Xcode caches.
 Regenerate without the variable to restore the released configuration before committing.
+If resolution or generation fails, the previous dependency selection, notices and
+generated workspace are restored together. A failed first generation leaves no partial
+workspace, notices or local override; SwiftPM's download/build caches may remain for retry.
 
 ## 🧪 Decoder and output checks
 

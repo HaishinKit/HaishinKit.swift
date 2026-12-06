@@ -6,7 +6,7 @@ require 'rbconfig'
 require 'tmpdir'
 
 class PagProjectGenerationTest < Minitest::Test
-  def test_generated_license_phase_keeps_both_notice_inputs_and_is_repeatable
+  def test_generated_workspace_keeps_notice_inputs_and_dependency_consistency
     repository = File.expand_path('../..', __dir__)
     Dir.mktmpdir('pag-project-test-') do |directory|
       root = File.join(directory, 'HaishinKit.swift')
@@ -52,7 +52,38 @@ class PagProjectGenerationTest < Minitest::Test
       assert status.success?, output + error
       refute_equal first_configuration, File.read(manifest),
                    'Changing the local path must invalidate the cached manifest'
+      configuration = File.join(root, 'PAGHaishinKit/.pag-binary-package-path')
+      paths = [manifest, configuration, File.join(examples, 'PAGNotices.generated.txt'),
+               File.join(examples, 'Examples-PAG.xcodeproj'), File.join(examples, 'Examples-PAG.xcworkspace')]
+      previous = snapshot(paths)
+      broken_binary = File.join(directory, 'incomplete-binary-package')
+      FileUtils.cp_r(binary, broken_binary)
+      FileUtils.rm(File.join(broken_binary, 'libpag.xcframework/Licenses/SOURCE-NOTICE.txt'))
+      FileUtils.mkdir_p(File.join(root, 'scripts'))
+      File.write(File.join(root, 'scripts/with_xcode.rb'), "exit 1\n")
+      [{ 'PAG_XCFRAMEWORK_PACKAGE_DIR' => broken_binary }, { 'PAG_XCFRAMEWORK_PACKAGE_DIR' => nil }].each do |environment|
+        output, error, status = Open3.capture3(environment, RbConfig.ruby, File.join(examples, 'scripts/prepare-pag-example.rb'))
+        refute status.success?, output + error
+        assert_equal previous, snapshot(paths), 'Failure must retain the previous binary, notices and generated workspace together'
+      end
+      paths.drop(1).each { |path| FileUtils.rm_rf(path) }
+      FileUtils.cp(File.join(repository, 'PAGHaishinKit/Package.swift'), manifest)
+      initial = snapshot(paths)
+      _, _, status = Open3.capture3({ 'PAG_XCFRAMEWORK_PACKAGE_DIR' => broken_binary }, RbConfig.ruby, File.join(examples, 'scripts/prepare-pag-example.rb'))
+      refute status.success?
+      assert_equal initial, snapshot(paths), 'A failed first generation must not leave partial configuration or outputs'
       assert_equal original, File.read(File.join(examples, 'Examples.xcodeproj/project.pbxproj'))
+    end
+  end
+
+  def snapshot(paths)
+    paths.to_h do |path|
+      contents = if File.directory?(path)
+                   Dir.glob(path + '/**/*', File::FNM_DOTMATCH).select { |entry| File.file?(entry) }.to_h { |entry| [entry, File.binread(entry)] }
+                 elsif File.file?(path)
+                   File.binread(path)
+                 end
+      [path, contents]
     end
   end
 end

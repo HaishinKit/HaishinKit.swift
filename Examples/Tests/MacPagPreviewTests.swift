@@ -54,6 +54,45 @@ struct MacPagPreviewTests {
     }
 
     @Test
+    func replacementRetainsItsPositionAmongOtherLayers() async throws {
+        try await withController { controller, mixer, fixture in
+            try await Task { @ScreenActor in
+                try mixer.screen.addChild(TextScreenObject(id: "behind-pag"))
+            }.value
+            let id = try await controller.load(fixture)
+            let before = try await Task { @ScreenActor in
+                try mixer.screen.addChild(TextScreenObject(id: "in-front-of-pag"))
+                return ScreenObjectSnapshotFactory().make(mixer.screen).children.map(\.id)
+            }.value
+            _ = try await controller.load(fixture, replacing: id)
+            let after = await Task { @ScreenActor in ScreenObjectSnapshotFactory().make(mixer.screen).children.map(\.id) }.value
+            #expect(after == before)
+        }
+    }
+
+    @Test
+    func insertionCentersAtTheTapAndClipsToTheScreen() async throws {
+        try await withController { controller, mixer, fixture in
+            await Task { @ScreenActor in mixer.screen.size = CGSize(width: 640, height: 360) }.value
+            for point in [CGPoint(x: 638, y: 358), CGPoint(x: 320, y: 180)] {
+                let id = try await controller.load(fixture, at: point)
+                let geometry = await Task { @ScreenActor in
+                    let object = mixer.screen.findById(id)!
+                    return (object.size, CGPoint(x: object.layoutMargin.left, y: object.layoutMargin.top))
+                }.value
+                let (size, origin) = geometry
+                #expect(size.width > 0 && size.height > 0)
+                #expect(origin.x >= 0 && origin.y >= 0)
+                #expect(origin.x + size.width <= 640 && origin.y + size.height <= 360)
+                if point == CGPoint(x: 320, y: 180) {
+                    #expect(origin.x + size.width / 2 == point.x)
+                    #expect(origin.y + size.height / 2 == point.y)
+                }
+            }
+        }
+    }
+
+    @Test
     func deletingTheTargetDuringLoadingCancelsReplacement() async throws {
         try await withController { controller, mixer, fixture in
             let id = try await controller.load(fixture)
