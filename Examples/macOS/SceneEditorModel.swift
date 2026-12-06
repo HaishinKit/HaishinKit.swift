@@ -3,6 +3,9 @@ import CoreImage
 import HaishinKit
 import LottieHaishinKit
 import SwiftUI
+#if canImport(PAGHaishinKit)
+import PAGHaishinKit
+#endif
 
 struct StudioLayer: Codable, Identifiable, Equatable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
@@ -209,18 +212,37 @@ private final class StudioSceneRenderer {
         }
         let snapshot = ScreenObjectSnapshotFactory().make(screen)
         for child in snapshot.children where !child.id.hasPrefix("example-overlay-") {
+            #if canImport(PAGHaishinKit)
+            if child.type == "pag" { continue }
+            #endif
             screen.findById(child.id)?.isVisible = false
         }
         screen.size = CGSize(width: scene.canvasWidth ?? 1280, height: scene.canvasHeight ?? 720)
         screen.backgroundColor = NSColor.black.cgColor
+        #if canImport(PAGHaishinKit)
+        let obsoletePAG = installedSceneID != scene.id || pag?.parent == nil ? detachPAG() : nil
+        #endif
         objects = replacement
         effects = replacementEffects
         sceneVisible = targetVisible
+        #if canImport(PAGHaishinKit)
+        pag?.isVisible = targetVisible
+        if targetVisible { pag?.play() } else { pag?.pause() }
+        #endif
         installedSceneID = scene.id
         for layer in scene.layers {
             if let object = objects[layer.id] { apply(layer, to: object) }
             try screen.addChild(objects[layer.id])
         }
+        #if canImport(PAGHaishinKit)
+        // Scene layers are rebuilt below the transient overlay. Do not restart its clock.
+        if let pag {
+            screen.removeChild(pag)
+            try screen.addChild(pag)
+        }
+        // The complete new scene is visible before native release can suspend this actor.
+        await obsoletePAG?.close()
+        #endif
     }
 
     func imageAspectRatio(id: String) -> Double? {
@@ -366,7 +388,68 @@ private final class StudioSceneRenderer {
         }
     }
 
-    func suspend() {
+    #if canImport(PAGHaishinKit)
+    private var pag: PAGScreenObject?
+    private var pagFilename: String?
+    private var pagError: String?
+
+    func takePAGError() -> String? {
+        defer { pagError = nil }
+        return pagError
+    }
+
+    struct PAGStatus: Equatable, Sendable {
+        let id: String
+        let filename: String
+    }
+
+    func pagStatus() async -> PAGStatus? {
+        if pag?.parent == nil { await removePAG() }
+        guard let pag, let pagFilename else { return nil }
+        return PAGStatus(id: pag.id, filename: pagFilename)
+    }
+
+    func installPAG(data: Data, filename: String) async throws -> String {
+        let retainedID = pag?.parent != nil ? pag?.id : nil
+        var id = retainedID ?? "example-overlay-pag-" + UUID().uuidString
+        while retainedID == nil && mixer.screen.findById(id) != nil { id = "example-overlay-pag-" + UUID().uuidString }
+        let next = try await PAGScreenObject(data: data, id: id) { [weak self] error in
+            Task { @ScreenActor [weak self] in self?.pagError = error.localizedDescription }
+        }
+        if let old = pag, old.parent != nil {
+            next.size = old.size
+            next.layoutMargin = old.layoutMargin
+            next.horizontalAlignment = old.horizontalAlignment
+            next.verticalAlignment = old.verticalAlignment
+        }
+        next.isVisible = sceneVisible
+        do { try mixer.screen.addChild(next) } catch { await next.close(); throw error }
+        let old = pag
+        pag = next
+        pagFilename = filename
+        mixer.screen.removeChild(old)
+        if sceneVisible { next.play() }
+        await old?.close()
+        return next.id
+    }
+
+    private func detachPAG() -> PAGScreenObject? {
+        let old = pag
+        pag = nil
+        pagFilename = nil
+        mixer.screen.removeChild(old)
+        return old
+    }
+
+    func removePAG() async {
+        await detachPAG()?.close()
+    }
+    #endif
+
+    func suspend() async {
+        #if canImport(PAGHaishinKit)
+        await removePAG()
+        #endif
         installRevision += 1
         installedSceneID = nil
         objects.values.forEach { Self.stopAssets($0, snapshot: ScreenObjectSnapshotFactory().make($0)) }
@@ -392,11 +475,23 @@ private final class StudioSceneRenderer {
 
 @MainActor
 final class SceneEditorModel: ObservableObject {
+    var isSceneEmpty: Bool {
+        #if canImport(PAGHaishinKit)
+        return scene.layers.isEmpty && pagFilename == nil
+        #else
+        return scene.layers.isEmpty
+        #endif
+    }
+
     @Published private(set) var scenes: [StudioScene]
     @Published private(set) var selectedSceneID: String
     @Published var selectedObjectID: String?
     @Published private(set) var busy = false
     @Published var errorMessage: String?
+    #if canImport(PAGHaishinKit)
+    @Published private(set) var pagFilename: String?
+    @Published private(set) var pagID: String?
+    #endif
     private let renderer: StudioSceneRenderer
     private var refreshTask: Task<Void, Never>?
     private var operation: Task<Void, Never>?
@@ -474,6 +569,12 @@ final class SceneEditorModel: ObservableObject {
         let id = selectedSceneID
         let current = scene.layers
         let updated = await renderer.read(scene)
+        #if canImport(PAGHaishinKit)
+        let pagStatus = await renderer.pagStatus()
+        pagFilename = pagStatus?.filename
+        pagID = pagStatus?.id
+        if let failure = await renderer.takePAGError() { errorMessage = failure }
+        #endif
         guard !busy, selectedSceneID == id, current == scene.layers else { return }
         if current != updated {
             scenes[sceneIndex].layers = updated
@@ -490,6 +591,11 @@ final class SceneEditorModel: ObservableObject {
         await operation?.value
         await synchronize()
         await renderer.suspend()
+        #if canImport(PAGHaishinKit)
+        if selectedObjectID == pagID { selectedObjectID = nil }
+        pagID = nil
+        pagFilename = nil
+        #endif
         started = false
     }
 
@@ -645,6 +751,28 @@ final class SceneEditorModel: ObservableObject {
             self.selectedObjectID = nil
         }
     }
+
+    #if canImport(PAGHaishinKit)
+    func addPAG(_ url: URL) {
+        perform {
+            let data = try await Task.detached { try SamplePAGFile.read(url) }.value
+            let id = try await self.renderer.installPAG(data: data, filename: url.lastPathComponent)
+            self.pagID = id
+            self.selectedObjectID = id
+            self.pagFilename = url.lastPathComponent
+        }
+    }
+
+    func removePAG() {
+        perform {
+            let id = self.pagID
+            await self.renderer.removePAG()
+            self.pagFilename = nil
+            self.pagID = nil
+            if self.selectedObjectID == id { self.selectedObjectID = nil }
+        }
+    }
+    #endif
 
     func addLayer(_ kind: StudioLayer.Kind, file: URL? = nil, inputTrack: UInt8? = nil) {
         perform {
@@ -816,6 +944,12 @@ final class SceneEditorModel: ObservableObject {
     }
 
     func sceneDocument() async -> SceneFileDocument? {
+        #if canImport(PAGHaishinKit)
+        guard await renderer.pagStatus() == nil else {
+            errorMessage = SamplePAGFile.persistenceMessage
+            return nil
+        }
+        #endif
         guard !busy else { return nil }
         await synchronize()
         guard !busy else { return nil }

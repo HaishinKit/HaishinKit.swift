@@ -881,6 +881,17 @@
         }
       }
     },
+    "Replace PAG…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PAGを差し替え…"
+          }
+        }
+      }
+    },
     "Requests lower encoding latency on supported encoders. Image quality may change.": {
       "extractionState": "manual",
       "localizations": {

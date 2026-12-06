@@ -7,6 +7,7 @@ root = File.expand_path('../..', __dir__)
 project = File.read(File.join(root, 'Examples/Examples.xcodeproj/project.pbxproj'))
 mcp_revision = project[/repositoryURL = "https:\/\/github\.com\/HaishinKit\/MCPHaishinKit\.git"; requirement = \{kind = revision; revision = ([a-f0-9]{40});/, 1]
 abort 'The sample must pin an MCPHaishinKit revision.' unless mcp_revision
+pag_enabled = ENV['HAISHINKIT_PAG_MODEL_TESTS'] == '1'
 Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   sources = File.join(directory, 'Tests', 'Models')
   FileUtils.mkdir_p(sources)
@@ -18,7 +19,37 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   FileUtils.cp(File.join(root, 'Examples/iOS/VisualEffect.swift'), sources)
   capture = File.join(sources, 'ScreenCaptureSource.swift')
   File.write(capture, File.read(capture).split('struct ScreenSourceControls: View').first)
+  if pag_enabled
+    shared = File.read(File.join(root, 'Examples/ScreenObjectEditingPreview.swift'))
+    # Only enable the platform-independent PAG controller on macOS for deterministic testing.
+    # UIKit/App foreground notifications remain iOS-only in the actual module.
+    shared = shared.gsub('#if canImport(PAGHaishinKit) && os(iOS)', '#if canImport(PAGHaishinKit)')
+    shared.sub!('let data = try await Task.detached { try SamplePAGFile.read(url) }.value', 'let data = try await Task.detached { await PagPreviewTestHooks.beforeRead(); return try SamplePAGFile.read(url) }.value') || abort('PAG read seam changed')
+    shared.sub!('await old?.close()', 'if let old { await PagPreviewTestHooks.beforeRelease(); await old.close() }') || abort('Preview release seam changed')
+    shared << <<~SWIFT
+      @ScreenActor final class PagPreviewTestController {
+          private let editor: PreviewSceneEditor
+          init(mixer: MediaMixer) { editor = PreviewSceneEditor(mixer: mixer) }
+          func load(_ url: URL, replacing id: String? = nil, at position: CGPoint = .zero) async throws -> String { try await editor.addPAG(url, at: position, replacing: id, onError: { _ in }) }
+          func remove(_ id: String) async { await editor.remove(id: id) }
+          func clear() async { await editor.clearPAG() }
+          func active(_ value: Bool) { editor.setPAGActive(value) }
+      }
+    SWIFT
+    File.write(File.join(sources, 'PAGPreview.swift'), shared)
+    FileUtils.cp(File.join(__dir__, 'MacPagPreviewTests.swift'), sources)
+    FileUtils.cp(File.join(root, 'PAGHaishinKit/Tests/PAGActivityOutput.swift'), sources)
+    FileUtils.cp(File.join(__dir__, 'MacPagModelTests.swift'), sources)
+    scene = File.join(sources, 'SceneEditorModel.swift')
+    text = File.read(scene)
+    # Suspend native cleanup deterministically; the actual scene commit code is unchanged.
+    text.sub!('await obsoletePAG?.close()', 'if let obsoletePAG { await PagSceneTestHooks.beforeRelease(); await obsoletePAG.close() }') || abort('PAG release seam changed')
+    text.sub!('await old?.close()', 'if let old { await PagSceneTestHooks.beforeRelease(); await old.close() }') || abort('PAG replacement seam changed')
+    text << "\nextension SceneEditorModel { func stopPAGTestPolling() { refreshTask?.cancel(); refreshTask = nil } }\n"
+    File.write(scene, text)
+  end
   FileUtils.cp(File.join(__dir__, 'MacMcpModelTests.swift'), sources)
+
   enums = File.read(File.join(root, 'Examples/macOS/PublishView.swift')).split('struct PublishView: View').first
   File.write(File.join(sources, 'SourceEnums.swift'), enums)
   model = File.join(sources, 'PublishViewModel.swift')
@@ -63,9 +94,11 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     // swift-tools-version:6.2
     import PackageDescription
     let package = Package(name: "MacMcpModels", platforms: [.macOS(.v14)], dependencies: [
+        #{pag_enabled ? ".package(name: \"PAGHaishinKit\", path: #{JSON.generate(File.join(root, 'PAGHaishinKit'))})," : ""}
         .package(name: "HaishinKit", path: #{JSON.generate(root)}),
         .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)})
     ], targets: [.testTarget(name: "Models", dependencies: [
+        #{pag_enabled ? '.product(name: "PAGHaishinKit", package: "PAGHaishinKit"),' : ""}
         .product(name: "HaishinKit", package: "HaishinKit"),
         .product(name: "SRTHaishinKit", package: "HaishinKit"),
         .product(name: "RTMPHaishinKit", package: "HaishinKit"),
