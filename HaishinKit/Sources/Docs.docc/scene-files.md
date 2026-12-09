@@ -114,3 +114,27 @@ compare expanded entry names, decoded JSON and exact media bytes.
 The existing sample editors do not yet retain rights ledgers and explicitly reject
 imports with nonempty ledgers to prevent loss. Use the library APIs for 0.2.0 rights
 workflows; this change does not integrate a rights editor.
+
+
+## Application-defined ScreenObjects
+
+A custom ScreenObject is not restricted to the built-in node types. Serialize its
+stable type, ID, size, margins and string elements in a ScreenObjectSnapshot, and
+supply all required media bytes explicitly. For example, a hypothetical timer can
+store `mode: "countdown"` or `mode: "countup"` and
+`clockImage: "media/clock.png"` in elements:
+
+```swift
+let timer = ScreenObjectSnapshot(type: "example.timer", id: "timer",
+    size: .init(width: 320, height: 180),
+    elements: ["mode": "countdown", "clockImage": "media/clock.png"])
+let file = try SceneFile(snapshot: timer, resources: ["clock.png": clockPNG], rights: rights)
+let saved = try file.encoded(includeCredits: true)
+```
+
+These timer keys are application-defined examples, not a built-in renderer. The
+library retains the unknown type and its image. A reader without the custom type
+can keep it invisible while preserving its original snapshot. Pass the loaded
+resources and rights through on resave. The API does not scan custom object fields
+or fetch images/fonts from the ledger: the custom implementation supplies bytes and
+relative references. See the downloadable custom-timers.scene in the format draft.

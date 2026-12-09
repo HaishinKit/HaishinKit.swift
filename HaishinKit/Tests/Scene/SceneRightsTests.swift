@@ -118,6 +118,32 @@ import Testing
         #expect(file.rights.credits.contains("CC0-1.0"))
     }
 
+    @Test func customTimersRetainImageAndSettings() throws {
+        let input = try Data(contentsOf: #require(Bundle.module.url(forResource: "custom-timers", withExtension: "scene")))
+        let original = try SceneFile(data: input)
+        #expect(original.snapshot.children.map(\.type) == ["example.timer", "example.timer"])
+        #expect(original.snapshot.children.map { $0.elements["mode"] } == ["countdown", "countup"])
+        #expect(original.snapshot.children.allSatisfy { $0.elements["clockImage"] == "media/clock.png" })
+        #expect(original.rights.assets[0].mediaPath == "media/clock.png")
+        let png = try Data(contentsOf: #require(Bundle.module.url(forResource: "clock", withExtension: "png")))
+        #expect(original.resources == ["clock.png": png])
+        try expectPreserved(original, SceneFile(data: original.encoded(includeCredits: true)))
+        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/scene-interop")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try original.encoded(includeCredits: true).write(to: directory.appendingPathComponent("custom-timers-via-swift.scene"))
+    }
+
+    @ScreenActor @Test func unknownTimerRendererKeepsOriginalSnapshot() throws {
+        let input = try Data(contentsOf: #require(Bundle.module.url(forResource: "custom-timers", withExtension: "scene")))
+        let file = try SceneFile(data: input)
+        let original = file.snapshot.children[0]
+        let object = try #require(ScreenObjectFactory().make(original))
+        #expect(!object.isVisible)
+        let recaptured = ScreenObjectSnapshotFactory().make(object)
+        let preserved = try SceneFile(snapshot: recaptured, resources: file.resources, rights: file.rights)
+        try expectPreserved(SceneFile(snapshot: original, resources: file.resources, rights: file.rights), SceneFile(data: preserved.encoded()))
+    }
+
     @Test func writesInteropFixture() throws {
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/scene-interop")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
