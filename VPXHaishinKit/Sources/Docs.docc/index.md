@@ -93,7 +93,7 @@ Recognized SDR colorimetry is retained as described below; other container metad
 Encoding and decoding follow the package's platform minimums. Standalone encoders accept
 matching I420. Registered adapters use VideoToolbox for conversion and scaling where
 available, and automatically use vImage on iOS/tvOS 15 for even-sized 8-bit SDR input.
-To explicitly select vImage, register `VPXVideoCodecFactory(pixelTransferStrategy: .vImage)`.
+To explicitly select vImage, register `VPXVideoCodecFactory(pixelTransferStrategy: .accelerate)`.
 
 The libvpx artifact supports arm64, including Apple silicon
 simulators; it does not include Intel slices. Preserve the libvpx LICENSE and PATENTS

@@ -20,20 +20,20 @@ public final class VideoCodecInputConverter {
     public enum Strategy: Sendable {
         /// Uses VideoToolbox pixel transfer on iOS/tvOS 16 and later.
         case videoToolbox
-        /// Uses Accelerate vImage for 8-bit SDR input with even image dimensions.
-        case vImage
+        /// Uses Accelerate’s vImage functions for 8-bit SDR input with even image dimensions.
+        case accelerate
 
         /// Uses VideoToolbox on supported OS versions and vImage on iOS/tvOS 15.
         public static var automatic: Self {
             if #available(iOS 16, tvOS 16, *) {
                 return .videoToolbox
             }
-            return .vImage
+            return .accelerate
         }
     }
 
     private let transfer: (any PixelTransfer)?
-    private let pool: CVPixelBufferPool
+    private let pool: PixelBufferPool
     private let size: CGSize
 
     /// Prepares an I420 pixel pool and selects the pixel-transfer implementation for the current OS.
@@ -68,16 +68,15 @@ public final class VideoCodecInputConverter {
             } else {
                 transfer = nil
             }
-        case .vImage:
+        case .accelerate:
             transfer = AcceleratePixelTransfer(scalingMode: scalingMode)
         }
-        var result: CVPixelBufferPool?
         let attributes: [CFString: Any] = [kCVPixelBufferWidthKey: Int(videoSize.width), kCVPixelBufferHeightKey: Int(videoSize.height),
                                          kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8Planar]
-        guard CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &result) == kCVReturnSuccess, let result else {
+        guard let pool = try? PixelBufferPool(pixelBufferAttributes: attributes as CFDictionary) else {
             throw VideoCodecError.invalidConfiguration
         }
-        pool = result
+        self.pool = pool
     }
 
     /// Converts or scales an 8-bit SDR image into video-range I420 while retaining its timing.
@@ -92,8 +91,7 @@ public final class VideoCodecInputConverter {
                kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_32BGRA].contains(format) else { throw VideoCodecError.invalidInput }
         if format == kCVPixelFormatType_420YpCbCr8Planar,
            source.width == Int(size.width), source.height == Int(size.height) { return sample }
-        var destination: CVPixelBuffer?
-        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &destination) == kCVReturnSuccess, let destination else { throw VideoCodecError.invalidInput }
+        guard let destination = try? pool.makePixelBuffer() else { throw VideoCodecError.invalidInput }
         guard let transfer else { throw VideoCodecError.invalidInput }
         try transfer.convert(source, to: destination)
         var outputFormat: CMFormatDescription?

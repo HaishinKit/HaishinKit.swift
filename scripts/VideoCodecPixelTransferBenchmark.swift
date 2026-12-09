@@ -120,7 +120,7 @@ struct VideoCodecPixelTransferBenchmark {
             return
         }
         #endif
-        let strategies: [VideoCodecInputConverter.Strategy] = [.videoToolbox, .vImage]
+        let strategies: [VideoCodecInputConverter.Strategy] = [.videoToolbox, .accelerate]
         let formats = [("BGRA", kCVPixelFormatType_32BGRA),
                        ("NV12 video", kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
                        ("NV12 full", kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)]
@@ -191,7 +191,7 @@ struct VideoCodecPixelTransferBenchmark {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let scenarios: [(String, Bool, VideoCodecInputConverter.Strategy)] = [
-            ("NV12 / VT", false, .videoToolbox), ("I420 / VT", true, .videoToolbox), ("NV12 / vImage", false, .vImage)
+            ("NV12 / VT", false, .videoToolbox), ("I420 / VT", true, .videoToolbox), ("NV12 / vImage", false, .accelerate)
         ]
         for round in 0..<3 {
             for offset in scenarios.indices {

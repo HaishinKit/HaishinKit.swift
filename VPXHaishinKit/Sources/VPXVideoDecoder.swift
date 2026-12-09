@@ -8,7 +8,7 @@ import VPXBridge
 public final class VPXVideoDecoder {
     private var context: OpaquePointer?
     private let format: VPXVideoCodecSettings.Format
-    private var pool: CVPixelBufferPool?
+    private var pool: PixelBufferPool?
     private var dimensions: (width: Int, height: Int, fullRange: Bool)?
 
     /// Creates a decoder for one codec format.
@@ -96,19 +96,24 @@ public final class VPXVideoDecoder {
         guard width > 0, height > 0, let sourceY = image.y, let sourceU = image.u, let sourceV = image.v else {
             throw VPXVideoCodecError.unsupportedFormat
         }
-        if dimensions?.width != width || dimensions?.height != height || dimensions?.fullRange != fullRange {
-            let attributes: [CFString: Any] = [
-                kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
-                kCVPixelBufferPixelFormatTypeKey: fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true
-            ]
-            try checkStatus(CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool))
-            dimensions = (width, height, fullRange)
+        let output: CVPixelBuffer
+        do throws(PixelBufferPool.Failure) {
+            if dimensions?.width != width || dimensions?.height != height || dimensions?.fullRange != fullRange {
+                let attributes: [CFString: Any] = [
+                    kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
+                    kCVPixelBufferPixelFormatTypeKey: fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                    kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true
+                ]
+                pool = try PixelBufferPool(pixelBufferAttributes: attributes as CFDictionary)
+                dimensions = (width, height, fullRange)
+            }
+            guard let pool else { throw .missingResult }
+            output = try pool.makePixelBuffer()
+        } catch .coreVideo(let status) {
+            throw VPXVideoCodecError.coreMedia(status)
+        } catch .missingResult {
+            throw VPXVideoCodecError.unsupportedFormat
         }
-        guard let pool else { throw VPXVideoCodecError.unsupportedFormat }
-        var output: CVPixelBuffer?
-        try checkStatus(CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &output))
-        guard let output else { throw VPXVideoCodecError.unsupportedFormat }
         try checkStatus(CVPixelBufferLockBaseAddress(output, []))
         defer { CVPixelBufferUnlockBaseAddress(output, []) }
         guard let y = output.baseAddress(ofPlane: 0)?.assumingMemoryBound(to: UInt8.self),

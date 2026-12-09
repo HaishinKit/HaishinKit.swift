@@ -94,7 +94,7 @@ Only decoded pixel range is signaled here; interpreting and attaching container 
 Encoding and decoding follow the package's platform minimums. Standalone encoders accept
 matching I420. Registered adapters use VideoToolbox for conversion and scaling where
 available, and automatically use vImage on iOS/tvOS 15 for even-sized 8-bit SDR input.
-To explicitly select vImage, register `AOMVideoCodecFactory(pixelTransferStrategy: .vImage)`.
+To explicitly select vImage, register `AOMVideoCodecFactory(pixelTransferStrategy: .accelerate)`.
 
 The libaom 3.15.3 artifact supports arm64, including Apple silicon
 simulators; it does not include Intel slices. Preserve the libaom LICENSE and PATENTS
