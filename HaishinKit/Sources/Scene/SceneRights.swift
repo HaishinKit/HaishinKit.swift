@@ -53,7 +53,7 @@ public struct SceneAttribution: Codable, Sendable {
 }
 
 /// Public asset declarations. Never store credentials, private evidence or local paths.
-public struct SceneAssetRights: Codable, Sendable {
+public struct SceneAssetRights: Codable, Sendable, Equatable {
     /// Stable unique asset identifier, also used by placeholders.
     public let id: String
     /// Relative packaged media path; absent for replacement slots.
@@ -101,7 +101,7 @@ public struct SceneAssetRights: Codable, Sendable {
 }
 
 /// Public asset declarations. Never store credentials, private evidence or local paths.
-public struct SceneAssetLicense: Codable, Sendable {
+public struct SceneAssetLicense: Codable, Sendable, Equatable {
     /// Optional SPDX identifier.
     public let spdxId: String?
     /// Public license or custom terms URL.

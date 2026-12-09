@@ -95,7 +95,11 @@ open class ScreenObject: ScreenObjectConvertible {
     /// Specifies the alignment position along the horizontal axis.
     public var horizontalAlignment: HorizontalAlignment = .left
 
-    public var elements: [String: String] {
+    /// Serializable state owned by this object. Custom subclasses may override this
+    /// to expose string-valued fields and ZIP-relative references to their own media.
+    /// A SceneResourceProvider supplies the corresponding bytes and asset declarations.
+    /// Snapshot capture reads this property on ScreenActor; setters restore custom state.
+    open var elements: [String: String] {
         get {
             return [:]
         }

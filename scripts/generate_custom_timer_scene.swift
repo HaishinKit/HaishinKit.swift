@@ -1,12 +1,13 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import HaishinKit
 
-// Compile with the three Scene model source files, through scripts/with_xcode.rb.
+// Build against the public HaishinKit module with Examples/Tests/scene_resource_provider.rb.
 // Creates original geometric artwork; no external image or font is required.
 @main
 struct CustomTimerSceneFixture {
-    static func main() throws {
+    static func main() async throws {
         guard CommandLine.arguments.count == 3 else {
             fatalError("Usage: custom-timer-fixture OUTPUT_DIRECTORY LICENSE_FILE")
         }
@@ -40,25 +41,53 @@ struct CustomTimerSceneFixture {
         guard CGImageDestinationFinalize(destination) else { fatalError("PNG encoding failed") }
         let png = try Data(contentsOf: clockURL)
         let licenseText = try String(contentsOfFile: CommandLine.arguments[2], encoding: .utf8)
-        let license = SceneAssetLicense(spdxId: "BSD-3-Clause",
-            url: "https://github.com/HaishinKit/HaishinKit.swift/blob/2.3.3/LICENSE.md", terms: licenseText)
-        // These keys are an example application's private vocabulary, not standard timer fields.
-        func timer(_ id: String, mode: String, left: Int) -> ScreenObjectSnapshot {
-            .init(type: "example.timer", id: id, size: .init(width: 320, height: 180),
-                layoutMargin: .init(top: 24, left: left), elements: [
-                    "mode": mode, "durationMilliseconds": "300000", "elapsedMilliseconds": "12000",
-                    "isRunning": "false", "clockImage": "media/clock.png", "clockAssetId": "clock-face"
-                ])
-        }
-        let scene = ScreenObjectSnapshot(type: "container", id: "custom-timers", size: .init(width: 720, height: 240),
-            children: [timer("countdown", mode: "countdown", left: 24), timer("timer", mode: "countup", left: 376)])
-        let rights = SceneRights(assets: [.init(id: "clock-face", mediaPath: "media/clock.png",
-            title: "Original clock illustration", creators: ["HaishinKit contributors"], license: license,
-            credit: "Clock illustration generated for this scene example.", permissions: ["templateRedistribution": "unknown"])],
-            scene: .init(title: "Custom timers / タイマー例", creators: ["HaishinKit contributors"], license: license,
-                credit: "Hypothetical TimerScreenObject persistence example; no built-in timer renderer is provided."))
-        let file = try SceneFile(snapshot: scene, resources: ["clock.png": png], rights: rights)
+        let file = try await captureTimers(png: png, licenseText: licenseText)
         try file.encoded(includeCredits: true).write(to: output.appendingPathComponent("custom-timers.scene"))
         print("Created custom-timers.scene with two custom nodes and clock.png (\(png.count) bytes)")
+    }
+
+    @ScreenActor
+    private static func captureTimers(png: Data, licenseText: String) throws -> SceneFile {
+        let license = SceneAssetLicense(spdxId: "BSD-3-Clause",
+            url: "https://github.com/HaishinKit/HaishinKit.swift/blob/2.3.3/LICENSE.md", terms: licenseText)
+        let asset = SceneAssetRights(id: "clock-face", mediaPath: "media/clock.png",
+            title: "Original clock illustration", creators: ["HaishinKit contributors"], license: license,
+            credit: "Clock illustration generated for this scene example.", permissions: ["templateRedistribution": "unknown"])
+        let root = ScreenObjectContainer(id: "custom-timers")
+        root.size = .init(width: 720, height: 240)
+        try root.addChild(TimerFixtureObject(id: "countdown", mode: "countdown", left: 24, png: png, asset: asset))
+        try root.addChild(TimerFixtureObject(id: "timer", mode: "countup", left: 376, png: png, asset: asset))
+        // The application supplies composition authorship, not a per-type media collection.
+        let file = try SceneFile.capture(root, rights: .init(scene: .init(
+            title: "Custom timers / タイマー例", creators: ["HaishinKit contributors"], license: license,
+            credit: "Hypothetical TimerScreenObject persistence example; no built-in timer renderer is provided.")))
+        precondition(file.resources.count == 1 && file.rights.assets.count == 1)
+        return file
+    }
+
+}
+
+
+@ScreenActor
+private final class TimerFixtureObject: ScreenObject, SceneResourceProvider {
+    override class var type: String { "example.timer" }
+    private let png: Data
+    private let asset: SceneAssetRights
+    private var state: [String: String]
+    override var elements: [String: String] {
+        get { state }
+        set { state = newValue }
+    }
+    init(id: String, mode: String, left: CGFloat, png: Data, asset: SceneAssetRights) {
+        self.png = png
+        self.asset = asset
+        state = ["mode": mode, "durationMilliseconds": "300000", "elapsedMilliseconds": "12000",
+                 "isRunning": "false", "clockImage": "media/clock.png", "clockAssetId": "clock-face"]
+        super.init(id: id)
+        size = .init(width: 320, height: 180)
+        layoutMargin = .init(top: 24, left: left, bottom: 0, right: 0)
+    }
+    func sceneResources() throws -> SceneResources {
+        SceneResources(resources: ["clock.png": png], assets: [asset])
     }
 }
