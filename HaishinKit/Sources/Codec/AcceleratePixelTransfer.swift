@@ -1,5 +1,6 @@
 import Accelerate
 import CoreVideo
+import Foundation
 
 final class AcceleratePixelTransfer: PixelTransfer {
     private static let flags = vImage_Flags(kvImageNoFlags)
@@ -32,11 +33,40 @@ final class AcceleratePixelTransfer: PixelTransfer {
         if source.pixelFormatType == kCVPixelFormatType_32BGRA {
             CVBufferSetAttachment(destination, kCVImageBufferYCbCrMatrixKey, bgraMatrix(source), .shouldPropagate)
         }
-        if scalingMode != .normal || bounds.size != outputBounds.size {
+        switch scalingMode {
+        case .normal:
+            if bounds.size != outputBounds.size {
+                scaleAttachments(source, to: destination, bounds: bounds, output: outputBounds)
+            }
+        case .cropSourceToCleanAperture:
+            CVBufferRemoveAttachment(destination, kCVImageBufferCleanApertureKey)
+            CVBufferRemoveAttachment(destination, kCVImageBufferPixelAspectRatioKey)
+        case .trim, .letterbox:
             CVBufferRemoveAttachment(destination, kCVImageBufferCleanApertureKey)
         }
-        if scalingMode == .trim || scalingMode == .letterbox {
-            CVBufferRemoveAttachment(destination, kCVImageBufferPixelAspectRatioKey)
+    }
+
+    private func scaleAttachments(_ source: CVPixelBuffer, to destination: CVPixelBuffer, bounds: CGRect, output: CGRect) {
+        let xScale = output.width / bounds.width
+        let yScale = output.height / bounds.height
+        if CVBufferCopyAttachment(source, kCVImageBufferCleanApertureKey, nil) != nil {
+            let clean = CVImageBufferGetCleanRect(source)
+            let aperture: [CFString: CGFloat] = [
+                kCVImageBufferCleanApertureWidthKey: clean.width * xScale,
+                kCVImageBufferCleanApertureHeightKey: clean.height * yScale,
+                kCVImageBufferCleanApertureHorizontalOffsetKey: (clean.midX - bounds.midX) * xScale,
+                kCVImageBufferCleanApertureVerticalOffsetKey: (bounds.midY - clean.midY) * yScale
+            ]
+            CVBufferSetAttachment(destination, kCVImageBufferCleanApertureKey, aperture as CFDictionary, .shouldPropagate)
+        }
+        if let ratio = CVBufferCopyAttachment(source, kCVImageBufferPixelAspectRatioKey, nil) as? [CFString: Double],
+           let horizontal = ratio[kCVImageBufferPixelAspectRatioHorizontalSpacingKey],
+           let vertical = ratio[kCVImageBufferPixelAspectRatioVerticalSpacingKey] {
+            let scaled: [CFString: Double] = [
+                kCVImageBufferPixelAspectRatioHorizontalSpacingKey: horizontal * yScale,
+                kCVImageBufferPixelAspectRatioVerticalSpacingKey: vertical * xScale
+            ]
+            CVBufferSetAttachment(destination, kCVImageBufferPixelAspectRatioKey, scaled as CFDictionary, .shouldPropagate)
         }
     }
 
@@ -92,11 +122,13 @@ final class AcceleratePixelTransfer: PixelTransfer {
 
     private func regions(_ source: CVPixelBuffer, bounds: CGRect, output: CGRect) throws -> (CGRect, CGRect) {
         guard scalingMode != .normal else { return (bounds, output) }
-        let clean = CVImageBufferGetCleanRect(source).intersection(bounds)
-        let display = CVImageBufferGetDisplaySize(source)
-        guard !clean.isEmpty, display.width > 0, display.height > 0,
-              display.width.isFinite, display.height.isFinite else { throw VideoCodecError.invalidInput }
-        let aspect = display.width / display.height
+        let aperture = CVImageBufferGetCleanRect(source)
+        // Core Video reports the aperture from the lower left. vImage indexes rows from the top.
+        let clean = CGRect(x: aperture.minX, y: bounds.maxY - aperture.maxY,
+                           width: aperture.width, height: aperture.height).intersection(bounds)
+        guard !clean.isEmpty else { throw VideoCodecError.invalidInput }
+        // Trim and letterbox preserve pixel aspect ratio, so both rectangles use the same units.
+        let aspect = clean.width / clean.height
         var input = clean
         var target = output
         switch scalingMode {
