@@ -54,9 +54,9 @@ public struct SceneAttribution: Codable, Sendable {
 
 /// Public asset declarations. Never store credentials, private evidence or local paths.
 public struct SceneAssetRights: Codable, Sendable, Equatable {
-    /// Stable unique asset identifier, also used by placeholders.
+    /// Stable unique asset identifier.
     public let id: String
-    /// Relative packaged media path; absent for replacement slots.
+    /// Relative packaged media path; optional for declarations without bundled media.
     public let mediaPath: String?
     /// Public asset title.
     public let title: String?
@@ -76,8 +76,8 @@ public struct SceneAssetRights: Codable, Sendable, Equatable {
     public let permissions: [String: String]?
     /// Creates public declarations. Validate by constructing a SceneFile before saving.
     /// - Parameters:
-    ///   - id: Stable unique asset identifier, also used by placeholders.
-    ///   - mediaPath: Relative packaged media path; absent for replacement slots.
+    ///   - id: Stable unique asset identifier.
+    ///   - mediaPath: Relative packaged media path; optional for declarations without bundled media.
     ///   - title: Public asset title.
     ///   - creators: Public creator names.
     ///   - rightsHolders: Public rights holder names.
@@ -157,7 +157,7 @@ extension SceneRights {
             assets.allSatisfy({ !$0.id.isEmpty }) else { throw SceneFile.Error.invalidResource }
         for asset in assets {
             if let path = asset.mediaPath {
-                guard path.hasPrefix("media/"), resources[String(path.dropFirst(6))] != nil else { throw SceneFile.Error.invalidResource }
+                guard path.hasPrefix("media/"), resources.keys.contains(where: { $0.utf8.elementsEqual(path.dropFirst(6).utf8) }) else { throw SceneFile.Error.invalidResource }
             }
         }
     }

@@ -51,7 +51,7 @@ struct SceneFileDocument: FileDocument, Sendable {
     static func read(_ url: URL) throws -> Self { try Self(wrapper: FileWrapper(url: url, options: .immediate)) }
 
     static func safeFilename(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") && !name.contains(":")
+        !name.isEmpty && name != "." && name != ".." && !name.utf8.contains(47) && !name.utf8.contains(92) && !name.utf8.contains(58)
             && name.unicodeScalars.allSatisfy { $0.value != 0 }
     }
 

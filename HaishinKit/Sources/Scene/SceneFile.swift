@@ -52,7 +52,7 @@ public struct SceneFile: Sendable {
                 let source = node.elements["source"] ?? ""
                 if !(node.type == "image" && source.hasPrefix("data:")) {
                     guard source.hasPrefix("media/"), Self.isResourceName(String(source.dropFirst(6))),
-                        resources[String(source.dropFirst(6))] != nil
+                        resources.keys.contains(where: { $0.utf8.elementsEqual(source.dropFirst(6).utf8) })
                     else { throw Error.invalidResource }
                 }
             }
@@ -118,7 +118,9 @@ public struct SceneFile: Sendable {
         let json = try encoder.encode(snapshot)
         guard json.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
         var files = ["scene.json": json, "manifest.json": try encoder.encode(Manifest(format: "haishinkit.scene", version: "0.2.0"))]
-        files["rights.json"] = try encoder.encode(rights)
+        let rightsData = try encoder.encode(rights)
+        guard rightsData.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
+        files["rights.json"] = rightsData
         if includeCredits {
             let credits = Data(rights.credits.utf8)
             guard credits.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
@@ -133,8 +135,8 @@ public struct SceneFile: Sendable {
         let version: String
     }
     private static func isResourceName(_ value: String) -> Bool {
-        !value.isEmpty && value != "." && value != ".." && !value.contains("/") && !value.contains("\\") && !value.contains(":")
-            && !value.contains("\0")
+        !value.isEmpty && value != "." && value != ".." && !value.utf8.contains(47) && !value.utf8.contains(92) && !value.utf8.contains(58)
+            && !value.utf8.contains(0)
     }
 }
 
@@ -232,8 +234,8 @@ private enum SceneZIP {
             guard flags & 1 == 0, method == 0 || method == 8, next <= end, total <= maximumBytes,
                 data.get16(cursor + 34) == 0, data.get32(cursor + 38) >> 16 & 0xf000 != 0xa000,
                 let name = String(data: data.segment(cursor + 46, nameSize), encoding: .utf8),
-                !name.hasPrefix("/"), !name.contains("\\"), !name.contains("\0"),
-                !name.split(separator: "/").contains(".."), files[name] == nil,
+                !name.utf8.starts(with: [47]), !name.utf8.contains(92), !name.utf8.contains(0),
+                !name.utf8.split(separator: 47).contains(where: { Array($0) == [46, 46] }), files[name] == nil,
                 local + 30 <= centralStart, data.get32(local) == 0x0403_4b50, data.get16(local + 6) & 1 == 0,
                 data.get16(local + 8) == method
             else { throw SceneFile.Error.invalidFile }

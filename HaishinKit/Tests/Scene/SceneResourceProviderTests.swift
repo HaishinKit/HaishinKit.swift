@@ -34,7 +34,15 @@ import Testing
         .init(resources: ["clock.png": bytes], assets: [.init(id: "clock-face", mediaPath: "media/clock.png", title: title,
             permissions: ["templateRedistribution": "unknown"])])
     }
+    @Test func rejectsUnicodeAliasesAndScalarPathSeparators() throws {
+        let root = Timer("root", contribution: .init(resources: ["e\u{301}.png": Data([1])]))
+        #expect(throws: (any Error).self) { try SceneFile.capture(root, resources: ["é.png": Data([1])]) }
+        root.contribution = .init(resources: ["../\u{301}escaped": Data([1])])
+        #expect(throws: (any Error).self) { try SceneFile.capture(root) }
+    }
+
     @Test func collectsNestedProvidersAndPreservesBaseContent() throws {
+
         let packet = contribution(try clock())
         let first = Timer("first", contribution: packet)
         let second = Timer("second", contribution: packet)

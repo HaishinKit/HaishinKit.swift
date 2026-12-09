@@ -53,7 +53,7 @@ extension SceneFile {
         func mergeMedia(_ contribution: [String: Data]) throws {
             for (name, bytes) in contribution {
                 if let existing = media[name] {
-                    guard existing == bytes else { throw Error.invalidResource }
+                    guard media.keys.contains(where: { $0.utf8.elementsEqual(name.utf8) }), existing == bytes else { throw Error.invalidResource }
                     continue
                 }
                 guard media.count < 256 else { throw Error.invalidResource }
@@ -75,7 +75,7 @@ extension SceneFile {
                 try mergeMedia(contribution.resources)
                 for asset in contribution.assets {
                     if let existing = byID[asset.id] {
-                        guard existing == asset else { throw Error.invalidResource }
+                        guard existing.id.utf8.elementsEqual(asset.id.utf8), existing == asset else { throw Error.invalidResource }
                     } else {
                         byID[asset.id] = asset
                         assets.append(asset)

@@ -36,7 +36,7 @@ import Testing
     }
 
     @Test func rejectsResourcePathTraversal() {
-        for name in ["../escape", "/absolute", "a/b", "a\\b", ".."] {
+        for name in ["../escape", "/absolute", "a/b", "a\\b", "..", "../\u{301}escaped", "a/\u{301}b", "a:\u{301}b", "a\\\u{301}b"] {
             #expect(throws: (any Error).self) { try SceneFile(snapshot: snapshot(), resources: [name: Data()]) }
         }
     }

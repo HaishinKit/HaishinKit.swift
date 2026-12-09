@@ -144,7 +144,27 @@ import Testing
         try expectPreserved(SceneFile(snapshot: original, resources: file.resources, rights: file.rights), SceneFile(data: preserved.encoded()))
     }
 
+    @Test func rejectsOversizedFormattedRightsBeforeSaving() throws {
+        let rights = SceneRights(assets: [.init(id: "a", title: String(repeating: "x", count: 4_194_250))])
+        let file = try SceneFile(snapshot: .init(type: "container", id: "empty", size: .init(width: 1, height: 1)), rights: rights)
+        #expect(throws: SceneFile.Error.sizeLimitExceeded) { try file.encoded() }
+    }
+
+    @Test func resourceReferencesRequireExactUnicodeSpelling() throws {
+        let resources = ["é.png": Data([1])]
+        #expect(throws: (any Error).self) {
+            try SceneFile(snapshot: .init(type: "container", id: "empty", size: .init(width: 1, height: 1)),
+                resources: resources, rights: .init(assets: [.init(id: "a", mediaPath: "media/e\u{301}.png")]))
+        }
+        #expect(throws: (any Error).self) {
+            try SceneFile(snapshot: .init(type: "image", id: "image", size: .init(width: 1, height: 1),
+                elements: ["source": "media/e\u{301}.png"]), resources: resources)
+        }
+    }
+
     @Test func writesInteropFixture() throws {
+
+
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/scene-interop")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try sample().encoded(includeCredits: true).write(to: directory.appendingPathComponent("swift-rights.scene"))
