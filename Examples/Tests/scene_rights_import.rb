@@ -16,14 +16,16 @@ Dir.mktmpdir('scene-rights-import') do |directory|
             let node = ScreenObjectSnapshot(type: "container", id: "scene", size: .init(width: 640, height: 360))
             let plain = try SceneFile(snapshot: node).encoded()
             _ = try SceneFileDocument(wrapper: FileWrapper(regularFileWithContents: plain))
-            let declared = try SceneFile(snapshot: node, rights: .init(assets: [.init(id: "background")])).encoded()
+            for rights in [SceneRights(assets: [.init(id: "background")]), SceneRights(scene: .init(creators: ["Author"]))] {
+            let declared = try SceneFile(snapshot: node, rights: rights).encoded()
             let restored = try SceneFile(data: declared)
-            precondition(restored.rights.assets.count == 1)
+            precondition(!restored.rights.assets.isEmpty || restored.rights.scene != nil)
             do {
                 _ = try SceneFileDocument(wrapper: FileWrapper(regularFileWithContents: declared))
                 fatalError("The editor silently accepted a ledger it cannot retain")
             } catch let error as SceneFileError {
-                precondition(error.message.contains("retain asset rights"))
+                precondition(error.message.contains("retain rights ledgers"))
+            }
             }
             print("PASS: macOS adapter accepts legacy-compatible scenes and rejects lossy rights imports")
         }

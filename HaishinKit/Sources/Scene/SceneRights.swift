@@ -4,11 +4,51 @@ import Foundation
 public struct SceneRights: Codable, Sendable {
     /// The public asset ledger. An empty ledger grants no permissions.
     public let assets: [SceneAssetRights]
+    /// Attribution for the scene composition, independent of bundled asset licenses.
+    public let scene: SceneAttribution?
     /// Creates public declarations. Validate by constructing a SceneFile before saving.
     /// - Parameters:
+    ///   - scene: Optional authorship and license of the scene composition.
     ///   - assets: The public asset ledger. An empty ledger grants no permissions.
-    public init(assets: [SceneAssetRights] = []) {
+    public init(assets: [SceneAssetRights] = [], scene: SceneAttribution? = nil) {
         self.assets = assets
+        self.scene = scene
+    }
+}
+
+/// Authorship and license of the scene composition, distinct from its individual assets.
+public struct SceneAttribution: Codable, Sendable {
+    /// Scene title.
+    public let title: String?
+    /// Authors of the scene composition.
+    public let creators: [String]?
+    /// Rights holders of the scene composition.
+    public let rightsHolders: [String]?
+    /// Public provenance URL of the scene.
+    public let sourceUrl: String?
+    /// License for the composition; never overrides individual asset licenses.
+    public let license: SceneAssetLicense?
+    /// Public credit for the scene composition.
+    public let credit: String?
+    /// Description of changes to the scene composition.
+    public let modifications: String?
+    /// Creates optional public scene attribution.
+    /// - Parameters:
+    ///   - title: Scene title.
+    ///   - creators: Authors of the scene composition.
+    ///   - rightsHolders: Rights holders of the scene composition.
+    ///   - sourceUrl: Public provenance URL of the scene.
+    ///   - license: License for the composition; never overrides individual asset licenses.
+    ///   - credit: Public credit for the scene composition.
+    ///   - modifications: Description of changes to the scene composition.
+    public init(title: String? = nil, creators: [String]? = nil, rightsHolders: [String]? = nil, sourceUrl: String? = nil, license: SceneAssetLicense? = nil, credit: String? = nil, modifications: String? = nil) {
+        self.title = title
+        self.creators = creators
+        self.rightsHolders = rightsHolders
+        self.sourceUrl = sourceUrl
+        self.license = license
+        self.credit = credit
+        self.modifications = modifications
     }
 }
 
@@ -91,8 +131,12 @@ extension SceneRights {
             guard let object = value as? [String: Any], Set(object.keys).isSubset(of: allowed) else { throw SceneFile.Error.invalidResource }
             return object
         }
-        let root = try keys(JSONSerialization.jsonObject(with: data), ["assets"])
+        let root = try keys(JSONSerialization.jsonObject(with: data), ["assets", "scene"])
         guard let assets = root["assets"] as? [Any] else { throw SceneFile.Error.invalidResource }
+        if let scene = root["scene"], !(scene is NSNull) {
+            let object = try keys(scene, ["title", "creators", "rightsHolders", "sourceUrl", "license", "credit", "modifications"])
+            if let license = object["license"], !(license is NSNull) { _ = try keys(license, ["spdxId", "url", "terms"]) }
+        }
         for asset in assets {
             let object = try keys(asset, ["id", "mediaPath", "title", "creators", "rightsHolders", "sourceUrl", "license", "credit", "modifications", "permissions"])
             if let license = object["license"], !(license is NSNull) { _ = try keys(license, ["spdxId", "url", "terms"]) }
@@ -120,88 +164,16 @@ extension SceneRights {
 
     /// Generates public copyable credits from this ledger, retaining license links and modifications.
     public var credits: String {
-        assets.map { asset in
+        let sceneCredit = scene.map { value in
+            [value.title ?? "Scene", value.creators?.joined(separator: ", "), value.rightsHolders?.joined(separator: ", "),
+             value.credit, value.sourceUrl, value.license?.spdxId, value.license?.url, value.license?.terms,
+             value.modifications].compactMap { $0 }.joined(separator: "\n")
+        }
+        let assetCredits = assets.map { asset in
             [asset.title ?? asset.id, asset.creators?.joined(separator: ", "), asset.rightsHolders?.joined(separator: ", "),
              asset.credit, asset.sourceUrl, asset.license?.spdxId, asset.license?.url, asset.license?.terms,
              asset.modifications].compactMap { $0 }.joined(separator: "\n")
-        }.joined(separator: "\n\n")
-    }
-}
-
-extension SceneFile {
-    /// Exports PNG templates using the caller's confirmed redistribution declarations.
-    /// Only packaged PNGs with matching node IDs and media paths and explicit `allowed` are included.
-    /// Other images become replacement slots. Unsupported payloads fail closed; this does not certify legal compliance.
-    /// - Returns: A 0.2.0 ZIP with sanitized snapshot, public ledger, allowed PNGs and generated credits.
-    /// - Throws: `invalidResource` for ambiguous references, unsupported node payloads or unsafe public URLs.
-    ///   Serialization and archive size errors also propagate.
-    public func sharedEncoded() throws -> Data {
-        var included: [String: Data] = [:]
-        var ledger: [SceneAssetRights] = []
-        var visited = Set<String>()
-        func publicURL(_ value: String?) throws {
-            guard let value else { return }
-            guard let url = URLComponents(string: value), url.scheme == "https", url.host != nil,
-                url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { throw Error.invalidResource }
         }
-        func publicText(_ value: String) throws {
-            let range = NSRange(value.startIndex..., in: value)
-            let paths = try NSRegularExpression(pattern: #"(^|[\s\"'(])(/|[A-Za-z]:[\\/]|\\\\)"#)
-            guard paths.firstMatch(in: value, range: range) == nil else { throw Error.invalidResource }
-            let urls = try NSRegularExpression(pattern: #"[A-Za-z][A-Za-z0-9+.-]*://[^\s]+"#)
-            for match in urls.matches(in: value, range: range) {
-                if let range = Range(match.range, in: value) { try publicURL(String(value[range])) }
-            }
-        }
-        // Attribution is explicitly public. Reject local paths and credential-bearing URLs even there.
-        for asset in rights.assets {
-            try publicURL(asset.sourceUrl)
-            try publicURL(asset.license?.url)
-            let strings = [asset.id, asset.title, asset.credit, asset.modifications, asset.license?.terms,
-                           asset.license?.spdxId] + (asset.creators ?? []).map(Optional.some) + (asset.rightsHolders ?? []).map(Optional.some)
-            for value in strings.compactMap({ $0 }) { try publicText(value) }
-        }
-        func transform(_ node: ScreenObjectSnapshot) throws -> ScreenObjectSnapshot {
-            try publicText(node.id)
-            guard !node.id.contains("/"), !node.id.contains("\\"), visited.insert(node.id).inserted else { throw Error.invalidResource }
-            let children = try node.children.map(transform)
-            var type = node.type
-            var elements = node.elements
-            if node.type == "image" || node.type == "asset" {
-                guard node.children.isEmpty else { throw Error.invalidResource }
-                let asset = rights.assets.first { $0.id == node.id }
-                let source = node.elements["source"]
-                if node.type == "image", node.elements.keys.allSatisfy({ $0 == "source" }),
-                    let asset, asset.permissions?["templateRedistribution"] == "allowed",
-                    let path = asset.mediaPath, path == source,
-                    let bytes = resources[String(path.dropFirst(6))], bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) {
-                    included[String(path.dropFirst(6))] = bytes
-                    ledger.append(asset)
-                } else {
-                    type = "haishinkit.asset-placeholder"
-                    elements = ["assetId": node.id]
-                    if let asset {
-                        ledger.append(.init(id: asset.id, title: asset.title, creators: asset.creators,
-                            rightsHolders: asset.rightsHolders, sourceUrl: asset.sourceUrl, license: asset.license,
-                            credit: asset.credit, modifications: asset.modifications, permissions: asset.permissions))
-                    } else { ledger.append(.init(id: node.id)) }
-                }
-            } else if node.type == "haishinkit.asset-placeholder" {
-                guard elements == ["assetId": node.id] else { throw Error.invalidResource }
-                if let asset = rights.assets.first(where: { $0.id == node.id }) {
-                    ledger.append(.init(id: asset.id, title: asset.title, creators: asset.creators,
-                        rightsHolders: asset.rightsHolders, sourceUrl: asset.sourceUrl, license: asset.license,
-                        credit: asset.credit, modifications: asset.modifications, permissions: asset.permissions))
-                } else { ledger.append(.init(id: node.id)) }
-            } else {
-                // Unknown nodes may hide inline bytes, private URLs or references to excluded media.
-                guard ["screen", "container"].contains(node.type), elements.isEmpty else { throw Error.invalidResource }
-            }
-            return .init(type: type, id: node.id, size: node.size, isVisible: node.isVisible,
-                layoutMargin: node.layoutMargin, horizontalAlignment: node.horizontalAlignment,
-                verticalAlignment: node.verticalAlignment, elements: elements, children: children, cornerRadius: node.cornerRadius)
-        }
-        let shared = try SceneFile(snapshot: transform(snapshot), resources: included, rights: .init(assets: ledger))
-        return try shared.encoded(includeCredits: true)
+        return ([sceneCredit].compactMap { $0 } + assetCredits).joined(separator: "\n\n")
     }
 }

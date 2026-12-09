@@ -55,49 +55,56 @@ keep `asset` objects this way.
 The macOS example uses this format for Open/Export and keeps lightweight snapshot
 JSON plus scene-specific media caches for automatic local saves.
 
-## Working saves and shared templates
+## Scene authorship and license
 
-``SceneFile/encoded(includeCredits:)`` saves a working file, retaining every resource,
-including unregistered media. It does not imply redistribution permission. Keep private
-proof and credentials outside the public ledger.
+The optional ``SceneRights/scene`` field contains ``SceneAttribution`` for the scene
+composition: title, creators, rightsHolders, sourceUrl, license, credit and modifications.
+All fields are optional. Scene authorship can be recorded with an empty assets array.
+Its license applies to the composition and never overrides the licenses of bundled assets.
+Both scene and asset attribution survive saving; generated credits list the scene first.
 
-For the initial PNG template profile, give the image node and its ledger asset the
-same stable ID, and use exactly the same relative `mediaPath` and `elements.source`.
-Create declarations only after the exporting user has confirmed the intended use:
+## One portable save
+
+``SceneFile/encoded(includeCredits:)`` is the single save API. It retains every supplied
+resource, the complete snapshot and all ledger entries, including unreferenced resources,
+unregistered media and assets declared denied, unknown or conditional. It never filters
+by permission or codec and never creates replacement nodes. PAG files, Lottie JSON and
+opaque resources are packaged exactly as supplied. Rendering or resolving external
+animation dependencies remains the receiving application's responsibility.
 
 ```swift
 let rights = SceneRights(assets: [SceneAssetRights(
-    id: "background", mediaPath: "media/background.png", title: "Background",
-    creators: ["Author"], license: SceneAssetLicense(url: "https://example.org/terms"),
-    modifications: "Cropped", permissions: ["templateRedistribution": "allowed"]
-)])
-let file = try SceneFile(snapshot: snapshot, resources: ["background.png": png], rights: rights)
-let template = try file.sharedEncoded()
-let copyableCredits = file.rights.credits
+    id: "animation-license", mediaPath: "media/overlay.pag", title: "Overlay",
+    license: SceneAssetLicense(url: "https://example.org/terms"),
+    permissions: ["templateRedistribution": "unknown"]
+)], scene: SceneAttribution(creators: ["Scene Author"],
+    license: SceneAssetLicense(spdxId: "CC-BY-4.0")))
+let file = try SceneFile(snapshot: snapshot, resources: ["overlay.pag": pagData], rights: rights)
+let data = try file.encoded(includeCredits: true)
+let restored = try SceneFile(data: data)
+let copyableCredits = restored.rights.credits
 ```
 
-``SceneFile/sharedEncoded()`` includes only packaged PNG image nodes with matching
-IDs/paths and explicit `templateRedistribution: allowed`. Unknown, missing, denied,
-conditional, inline, and non-PNG image/asset sources become
-`haishinkit.asset-placeholder` nodes with only `elements.assetId`. Geometry, node ID,
-visibility, and child order are retained. The matching ledger entry loses `mediaPath`.
-Unreferenced resources and ledger entries are omitted. License names alone never
-grant permission; `appBundling` remains a separate declaration.
+Asset IDs identify ledger entries and need not equal node IDs. `mediaPath` references
+packaged media; retain those paths when passing the loaded ledger to a new SceneFile.
+The library packages supplied bytes; it does not fetch external URLs, scan an animation
+for linked images/fonts, or recover resources an application did not supply.
 
-The first shared profile accepts empty `screen`/`container` elements and leaf image
-or placeholder nodes. Other node types/payloads fail explicitly: their opaque fields
-might contain excluded media, private URLs or inline bytes. Working saves continue
-to retain unsupported objects. Shared public URLs must be HTTPS without credentials,
-query strings or fragments; local paths and credential-bearing URLs in public text
-are rejected. These checks are conservative and do not classify private evidence in
-arbitrary prose: callers must supply public attribution only. Neither export mode
-certifies legal compliance.
+Rights are descriptive metadata. Saving or copying a scene is not a grant of permission;
+there is no DRM, tamper prevention, signature verification or redistribution enforcement.
+Detection of extracted/repacked media changes is deferred to a future version; ZIP CRC
+checks detect corrupt entries and do not establish an author-approved original. Applications decide
+how to present declarations and obtain any required confirmations. They must not infer
+permission from a license name alone. Keep credentials and private evidence outside
+portable archives. The save API preserves supplied metadata rather than sanitizing it.
 
 The permission keys are `liveStreaming`, `monetizedStreaming`, `archive`,
 `templateRedistribution`, and `appBundling`; values are `allowed`, `denied`, `unknown`,
-or `conditional`. Store unresolved conditions in `license.terms`. All fields except
-asset `id` and root `assets` are optional. Unknown keys/values are rejected instead of
-silently being dropped. Custom license URLs/terms are preserved without an SPDX ID.
+or `conditional`. Missing values mean unknown; store conditions in `license.terms`.
+These values do not alter saved bytes. All fields except asset `id` and root `assets`
+are optional. Unknown keys/values are rejected instead of silently being dropped.
+Custom license URLs/terms are preserved without an SPDX ID. Optional `CREDITS.txt`
+and copyable credits derive from the same ledger and retain license links/modifications.
 
 Snapshot JSON, rights JSON and generated credits each have a 4 MiB limit; the manifest
 has a 64 KiB limit. There are at most 256 assets, 256 media files and 260 ZIP entries.
@@ -106,4 +113,4 @@ compare expanded entry names, decoded JSON and exact media bytes.
 
 The existing sample editors do not yet retain rights ledgers and explicitly reject
 imports with nonempty ledgers to prevent loss. Use the library APIs for 0.2.0 rights
-workflows; this change does not integrate a rights editor or shared-export UI.
+workflows; this change does not integrate a rights editor.

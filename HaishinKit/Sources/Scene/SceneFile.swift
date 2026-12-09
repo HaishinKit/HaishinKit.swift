@@ -5,13 +5,13 @@ import zlib
 /// A portable scene file: ZIP entries `scene.json`, `manifest.json`, and `media/<filename>`.
 /// The JSON uses the public `ScreenObjectSnapshot` serialization format.
 public struct SceneFile: Sendable {
-    /// Validation failures when reading, saving or sharing a scene.
+    /// Validation failures when reading or saving a scene.
     public enum Error: Swift.Error {
         /// Corrupt ZIP, missing required entry or malformed archive structure.
         case invalidFile
         /// The manifest format or version is not supported; the input must not be overwritten.
         case unsupportedVersion
-        /// Invalid resource, unknown rights declaration or unsupported shared payload.
+        /// Invalid resource, unknown rights declaration or unsupported rights data.
         case invalidResource
         /// A JSON, archive or resource byte limit was exceeded.
         case sizeLimitExceeded
@@ -25,7 +25,7 @@ public struct SceneFile: Sendable {
     /// Public attribution ledger. Missing permissions are unknown, never permission to share.
     public let rights: SceneRights
 
-    /// Creates a validated working scene; missing declarations remain unknown.
+    /// Creates a validated portable scene; missing declarations remain unknown.
     /// - Parameters:
     ///   - snapshot: Scene hierarchy; no renderer or device is required.
     ///   - resources: At most 256 flat filenames, totaling at most 128 MiB.
@@ -105,8 +105,9 @@ public struct SceneFile: Sendable {
         try self.init(snapshot: JSONDecoder().decode(ScreenObjectSnapshot.self, from: json), resources: resources, rights: rights)
     }
 
-    /// Saves a working scene as 0.2.0, retaining every resource regardless of permissions.
-    /// Use `sharedEncoded()` for distribution.
+    /// Saves a portable 0.2.0 scene, preserving all supplied media, nodes and rights.
+    /// Permission declarations never filter resources or replace nodes. PAG, Lottie and
+    /// unsupported media are retained as bytes; playback support is a separate concern.
     /// - Parameter includeCredits: Generate UTF-8 public credits from the ledger.
     /// - Returns: ZIP bytes containing the snapshot, manifest, ledger and resources.
     /// - Throws: A validation or size limit error.

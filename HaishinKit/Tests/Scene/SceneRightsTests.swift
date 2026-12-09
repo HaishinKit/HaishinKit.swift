@@ -3,49 +3,64 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct SceneRightsTests {
-    private func sample(_ permission: String = "allowed") throws -> SceneFile {
+    private func sample(_ permission: String? = nil) throws -> SceneFile {
         let png = try Data(contentsOf: #require(Bundle.module.url(forResource: "scene-rights", withExtension: "png")))
         let unknownPNG = try Data(contentsOf: #require(Bundle.module.url(forResource: "scene-rights-private", withExtension: "png")))
-        let known = ScreenObjectSnapshot(type: "image", id: "background", size: .init(width: 640, height: 360),
-            layoutMargin: .init(top: 4, left: 8), elements: ["source": "media/background.png"])
-        let unknown = ScreenObjectSnapshot(type: "image", id: "unknown", size: .init(width: 80, height: 80),
-            elements: ["source": "media/unknown.png"])
-        return try SceneFile(snapshot: .init(type: "container", id: "scene", size: .init(width: 640, height: 360), children: [known, unknown]),
-            resources: ["background.png": png, "unknown.png": unknownPNG], rights: .init(assets: [
-                .init(id: "background", mediaPath: "media/background.png", title: "背景 🎥", creators: ["HaishinKit"],
-                    sourceUrl: "https://example.org/background", license: .init(url: "https://example.org/terms", terms: "Original test image"),
-                    modifications: "1×1 test pattern", permissions: ["templateRedistribution": permission])]))
+        let nodes: [ScreenObjectSnapshot] = [
+            .init(type: "image", id: "background", size: .init(width: 640, height: 360), layoutMargin: .init(top: 4, left: 8), elements: ["source": "media/background.png"]),
+            .init(type: "image", id: "unknown", size: .init(width: 80, height: 80), elements: ["source": "media/unknown.png"]),
+            .init(type: "pag", id: "pag-node", size: .init(width: 100, height: 100), elements: ["source": "media/overlay.pag"]),
+            .init(type: "asset", id: "lottie-node", size: .init(width: 100, height: 100), elements: ["source": "media/animation.json", "format": "lottie"])
+        ]
+        // Opaque PAG transport bytes only: this fixture does not claim PAG decoding support.
+        let pag = Data([80, 65, 71, 0, 1, 2, 255])
+        let lottie = Data(#"{"v":"5.7.4","fr":30,"ip":0,"op":1,"w":1,"h":1,"layers":[]}"#.utf8)
+        let rights = SceneRights(assets: [
+            .init(id: "background-license", mediaPath: "media/background.png", title: "背景 🎥", creators: ["HaishinKit"],
+                sourceUrl: "https://example.org/background", license: .init(url: "https://example.org/terms", terms: "Original test image"),
+                modifications: "1×1 test pattern", permissions: permission.map { ["templateRedistribution": $0] }),
+            .init(id: "pag-license", mediaPath: "media/overlay.pag", title: "PAG", permissions: ["templateRedistribution": "denied"]),
+            .init(id: "lottie-license", mediaPath: "media/animation.json", title: "Lottie", license: .init(terms: "Unresolved condition"), permissions: ["templateRedistribution": "conditional"]),
+            .init(id: "unused-license", mediaPath: "media/unused.bin", permissions: ["templateRedistribution": "unknown"])
+        ], scene: .init(title: "Portable scene / 配置", creators: ["Scene Author"], rightsHolders: ["Scene Owner"],
+            sourceUrl: "https://example.org/scene", license: .init(spdxId: "CC-BY-4.0", url: "https://creativecommons.org/licenses/by/4.0/", terms: "Composition only"),
+            credit: "Scene by Scene Author", modifications: "Rearranged layers"))
+        return try SceneFile(snapshot: .init(type: "container", id: "scene", size: .init(width: 640, height: 360), children: nodes),
+            resources: ["background.png": png, "unknown.png": unknownPNG, "overlay.pag": pag, "animation.json": lottie, "unused.bin": Data([0, 7, 255])], rights: rights)
     }
 
-    @Test func workingAndSharedRoundTrips() throws {
+    private func expectPreserved(_ original: SceneFile, _ restored: SceneFile) throws {
+        #expect(restored.resources == original.resources)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        #expect(try encoder.encode(restored.snapshot) == encoder.encode(original.snapshot))
+        #expect(try encoder.encode(restored.rights) == encoder.encode(original.rights))
+    }
+
+    @Test func preservesAllMediaNodesAndRights() throws {
         let original = try sample()
-        let working = try SceneFile(data: original.encoded())
-        #expect(working.resources.count == 2)
-        #expect(working.rights.assets[0].title == "背景 🎥")
-        let shared = try SceneFile(data: original.sharedEncoded())
-        #expect(Set(shared.resources.keys) == ["background.png"])
-        #expect(!shared.resources.values.contains(try #require(original.resources["unknown.png"])))
-        #expect(shared.snapshot.children[0].elements["source"] == "media/background.png")
-        #expect(shared.snapshot.children[1].type == "haishinkit.asset-placeholder")
-        #expect(shared.snapshot.children[1].id == "unknown")
-        #expect(shared.snapshot.children[1].elements == ["assetId": "unknown"])
-        #expect(shared.rights.assets.first(where: { $0.id == "unknown" })?.mediaPath == nil)
-        #expect(shared.rights.credits.contains("https://example.org/terms"))
-        #expect(shared.rights.credits.contains("1×1 test pattern"))
-        #expect(try SceneFile(data: shared.sharedEncoded()).resources.count == 1)
+        let restored = try SceneFile(data: original.encoded(includeCredits: true))
+        try expectPreserved(original, restored)
+        #expect(restored.rights.scene?.creators == ["Scene Author"])
+        #expect(restored.rights.credits.contains("Scene by Scene Author"))
+        #expect(restored.rights.credits.contains("Composition only"))
+        #expect(restored.resources.count == 5)
+        #expect(restored.rights.assets.count == 4)
+        #expect(restored.snapshot.children[2].type == "pag")
+        #expect(restored.snapshot.children[3].elements["format"] == "lottie")
+        #expect(restored.rights.credits.contains("https://example.org/terms"))
+        #expect(restored.rights.credits.contains("1×1 test pattern"))
     }
 
-    @Test func unconfirmedDeclarationsNeverIncludeBytes() throws {
-        for permission in ["unknown", "denied", "conditional"] {
-            let shared = try SceneFile(data: sample(permission).sharedEncoded())
-            #expect(shared.resources.isEmpty)
-            #expect(shared.snapshot.children.allSatisfy { $0.type == "haishinkit.asset-placeholder" })
-            #expect(shared.rights.assets.allSatisfy { $0.mediaPath == nil })
+    @Test func permissionsNeverFilterSavedMedia() throws {
+        for permission: String? in [nil, "allowed", "unknown", "denied", "conditional"] {
+            let original = try sample(permission)
+            try expectPreserved(original, SceneFile(data: original.encoded()))
         }
     }
 
     @Test func strictRightsAndDuplicateIDs() throws {
-        for json in ["{}", "{\"assets\":[],\"future\":true}", "{\"assets\":[{\"id\":\"a\",\"privateEvidence\":\"secret\"}]}",
+        for json in [#"{"assets":[],"scene":{"future":true}}"#, #"{"assets":[],"scene":{"license":{"future":true}}}"#, "{}", "{\"assets\":[],\"future\":true}", "{\"assets\":[{\"id\":\"a\",\"privateEvidence\":\"secret\"}]}",
                      "{\"assets\":[{\"id\":\"a\",\"permissions\":{\"templateRedistribution\":\"future\"}}]}",
                      "{\"assets\":[{\"id\":\"a\",\"license\":{\"future\":true}}]}"] {
             #expect(throws: (any Error).self) { try SceneRights(data: Data(json.utf8)) }
@@ -55,57 +70,35 @@ import Testing
         }
     }
 
-    @Test func inlineAndUnknownNodesFailSafely() throws {
-        let inline = ScreenObjectSnapshot(type: "image", id: "private", size: .init(width: 2, height: 2),
-            elements: ["source": "data:image/png;base64,c2VjcmV0", "private": "file:///Users/private"])
-        let shared = try SceneFile(data: SceneFile(snapshot: inline).sharedEncoded())
-        #expect(shared.snapshot.elements == ["assetId": "private"])
-        let opaque = ScreenObjectSnapshot(type: "future", id: "opaque", size: .init(width: 2, height: 2), elements: ["payload": "secret"])
-        let working = try SceneFile(snapshot: opaque)
-        #expect(try SceneFile(data: working.encoded()).snapshot.elements == opaque.elements)
-        #expect(throws: (any Error).self) { try working.sharedEncoded() }
+    @Test func preservesInlineAndUnknownNodes() throws {
+        let inline = ScreenObjectSnapshot(type: "image", id: "inline", size: .init(width: 2, height: 2),
+            elements: ["source": "data:image/png;base64,c2VjcmV0"])
+        let opaque = ScreenObjectSnapshot(type: "future", id: "opaque", size: .init(width: 2, height: 2), elements: ["custom": "retained"], children: [inline])
+        let file = try SceneFile(snapshot: opaque)
+        try expectPreserved(file, SceneFile(data: file.encoded()))
     }
 
-    @Test func readsKotlinAndReturnsArchives() throws {
+    @Test func metadataIsPreservedWithoutFiltering() throws {
+        let original = try sample()
+        let rights = SceneRights(assets: [.init(id: "metadata", sourceUrl: "https://example.org/source?edition=1", credit: "User-supplied attribution", permissions: ["archive": "denied"])])
+        let file = try SceneFile(snapshot: original.snapshot, resources: original.resources, rights: rights)
+        try expectPreserved(file, SceneFile(data: file.encoded()))
+    }
+
+    @Test func readsKotlinAndReturnsArchive() throws {
+        let input = try Data(contentsOf: #require(Bundle.module.url(forResource: "kotlin-rights", withExtension: "scene")))
+        let restored = try SceneFile(data: input)
+        try expectPreserved(sample(), restored)
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/scene-interop")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for kind in ["working", "shared"] {
-            let input = try Data(contentsOf: #require(Bundle.module.url(forResource: "kotlin-rights-" + kind, withExtension: "scene")))
-            let restored = try SceneFile(data: input)
-            #expect(restored.rights.assets.first?.title == "背景 🎥")
-            #expect(restored.resources.count == (kind == "working" ? 2 : 1))
-            #expect(restored.snapshot.children[0].layoutMargin.left == 8)
-            let returned = try restored.encoded(includeCredits: true)
-            try returned.write(to: directory.appendingPathComponent("kotlin-via-swift-" + kind + ".scene"))
-            #expect(try SceneFile(data: returned).resources == restored.resources)
-        }
+        let returned = try restored.encoded(includeCredits: true)
+        try returned.write(to: directory.appendingPathComponent("kotlin-via-swift.scene"))
+        try expectPreserved(restored, SceneFile(data: returned))
     }
 
     @Test func readsSwiftKotlinSwiftRoundTrip() throws {
-        for kind in ["working", "shared"] {
-            let url = try #require(Bundle.module.url(forResource: "swift-via-kotlin-" + kind, withExtension: "scene"))
-            let returned = try SceneFile(data: Data(contentsOf: url))
-            let original = try kind == "working" ? sample() : SceneFile(data: sample().sharedEncoded())
-            #expect(returned.resources == original.resources)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            #expect(try encoder.encode(returned.snapshot) == encoder.encode(original.snapshot))
-            #expect(returned.rights.credits == original.rights.credits)
-        }
-    }
-
-    @Test func rejectsPrivatePublicDeclarations() throws {
-        let original = try sample()
-        for url in ["file:///private/evidence", "https://example.org/image?token=secret", "https://user:secret@example.org/image"] {
-            let file = try SceneFile(snapshot: original.snapshot, resources: original.resources,
-                rights: .init(assets: [.init(id: "background", sourceUrl: url)]))
-            #expect(throws: (any Error).self) { try file.sharedEncoded() }
-        }
-        for text in ["/private/evidence", "C:\\private\\evidence", "https://example.org/?token=secret"] {
-            let file = try SceneFile(snapshot: original.snapshot, resources: original.resources,
-                rights: .init(assets: [.init(id: "background", credit: text)]))
-            #expect(throws: (any Error).self) { try file.sharedEncoded() }
-        }
+        let url = try #require(Bundle.module.url(forResource: "swift-via-kotlin", withExtension: "scene"))
+        try expectPreserved(sample(), SceneFile(data: Data(contentsOf: url)))
     }
 
     @Test func rejectsUnsupportedOrLossyArchivesThroughPublicReader() throws {
@@ -117,10 +110,17 @@ import Testing
         #expect(throws: (any Error).self) { try SceneRights(data: Data([0xff])) }
     }
 
+    @Test func sceneOnlyAttributionRoundTrips() throws {
+        let file = try SceneFile(snapshot: .init(type: "container", id: "empty", size: .init(width: 1, height: 1)),
+            rights: .init(scene: .init(creators: ["Author"], license: .init(spdxId: "CC0-1.0"))))
+        try expectPreserved(file, SceneFile(data: file.encoded(includeCredits: true)))
+        #expect(file.rights.credits.contains("Author"))
+        #expect(file.rights.credits.contains("CC0-1.0"))
+    }
+
     @Test func writesInteropFixture() throws {
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/scene-interop")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try sample().encoded(includeCredits: true).write(to: directory.appendingPathComponent("swift-rights-working.scene"))
-        try sample().sharedEncoded().write(to: directory.appendingPathComponent("swift-rights-shared.scene"))
+        try sample().encoded(includeCredits: true).write(to: directory.appendingPathComponent("swift-rights.scene"))
     }
 }
