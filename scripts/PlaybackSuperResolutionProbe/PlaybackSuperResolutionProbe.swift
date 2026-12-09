@@ -1,29 +1,33 @@
-// Compile with the same display worker as the sample:
-// /usr/bin/ruby scripts/with_xcode.rb xcrun swiftc -parse-as-library \
-//   Examples/macOS/PlaybackSuperResolution.swift scripts/PlaybackSuperResolutionProbe.swift -o /tmp/hk-sr-probe
+// Run with the same transfer as the sample:
+// ruby scripts/with_xcode.rb swift run PlaybackSuperResolutionProbe
 // Synthetic buffer processing only; this does not measure playback or physical display latency.
 import AVFoundation
-import VideoToolbox
+import HaishinKit
 
 @main struct Probe {
-    static func main() async {
-        if #available(macOS 26.0, *) { await run() } else { print("Requires macOS 26 or later") }
+    private enum Failure: Error {
+        case pixelBuffer(CVReturn)
+        case sample(OSStatus)
     }
-    @available(macOS 26.0, *)
+
+    static func main() async {
+        if #available(macOS 26.0, iOS 26.0, tvOS 26.0, visionOS 26.0, *) { await run() }
+        else { print("Requires OS version 26 or later") }
+    }
+    @available(macOS 26.0, iOS 26.0, tvOS 26.0, visionOS 26.0, *)
     static func run() async {
-        print("isSupported=\(VTLowLatencySuperResolutionScalerConfiguration.isSupported)")
         for height in [360, 480] {
-            print(
-                "640x\(height) supportedScaleFactors=\(VTLowLatencySuperResolutionScalerConfiguration.supportedScaleFactors(frameWidth: 640, frameHeight: height))"
-            )
-            let worker = PlaybackSuperResolution()
+            let factors = SuperResolutionPixelTransfer.supportedScaleFactors(width: 640, height: height)
+            print("640x\(height) supportedScaleFactors=\(factors)")
+            let worker = SuperResolutionPixelTransfer()
             do {
                 let start = Date()
-                print(try await worker.prepare(width: 640, height: height), "prepare ms", Date().timeIntervalSince(start) * 1000)
+                try await worker.prepare(width: 640, height: height)
+                print("prepare ms", Date().timeIntervalSince(start) * 1000)
                 var pixel: CVPixelBuffer?
-                CVPixelBufferCreate(
+                let allocationStatus = CVPixelBufferCreate(
                     nil, 640, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pixel)
-                let image = pixel!
+                guard allocationStatus == kCVReturnSuccess, let image = pixel else { throw Failure.pixelBuffer(allocationStatus) }
                 CVPixelBufferLockBaseAddress(image, [])
                 for plane in 0..<CVPixelBufferGetPlaneCount(image) {
                     memset(
@@ -32,16 +36,18 @@ import VideoToolbox
                 }
                 CVPixelBufferUnlockBaseAddress(image, [])
                 var description: CMVideoFormatDescription?
-                CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image, formatDescriptionOut: &description)
+                let descriptionStatus = CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image, formatDescriptionOut: &description)
+                guard descriptionStatus == noErr, let description else { throw Failure.sample(descriptionStatus) }
                 var samples = [Double]()
                 for index in 0..<90 {
                     let pts = CMTime(value: Int64(index), timescale: 30)
                     var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
                     var sample: CMSampleBuffer?
-                    CMSampleBufferCreateReadyWithImageBuffer(
-                        allocator: nil, imageBuffer: image, formatDescription: description!, sampleTiming: &timing, sampleBufferOut: &sample)
+                    let sampleStatus = CMSampleBufferCreateReadyWithImageBuffer(
+                        allocator: nil, imageBuffer: image, formatDescription: description, sampleTiming: &timing, sampleBufferOut: &sample)
+                    guard sampleStatus == noErr, let sample else { throw Failure.sample(sampleStatus) }
                     let before = Date()
-                    let output = try await worker.process(sample!)
+                    let output = try await worker.convert(sample)
                     samples.append(Date().timeIntervalSince(before) * 1000)
                     precondition(output.presentationTimeStamp == pts)
                     precondition(CVPixelBufferGetWidth(output.imageBuffer!) == 1280)

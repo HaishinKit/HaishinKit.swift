@@ -105,6 +105,11 @@ try session.connect {
 - <doc:av1-playback>
 - <doc:video-codec-registration>
 
+### Video sample processing
+
+- ``I420SampleBufferConverter``
+- ``SuperResolutionPixelTransfer``
+
 ### Example applications
 
 - <doc:macOS-debug-app>

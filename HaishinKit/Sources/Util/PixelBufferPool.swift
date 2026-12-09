@@ -28,10 +28,16 @@ package final class PixelBufferPool {
         self.pool = pool
     }
 
-    package func makePixelBuffer() throws(Failure) -> CVPixelBuffer {
+    package func makePixelBuffer(allocationThreshold: Int? = nil) throws(Failure) -> CVPixelBuffer {
         guard let pool else { throw .missingResult }
         var pixelBuffer: CVPixelBuffer?
-        let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
+        let status: CVReturn
+        if let allocationThreshold {
+            let attributes = [kCVPixelBufferPoolAllocationThresholdKey: allocationThreshold] as CFDictionary
+            status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(kCFAllocatorDefault, pool, attributes, &pixelBuffer)
+        } else {
+            status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
+        }
         guard status == kCVReturnSuccess else { throw .coreVideo(status) }
         guard let pixelBuffer else { throw .missingResult }
         return pixelBuffer

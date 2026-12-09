@@ -2,7 +2,6 @@ import AppKit
 import AVFoundation
 import HaishinKit
 import SwiftUI
-import VideoToolbox
 
 /// A stable output keeps renderer changes independent of capture and connection lifetimes.
 @MainActor
@@ -136,7 +135,7 @@ final class PreviewController: NSObject, ObservableObject, NSWindowDelegate, Med
     /// Invalidates in-flight output before stopping or switching streams. Worker teardown stays off the UI thread.
     func resetSuperResolution() {
         superResolutionGeneration = UUID()
-        if #available(macOS 26.0, *), let worker = superResolutionWorker as? PlaybackSuperResolution {
+        if #available(macOS 26.0, *), let worker = superResolutionWorker as? SuperResolutionPixelTransfer {
             Task { await worker.close() }
         }
         superResolutionWorker = nil
@@ -182,24 +181,24 @@ final class PreviewController: NSObject, ObservableObject, NSWindowDelegate, Med
         }
         guard !superResolutionFailed else { display(video); return }
         let generation = superResolutionGeneration
-        guard let worker = superResolutionWorker as? PlaybackSuperResolution else {
+        guard let worker = superResolutionWorker as? SuperResolutionPixelTransfer else {
             if !superResolutionPreparing {
                 superResolutionPreparing = true
                 superResolutionStatus = "Preparing 2× super resolution… · Normal scaling"
-                let worker = PlaybackSuperResolution()
+                let worker = SuperResolutionPixelTransfer()
                 Task {
                     do {
-                        let description = try await worker.prepare(width: Int(dimensions.width), height: Int(dimensions.height))
+                        try await worker.prepare(width: Int(dimensions.width), height: Int(dimensions.height))
                         guard generation == superResolutionGeneration else { await worker.close(); return }
                         superResolutionWorker = worker
                         superResolutionPreparing = false
-                        superResolutionStatus = description
+                        superResolutionStatus = "\(dimensions.width)×\(dimensions.height) → \(dimensions.width * 2)×\(dimensions.height * 2) · 2×"
                     } catch {
                         await worker.close()
                         guard generation == superResolutionGeneration else { return }
                         superResolutionPreparing = false
                         superResolutionFailed = true
-                        let factors = VTLowLatencySuperResolutionScalerConfiguration.supportedScaleFactors(frameWidth: Int(dimensions.width), frameHeight: Int(dimensions.height))
+                        let factors = SuperResolutionPixelTransfer.supportedScaleFactors(width: Int(dimensions.width), height: Int(dimensions.height))
                         superResolutionStatus = "2× unavailable (factors: \(factors)) · Normal scaling · \(error)"
                     }
                 }
@@ -213,7 +212,7 @@ final class PreviewController: NSObject, ObservableObject, NSWindowDelegate, Med
         Task {
             let start = ContinuousClock.now
             do {
-                let output = try await worker.process(video)
+                let output = try await worker.convert(video)
                 guard generation == superResolutionGeneration else { return }
                 superResolutionProcessing = false
                 superResolutionFrames += 1

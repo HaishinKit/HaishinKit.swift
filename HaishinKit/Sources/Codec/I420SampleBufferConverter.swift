@@ -1,6 +1,8 @@
 import CoreMedia
 import CoreVideo
-import VideoToolbox
+
+/// The original name of the software codec input converter.
+public typealias VideoCodecInputConverter = I420SampleBufferConverter
 
 /// Serial-executor helper for optional 8-bit SDR software codecs.
 /// Converts/scales BGRA, NV12 or I420 into video-range I420; HDR is rejected.
@@ -15,7 +17,7 @@ import VideoToolbox
 ///
 /// Once iOS/tvOS 15 support ends, simplify `Strategy.automatic` to return
 /// `.videoToolbox` and keep these measurements as the rationale for the default.
-public final class VideoCodecInputConverter {
+public final class I420SampleBufferConverter {
     /// Selects the implementation for pixel format conversion and scaling.
     public enum Strategy: Sendable {
         /// Uses VideoToolbox pixel transfer on iOS/tvOS 16 and later.
@@ -32,7 +34,7 @@ public final class VideoCodecInputConverter {
         }
     }
 
-    private let transfer: (any PixelTransfer)?
+    private let transfer: PixelTransfer?
     private let pool: PixelBufferPool
     private let size: CGSize
 
@@ -61,16 +63,7 @@ public final class VideoCodecInputConverter {
               Int(videoSize.width).isMultiple(of: 2), Int(videoSize.height).isMultiple(of: 2),
               videoSize.width * videoSize.height <= 16_777_216 else { throw VideoCodecError.invalidConfiguration }
         size = videoSize
-        switch strategy {
-        case .videoToolbox:
-            if #available(iOS 16, tvOS 16, *) {
-                transfer = try VideoToolboxPixelTransfer(scalingMode: scalingMode)
-            } else {
-                transfer = nil
-            }
-        case .accelerate:
-            transfer = AcceleratePixelTransfer(scalingMode: scalingMode)
-        }
+        transfer = try PixelTransfer(strategy: strategy, scalingMode: scalingMode)
         let attributes: [CFString: Any] = [kCVPixelBufferWidthKey: Int(videoSize.width), kCVPixelBufferHeightKey: Int(videoSize.height),
                                          kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8Planar]
         guard let pool = try? PixelBufferPool(pixelBufferAttributes: attributes as CFDictionary) else {

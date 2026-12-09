@@ -11,7 +11,7 @@ pag_enabled = ENV['HAISHINKIT_PAG_MODEL_TESTS'] == '1'
 Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   sources = File.join(directory, 'Tests', 'Models')
   FileUtils.mkdir_p(sources)
-  %w[PublishViewModel.swift SceneEditorModel.swift SceneFile.swift ScreenCaptureSource.swift MacCaptureCoordinator.swift MacMicrophoneCapture.swift MacCaptureDevices.swift MacRecordingController.swift PreviewController.swift PlaybackSuperResolution.swift PublishTelemetry.swift].each do |name|
+  %w[PublishViewModel.swift SceneEditorModel.swift SceneFile.swift ScreenCaptureSource.swift MacCaptureCoordinator.swift MacMicrophoneCapture.swift MacCaptureDevices.swift MacRecordingController.swift PreviewController.swift PublishTelemetry.swift].each do |name|
     FileUtils.cp(File.join(root, 'Examples/macOS', name), sources)
   end
   %w[ExampleTestSignal.swift SampleLottie.swift SampleCodecs.swift Preference.swift].each { |name| FileUtils.cp(File.join(root, 'Examples', name), sources) }
