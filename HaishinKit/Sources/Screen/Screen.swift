@@ -97,11 +97,7 @@ public final class Screen: ScreenObjectContainerConvertible {
     private var videoCaptureLatency: TimeInterval = 0.0
     private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
-    private var pixelBufferPool: PixelBufferPool? {
-        didSet {
-            outputFormat = nil
-        }
-    }
+    private let pixelBufferPool = PixelBufferPool()
     private var presentationTimeStamp: CMTime = .zero
 
     /// Creates a screen object.
@@ -144,14 +140,15 @@ public final class Screen: ScreenObjectContainerConvertible {
     }
 
     private func updatePixelBufferPool() {
-        pixelBufferPool = try? PixelBufferPool(pixelBufferAttributes: dynamicRangeMode.makePixelBufferAttributes(size))
+        outputFormat = nil
+        try? pixelBufferPool.setAttributes(dynamicRangeMode.makePixelBufferAttributes(size))
     }
 
     func makeSampleBuffer(_ updateFrame: DisplayLinkTime) -> CMSampleBuffer? {
         defer {
             targetTimestamp = updateFrame.targetTimestamp
         }
-        guard let pixelBuffer = try? pixelBufferPool?.makePixelBuffer() else {
+        guard let pixelBuffer = try? pixelBufferPool.makePixelBuffer() else {
             return nil
         }
         dynamicRangeMode.attach(pixelBuffer)
