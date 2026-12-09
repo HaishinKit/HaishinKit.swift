@@ -1,77 +1,74 @@
-# .scene 0.2.0 ローカル検証（2026-12-09）
+# .scene 0.2.0 単一保存・権利情報のローカル検証
 
-リリース検証ではなく、権利台帳・PNG共有APIの開発検証。公開・push・PR・マージ・インストールは行っていない。
+検証日: 2026-12-09。開発実装の検証であり、リリース検証ではない。
+以前のPNG自動除外方式は撤回し、この記録と新しい単一保存サンプルで置き換える。
 
 ## 測定したコード
 
-- Swift: `f655867dbdfbd1d070b757e6bd3f47cb36555c3a`（元の基点 4a6599df）
-- Kotlin: `3e9bee6bbf21e6cd103c80ed632b5af578591d59`（元の基点 d088b1a0）
-- macOS 27.2.1 / Apple Silicon、固定Xcode 27.2 (27B52)
-- Android Studio付属OpenJDK 21.0.10、Gradle 9.4.1、Android SDKローカル環境
-- 文書・検証記録のみの後続コミットは上記の実行コードを変更しない。
+- Swift: `b243ed34c9f5d495b75d7c24c31712bbfd690d69`
+- Kotlin: `a78e6666941406058046f5283f401f69eec391ef`
+- macOS 27.2.1 / Apple Silicon、固定Xcode 27.2 (27B52)、OpenJDK 21.0.10、Gradle 9.4.1。
+- 後続の検証記録・仕様書コミットは上記の実行コードを変更しない。
 
-## Swift
+## 実装
+
+Swiftは `SceneFile.encoded(includeCredits:)`、Kotlinは `SceneFile.write(includeCredits)` の単一保存API。
+未公開の `sharedEncoded` / `writeShared` を削除した。権限・形式による素材除外、PNG限定、ノードIDと台帳IDの一致要求、差し替え枠生成、公開文字列/URLの自動加工は行わない。
+渡された全素材、全snapshotノード、全台帳項目を保持する。denied/unknown/conditional、未登録素材、未参照素材も保持する。外部URL・リンク素材の自動収集は行わない。
+
+`rights.json` の必須assetsに加え、任意のsceneを追加した。sceneは任意のtitle、creators、rightsHolders、sourceUrl、license、credit、modificationsを持つ。シーン構成の著作者・ライセンスを個別素材の権利と区別し、素材側を上書きしない。クレジットはシーン、各素材の順に同じ台帳から生成する。
+台帳なしの既存入力は維持し、sceneのみ・assets空配列も保存できる。未知の権利構造や未対応版は無言で失わず明示拒否する。旧ZIPパス・サイズ・件数・CRC検証は維持する。
+
+## Swiftの検証
 
 `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 SWIFT_BACKTRACE=interactive=no /usr/bin/ruby scripts/with_xcode.rb swift test --filter 'Scene(File|Rights)Tests'`
 
-25件成功（既存16 + 新規9）。旧ZIP・単体JSON、0.2.0保存読み込み、台帳必須、UTF-8、日本語・絵文字、未知権利フィールド/値、重複ID、旧パス/ZIP上限、未知ノードの作業用保持、PNG共有分離、条件付き/拒否/未確認、インライン除去、私的パス/署名URL拒否、Kotlinとの往復を確認した。
+26件成功（既存16 + 権利情報10）。新旧公開読み込み、UTF-8、全権限状態、PAG/Lottie/PNG/未参照素材の保持、未知ノード・インライン画像、全台帳、シーンのみの著作者情報、未知権利の拒否、双方向往復を確認。
 
 `/usr/bin/ruby scripts/with_xcode.rb /usr/bin/ruby Examples/Tests/scene_rights_import.rb`
 
-実際のmacOSファイル取り込みアダプターを抜き出してコンパイルし、空台帳は取り込み可能、非空台帳は明示エラーになることを確認。現時点のエディターが台帳を無言で失わないための保護で、権利編集UIは追加していない。
+実際のmacOS取り込みアダプターで、素材台帳だけでなくsceneのみの台帳も消失させず拒否することを確認。既存サンプルUIは台帳を保持できないための保護であり、ライブラリーの保存制限ではない。
 
-`/usr/bin/ruby scripts/with_xcode.rb swift package --allow-writing-to-directory /tmp/scene-rights-docc generate-documentation --target HaishinKit --output-path /tmp/scene-rights-docc`
+`/usr/bin/ruby scripts/with_xcode.rb swift package --allow-writing-to-directory /tmp/scene-single-docc generate-documentation --target HaishinKit --output-path /tmp/scene-single-docc`
 
-DocC生成成功。出力は一時ディレクトリーで、公開していない。
+DocC生成成功。
 
-## Kotlin
+## Kotlinの検証
 
-`./gradlew :haishinkit:testDebugUnitTest --tests '*SceneFileTest' --tests '*SceneRightsTest' :app:testDebugUnitTest --tests '*SampleSceneFilesTest' --console=plain`
+`./gradlew :haishinkit:testDebugUnitTest --tests '*SceneFileTest' --tests '*SceneRightsTest' :app:testDebugUnitTest --tests '*SampleSceneFilesTest' :haishinkit:dokkaGeneratePublicationHtml --init-script .github/gradle/dokka.init.gradle --console=plain`
 
-ライブラリー27件（既存18 + 新規9）、サンプル22件成功。新旧公開読み込み口、台帳/共有/未知情報拒否、往復、サンプル取り込み時の台帳消失防止を確認。
+ライブラリー28件（既存18 + 権利情報10）、サンプル22件成功。Dokka生成成功。既存のドキュメント用初期化設定を使用し、Java/Android SDKは既存環境を指定。
 
-`./gradlew :haishinkit:dokkaGeneratePublicationHtml --init-script .github/gradle/dokka.init.gradle --console=plain`
+## 実ファイルの相互検証
 
-Dokka生成成功。最初の初期化設定なしの実行では既存source set重複で失敗したが、リポジトリー既存のドキュメント用初期化設定で解決。JavaとAndroid SDKは既存のローカル環境を指定。
+両SDKのwritesInteropFixtureを公開保存APIで実行し、相手SDKへ渡して読み込み・再保存。戻りを元SDKへ渡し、Swift→Kotlin→Swift、Kotlin→Swift→Kotlinを実際に読み込んだ。
 
-## 双方向の実ファイル検証
+`scripts/verify_scene_interop.rb ORIGINAL.scene RETURNED.scene` による両方向の比較も成功。展開後のエントリー構成、JSON、CREDITSと全素材バイト列が一致。ZIP圧縮バイト列は比較せず、任意項目の欠損/nullは正規化する。
 
-1. 両SDKの `writesInteropFixture` で、それぞれの公開保存/共有APIから作業用・共有用を生成。
-2. 元ファイルを相手SDKのテスト資源へコピーし、`readsKotlinAndReturnsArchives` / `readsSwiftAndReturnsArchives` で読み込み・再保存。
-3. 戻りファイルを元SDKへコピーし、Swift→Kotlin→Swift、Kotlin→Swift→Kotlinを読み込む回帰テストを実行。
-4. `scripts/verify_scene_interop.rb ORIGINAL.scene RETURNED.scene` で、作業用・共有用×双方向の4組を比較。全組成功。
+各サンプルはPNG2枚、最小Lottie JSON、.pag転送検証用の不透明バイト列、未参照バイナリーの5素材を持つ。全4素材台帳項目とsceneの著作者・ライセンスも保持。台帳はノードと異なるIDを使う。PAGはバイト保持の試験であり、実際に再生できるPAGファイルではない。素材・宣言は自作/架空の検証用で、第三者素材の許諾を意味しない。
 
-比較対象は展開後のエントリー名、JSON値、CREDITS文字列とPNGバイト列。ZIP圧縮やエントリー順のバイト一致は要求しない。任意項目の欠損/nullは同義として正規化する。
+生成先はSwiftの `build/scene-interop/`、Kotlinの `haishinkit/build/scene-interop/`。相手SDKの入力と往復入力は各リポジトリーのテスト資源に保存。公式サイト草稿の `specs/scene/fixtures/` に単一保存サンプル2個とPNGを集約した。
 
-既知・未登録PNGは別の色・別のバイト列を持つ自作1×1 RGBA画像。共有には既知PNG1枚のみを残し、未登録PNGは実際に含まれず、同じID・配置の差し替え枠になる。fixtureのexample.org等の宣言は検証用の架空データで、第三者素材の許諾ではない。
-
-Swiftの生成先は `build/scene-interop/`、Kotlinは `haishinkit/build/scene-interop/`。他SDK生成の固定入力と戻り入力は、それぞれ既存テストの資源ディレクトリーに保存。公式サイト草稿の `specs/scene/fixtures/` に配布候補4ファイルとPNGを集約。
-
-| ファイル | バイト数 | SHA-256 |
+| ファイル | バイト数 | SHA-256（検証記録用） |
 | --- | ---: | --- |
-| kotlin-rights-shared.scene | 1401 | `7dc8147070f95eac2690436203ae987aef26f3edee0ae783a8c46e068a0025a5` |
-| kotlin-rights-working.scene | 1568 | `8494d09b9bda3b6f489e43674f7b8f5ee8c7f69a0f47784e553d684a35739363` |
+| kotlin-rights.scene | 2511 | `9af1f48e8f951fbd7fe56bf716221458c7d30c97597313f6c785bec8d84d27d1` |
 | scene-rights.png | 70 | `2e9e614a233d1845c927cdda9175ec8bdf3929c242f4d2ad97a90547bf19974e` |
-| swift-rights-shared.scene | 2512 | `def8706e495a18c29e788903fd41ca995dd023c44e29aa4b0f0885d950539109` |
-| swift-rights-working.scene | 2634 | `eb0b47c98e1bfb25f0433fe96f386a9287f227d79e8753238edde5ba5c022336` |
+| swift-rights.scene | 5175 | `9d1659b0511cf33ff8d38d80b68761f55b75916db886f35b1afd4de054e26bab` |
 
-## 共通案に対する初期実装の制約
+このSHA-256表は再現確認用で、.sceneの読み込み時検証・改変検知機能ではない。
 
-ワイヤーフィールドは共通案のまま。未知の権利構造は保持不能なまま上書きせず、明示拒否する。未知SPDX文字列や独自URL/条件は保持し、許可を推論しない。
+## RFC形式の仕様草稿
 
-PNG共有の最初のプロファイルは、画像ノードIDと台帳IDの一致、sourceとmediaPathの完全一致を要求する。空elementsのscreen/containerと葉image/placeholderだけを扱う。未知ノードだけでなくtext/videoや画像の子ツリーも、安全に含める規則が未実装なので共有では明示失敗する。作業用では未知ノードを保持する。
+IETF RFCXML一般テンプレート（https://authors.ietf.org/en/templates-and-schemas）を使用し、英語・日本語のRFCXMLを正本にした。正式なRFC番号やIETF提出・承認を主張せず、未公開プロジェクト草稿と明示。
+Abstract、Status of This Memo、番号付き仕様、要件用語、Security Considerations、IANA Considerations、規範的/参考文献を含む。シーン著作者・ライセンス、全素材保持、Flutter旧版の対応範囲、他SDKとの実ファイル相互試験が未実施であることも記載。
 
-公開URLは資格情報・query・fragmentのないHTTPSのみ。公開文字列のパス・URLも保守的に拒否する。任意の自由文が私的証憑かどうかを自動判定する機能はないため、台帳へは公開クレジットのみを渡す。法的適合を保証しない。権利台帳のない従来素材はunknownで、appBundlingは別宣言。
+xml2rfc 3.31.0の標準スキーマ検証・HTML生成が両言語で成功。再生成は `XML2RFC=xml2rfc ruby specs/scene/render.rb`。RFC生成物にプロジェクト内の移動リンクのみ追加する。localhostで両ページのHTTP 200と実表示、相互リンク、ローカル素材・XMLリンク、節アンカー、JSON例、非公開パス非混入を確認した。サイトのルート・言語構成・本番ナビ・サイトマップは変更していない。
 
-既存サンプルUIは非空台帳を保持できないため、取り込みを明示拒否する。ライブラリー経由の0.2.0読み込みは可能。
+## 今回行わないこと・未検証
 
-## 技術文書草稿
-
-公式静的サイト専用ブランチの `/specs/scene/index.html` に英語版、`review-ja.html` に日本語確認稿。既存CSSを利用し、根のURL/言語構成/ナビ/サイトマップを変更していない。localhostでHTTP 200、英語/日本語の描画、相互リンクとローカル素材リンクの存在を確認。未公開草稿・noindexを明示。生成APIリファレンスへの重複仕様追加を目的にせず、承認後に参照リンクへ集約する候補。
-
-## 未検証
-
-- Swift全review lane、Kotlin全モジュール全テスト、実機iOS/Android描画、全プラットフォームの見た目一致。
-- text/video等の共有プロファイルと、サンプルの権利編集・共有UI。
-- 他SDK、公開配信、実素材の法的適合。ネットワーク配信の相互接続は今回の保存形式変更の対象外。
-- 外部公開・本番ナビ反映。英語仕様と日本語確認稿の確認待ち。
+- 書き換え検知・ハッシュ台帳・電子署名は、ユーザーの指定により次版以降へ延期。ZIPを解凍して素材を変更し再圧縮した場合の検知や、原作者の内容保証は行わない。CRCは破損検査であり真正性保証ではない。
+- DRM、改変防止、再配布制限の強制、法的適合保証。
+- 実PAG/Lottieの描画・再生、外部画像/フォントの自動収集、OS間の見た目一致。
+- Swift全review lane、Kotlin全モジュール全テスト、実機iOS/Android、Flutterアプリ経由の台帳保持、他SDKとの実ファイル相互試験。
+- サンプルの権利編集UI。既存サンプルは非空素材台帳またはscene付き入力を明示拒否し、情報消失を防ぐ。
+- 公開・push・PR・マージ・Studioへのインストールは行っていない。
