@@ -103,3 +103,11 @@ Swift/Kotlinそれぞれproviderオブジェクトから生成した時計画像
 
 DocC、Dokka、英日RFCXMLの再生成が成功。ローカルブラウザーで仕様表示を確認。フルCI・実機描画・アプリUI統合は未実施。改ざん検知は引き続き次版以降。公開・push・PRは実施していない。
 
+
+## 2026-12-09 PR前の最終検証
+
+Swift実行コード `81c0ccec` の関連44テスト、外部公開モジュールを利用するproviderサンプル、macOS取り込みアダプター、DocC生成が成功。Kotlin実行コード `d7a01548` の関連42テスト、ktlint、Dokka生成が成功した。独立レビュー3回の指摘を反映し、最終回後の修正は回帰テストで検証したが、追加の独立レビューは行っていない。
+
+最終修正には、既存APIシグネチャの維持、UTF-8／結合文字の扱い、未知権利の厳密デコード、エンコード後の上限検査、大きなJSONの非破壊保存、Kotlinの子要素の位置・親追従サイズ保持を含む。重複JSONキー、およびNFC正規化後に衝突するelementsキーは対応範囲外と仕様に明記した。
+
+SwiftとKotlinの最終公開APIで実際の.sceneを読み込み・再保存し、ルートJSON・台帳・全media bytes（Lottie JSONもbytes比較）・CREDITSの一致を再確認。タイマーprovider生成物も既存添付.sceneと展開後一致。端末での描画、アプリのimport→edit→export、PAG/Lottie再生、フルCIは未検証。
