@@ -54,10 +54,6 @@ jobs:
         if: steps.review.outcome == 'success' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         env:
           DANGER_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Scan rename destinations as added files so the privacy plugin never opens the old path.
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: diff.renames
-          GIT_CONFIG_VALUE_0: 'false'
         run: bundle exec danger --verbose --danger_id=danger --dangerfile=Dangerfile
 
   macos-sample:

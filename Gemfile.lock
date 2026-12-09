@@ -1,6 +1,6 @@
 GIT
   remote: https://github.com/shogo4405/danger-privacymanifest
-  revision: 64757a8dd2d121a7996738d1cbc58fdfc0b297a8
+  revision: 83ca68df7f30c3278f82988211b952e579160ed3
   specs:
     danger-privacymanifest (0.0.1)
       danger-plugin-api (~> 1.0)
