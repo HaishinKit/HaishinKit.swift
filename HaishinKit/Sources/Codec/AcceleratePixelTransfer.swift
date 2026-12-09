@@ -21,6 +21,11 @@ final class AcceleratePixelTransfer: PixelTransfer {
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         let outputBounds = CGRect(x: 0, y: 0, width: destination.width, height: destination.height)
         guard width.isMultiple(of: 2), height.isMultiple(of: 2) else { throw VideoCodecError.invalidInput }
+        let transferFunction = CVBufferCopyAttachment(source, kCVImageBufferTransferFunctionKey, nil) as? String
+        guard transferFunction != kCVImageBufferTransferFunction_ITU_R_2100_HLG as String,
+              transferFunction != kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String else {
+            throw VideoCodecError.invalidInput
+        }
         let (inputRect, outputRect) = try regions(source, bounds: bounds, output: outputBounds)
 
         if inputRect == bounds && outputRect == outputBounds && bounds.size == outputBounds.size {
@@ -30,19 +35,29 @@ final class AcceleratePixelTransfer: PixelTransfer {
             try scale(planar, from: inputRect, to: destination, in: outputRect, outputBounds: outputBounds)
         }
         CVBufferPropagateAttachments(source, destination)
+        // These keys describe the converted image even when the input marks them as nonpropagating.
+        for key in [kCVImageBufferColorPrimariesKey, kCVImageBufferYCbCrMatrixKey, kCVImageBufferGammaLevelKey] {
+            if let value = CVBufferCopyAttachment(source, key, nil) {
+                CVBufferSetAttachment(destination, key, value, .shouldPropagate)
+            }
+        }
+        if let transferFunction {
+            CVBufferSetAttachment(destination, kCVImageBufferTransferFunctionKey, transferFunction as CFString, .shouldPropagate)
+        }
         if source.pixelFormatType == kCVPixelFormatType_32BGRA {
             CVBufferSetAttachment(destination, kCVImageBufferYCbCrMatrixKey, bgraMatrix(source), .shouldPropagate)
         }
         switch scalingMode {
         case .normal:
-            if bounds.size != outputBounds.size {
-                scaleAttachments(source, to: destination, bounds: bounds, output: outputBounds)
-            }
+            scaleAttachments(source, to: destination, bounds: bounds, output: outputBounds)
         case .cropSourceToCleanAperture:
             CVBufferRemoveAttachment(destination, kCVImageBufferCleanApertureKey)
             CVBufferRemoveAttachment(destination, kCVImageBufferPixelAspectRatioKey)
         case .trim, .letterbox:
             CVBufferRemoveAttachment(destination, kCVImageBufferCleanApertureKey)
+            if let ratio = CVBufferCopyAttachment(source, kCVImageBufferPixelAspectRatioKey, nil) {
+                CVBufferSetAttachment(destination, kCVImageBufferPixelAspectRatioKey, ratio, .shouldPropagate)
+            }
         }
     }
 
