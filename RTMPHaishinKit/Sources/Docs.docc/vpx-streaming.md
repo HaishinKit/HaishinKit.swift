@@ -51,8 +51,8 @@ Explicit Core Media color extensions take precedence when supplied; unambiguous 
 signals can fill fields omitted by the container. Fields with no recognized source remain unset;
 this is metadata propagation, without pixel conversion or tone mapping.
 
-The registered input adapter converts/scales BGRA, NV12 and I420 on iOS/tvOS 16+ and macOS 12+.
-iOS/tvOS 15 require prepared video-range I420 at the configured size. Software encoding runs
+The registered input adapter converts and scales BGRA, NV12 and I420 with VideoToolbox where available
+and defaults to Accelerate on iOS/tvOS 15. Accelerate requires even input dimensions. Software encoding runs
 synchronously on the stream's processing executor; choose settings appropriate for the device.
 
 VPX encoder output includes a version-1 `vpcC` atom (version/flags plus the VP configuration record).

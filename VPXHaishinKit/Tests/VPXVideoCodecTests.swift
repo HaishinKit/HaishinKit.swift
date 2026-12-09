@@ -133,7 +133,7 @@ import VPXHaishinKit
     @Test
     func registeredStrategiesRoundTripThroughTheCommonInterface() async throws {
         let registry = VideoCodecRegistry()
-        try await registry.register(VPXVideoCodecFactory())
+        try await registry.register(VPXVideoCodecFactory(pixelTransferStrategy: .accelerate))
         for type: VideoCodecType in [.vp8, .vp9] {
             var configuration = VideoCodecConfiguration(videoSize: .init(width: 64, height: 48), bitRate: 300_000)
             let encoder = try await registry.make(type, operation: .encode, configuration: configuration)
@@ -141,11 +141,7 @@ import VPXHaishinKit
             let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
             for index in 0..<4 {
                 if index == 2 { configuration.bitRate = 500_000; try await encoder.update(configuration) }
-                if #available(iOS 16.0, tvOS 16.0, *) {
-                    try await encoder.append(frame(index: index, width: index == 0 ? 128 : 64, height: index == 0 ? 96 : 48, bgra: index == 0))
-                } else {
-                    try await encoder.append(frame(index: index))
-                }
+                try await encoder.append(frame(index: index, width: index == 0 ? 128 : 64, height: index == 0 ? 96 : 48, bgra: index == 0))
             }
             try await encoder.finish()
             let packets = await read.value
@@ -180,11 +176,7 @@ import VPXHaishinKit
             let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
             outgoing.startRunning()
             for index in 0..<4 {
-                if #available(iOS 16.0, tvOS 16.0, *) {
-                    outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true))
-                } else {
-                    outgoing.append(video: try frame(index: index))
-                }
+                outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true))
             }
             let statistics = try #require(outgoing.videoEncodingStatistics)
             outgoing.stopRunning()

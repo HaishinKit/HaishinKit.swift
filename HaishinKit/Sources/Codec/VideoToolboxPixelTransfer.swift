@@ -3,7 +3,7 @@ import CoreVideo
 import VideoToolbox
 
 @available(iOS 16, tvOS 16, *)
-final class NativeVideoCodecPixelTransfer: VideoCodecPixelTransfer {
+final class VideoToolboxPixelTransfer: PixelTransfer {
     private let session: VTPixelTransferSession
     init(scalingMode: VideoCodecSettings.ScalingMode) throws {
         var result: VTPixelTransferSession?
