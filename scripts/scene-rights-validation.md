@@ -72,3 +72,21 @@ xml2rfc 3.31.0の標準スキーマ検証・HTML生成が両言語で成功。�
 - Swift全review lane、Kotlin全モジュール全テスト、実機iOS/Android、Flutterアプリ経由の台帳保持、他SDKとの実ファイル相互試験。
 - サンプルの権利編集UI。既存サンプルは非空素材台帳またはscene付き入力を明示拒否し、情報消失を防ぐ。
 - 公開・push・PR・マージ・Studioへのインストールは行っていない。
+
+
+## カスタムTimerScreenObjectの添付例（2026-12-09 追記）
+
+- Swiftサンプル・テスト: `05d516a54fba41aaa4ce8cd7c9e1050dd5de8d7a`
+- Kotlinテスト: `604eead46c62820d927e7d1090ba07787afb3a6a`
+- 保存形式のコア実装に変更はない。既存APIで任意ノードと同梱素材を保持することを具体例で確認した。
+- `custom-timers.scene` は13863バイト、SHA-256 `6a61e392d74e752b71d7e727b2233a2beaf18d173737b7ddb90a8e0d255de1b8`（再現確認用）。
+
+`example.timer`型の2ノードにcountdown/countupを記録し、両者が`clockImage: media/clock.png`と`clockAssetId: clock-face`を共有する。停止状態、時間設定、サイズ・配置、シーン著作者と画像の台帳を含む。時計は外部画像やフォントを用いず生成した96×96 PNG。リポジトリーのBSD-3-Clauseライセンス本文を台帳に含め、宣言値はunknownでも画像を保持する。
+
+生成手順は固定Xcodeを使い、ScreenObjectSnapshot.swift、SceneFile.swift、SceneRights.swiftと`scripts/generate_custom_timer_scene.swift`をxcrun swiftc -parse-as-libraryでコンパイルし、生成ツールへ出力ディレクトリーとLICENSE.mdを渡す。最終ファイルはサイトのfixtures、Swift/Kotlin双方のテスト資源へ同一内容で保存した。
+
+追加後の対象テストはSwift28件、Kotlin30件が成功。両SDKで未知タイマーの不可視オブジェクト化・snapshot再取得を通して元の設定が残り、読み込んだresources/rightsを渡して再保存すると時計PNGも残ることを確認した。Kotlinで再保存した実ファイルをSwift公開SceneFile(data:)へ戻し、ノード・台帳・画像の一致を確認。再出力を含め、展開後の全エントリー・JSON・CREDITS・画像バイト列の比較も成功した。
+
+DocC/Dokka生成、英語・日本語RFCXMLの検証とHTML生成に成功。RFC草稿5.1節へ添付リンクとカスタムノードの完全なJSON例を追加し、実表示・節アンカー・素材リンク・ダウンロードのHTTP 200/application/octet-streamを確認した。
+
+任意型の意味や素材収集はカスタム実装が定義する。画像のバイト列をresourcesに明示的に渡す必要があり、台帳のmediaPathだけから取得はしない。このサンプルはタイマーの保存契約を示すもので、SDKにタイマー描画機能を追加したものではない。実行中のタイマーや時計描画の動作、全アプリテストは今回追加で実行していない。公開・push・PR・インストールは行っていない。
