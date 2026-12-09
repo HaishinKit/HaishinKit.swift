@@ -78,7 +78,7 @@ public struct SceneFile: Sendable {
         guard let json = files["scene.json"], json.count <= 4 * 1024 * 1024 else { throw Error.invalidFile }
         var modern = false
         if let manifest = files["manifest.json"] {
-            guard manifest.count <= 65_536,
+            guard manifest.count <= 65_536, String(data: manifest, encoding: .utf8) != nil, !manifest.contains(0),
                 let header = try JSONSerialization.jsonObject(with: manifest) as? [String: Any],
                 header["format"] as? String == "haishinkit.scene" else { throw Error.unsupportedVersion }
             if let version = header["version"] as? String {
@@ -118,7 +118,9 @@ public struct SceneFile: Sendable {
         let json = try encoder.encode(snapshot)
         guard json.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
         var files = ["scene.json": json, "manifest.json": try encoder.encode(Manifest(format: "haishinkit.scene", version: "0.2.0"))]
-        let rightsData = try encoder.encode(rights)
+        let rightsEncoder = JSONEncoder()
+        rightsEncoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let rightsData = try rightsEncoder.encode(rights)
         guard rightsData.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
         files["rights.json"] = rightsData
         if includeCredits {

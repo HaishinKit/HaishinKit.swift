@@ -14,6 +14,19 @@ public struct SceneRights: Codable, Sendable {
         self.assets = assets
         self.scene = scene
     }
+    private enum CodingKeys: String, CodingKey { case assets, scene }
+
+    /// Decodes declarations strictly; unknown fields are errors rather than discarded metadata.
+    /// - Parameter decoder: Decoder containing this declaration.
+    /// - Throws: Unknown fields, invalid declarations or decoding errors.
+    public init(from decoder: any Decoder) throws {
+        try validateSceneRightsKeys(decoder, ["assets", "scene"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        assets = try values.decode([SceneAssetRights].self, forKey: .assets)
+        scene = try values.decodeIfPresent(SceneAttribution.self, forKey: .scene)
+        guard assets.count <= 256, Set(assets.map { Data($0.id.utf8) }).count == assets.count else { throw SceneFile.Error.invalidResource }
+    }
+
 }
 
 /// Authorship and license of the scene composition, distinct from its individual assets.
@@ -50,6 +63,23 @@ public struct SceneAttribution: Codable, Sendable {
         self.credit = credit
         self.modifications = modifications
     }
+    private enum CodingKeys: String, CodingKey { case title, creators, rightsHolders, sourceUrl, license, credit, modifications }
+
+    /// Decodes declarations strictly; unknown fields are errors rather than discarded metadata.
+    /// - Parameter decoder: Decoder containing this declaration.
+    /// - Throws: Unknown fields, invalid declarations or decoding errors.
+    public init(from decoder: any Decoder) throws {
+        try validateSceneRightsKeys(decoder, ["title", "creators", "rightsHolders", "sourceUrl", "license", "credit", "modifications"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decodeIfPresent(String.self, forKey: .title)
+        creators = try values.decodeIfPresent([String].self, forKey: .creators)
+        rightsHolders = try values.decodeIfPresent([String].self, forKey: .rightsHolders)
+        sourceUrl = try values.decodeIfPresent(String.self, forKey: .sourceUrl)
+        license = try values.decodeIfPresent(SceneAssetLicense.self, forKey: .license)
+        credit = try values.decodeIfPresent(String.self, forKey: .credit)
+        modifications = try values.decodeIfPresent(String.self, forKey: .modifications)
+    }
+
 }
 
 /// Public asset declarations. Never store credentials, private evidence or local paths.
@@ -98,6 +128,27 @@ public struct SceneAssetRights: Codable, Sendable, Equatable {
         self.modifications = modifications
         self.permissions = permissions
     }
+    private enum CodingKeys: String, CodingKey { case id, mediaPath, title, creators, rightsHolders, sourceUrl, license, credit, modifications, permissions }
+
+    /// Decodes declarations strictly; unknown fields are errors rather than discarded metadata.
+    /// - Parameter decoder: Decoder containing this declaration.
+    /// - Throws: Unknown fields, invalid declarations or decoding errors.
+    public init(from decoder: any Decoder) throws {
+        try validateSceneRightsKeys(decoder, ["id", "mediaPath", "title", "creators", "rightsHolders", "sourceUrl", "license", "credit", "modifications", "permissions"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        mediaPath = try values.decodeIfPresent(String.self, forKey: .mediaPath)
+        title = try values.decodeIfPresent(String.self, forKey: .title)
+        creators = try values.decodeIfPresent([String].self, forKey: .creators)
+        rightsHolders = try values.decodeIfPresent([String].self, forKey: .rightsHolders)
+        sourceUrl = try values.decodeIfPresent(String.self, forKey: .sourceUrl)
+        license = try values.decodeIfPresent(SceneAssetLicense.self, forKey: .license)
+        credit = try values.decodeIfPresent(String.self, forKey: .credit)
+        modifications = try values.decodeIfPresent(String.self, forKey: .modifications)
+        permissions = try values.decodeIfPresent([String: String].self, forKey: .permissions)
+        guard validSceneAssetDeclaration(self) else { throw SceneFile.Error.invalidResource }
+    }
+
 }
 
 /// Public asset declarations. Never store credentials, private evidence or local paths.
@@ -118,6 +169,19 @@ public struct SceneAssetLicense: Codable, Sendable, Equatable {
         self.url = url
         self.terms = terms
     }
+    private enum CodingKeys: String, CodingKey { case spdxId, url, terms }
+
+    /// Decodes declarations strictly; unknown fields are errors rather than discarded metadata.
+    /// - Parameter decoder: Decoder containing this declaration.
+    /// - Throws: Unknown fields, invalid declarations or decoding errors.
+    public init(from decoder: any Decoder) throws {
+        try validateSceneRightsKeys(decoder, ["spdxId", "url", "terms"])
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        spdxId = try values.decodeIfPresent(String.self, forKey: .spdxId)
+        url = try values.decodeIfPresent(String.self, forKey: .url)
+        terms = try values.decodeIfPresent(String.self, forKey: .terms)
+    }
+
 }
 
 extension SceneRights {
@@ -151,11 +215,10 @@ extension SceneRights {
     }
 
     func validate(resources: [String: Data]) throws {
-        // Use the same strict decoder for programmatically supplied declarations.
-        _ = try SceneRights(data: JSONEncoder().encode(self))
         guard assets.count <= 256, Set(assets.map { Data($0.id.utf8) }).count == assets.count,
             assets.allSatisfy({ !$0.id.isEmpty }) else { throw SceneFile.Error.invalidResource }
         for asset in assets {
+            guard validSceneAssetDeclaration(asset) else { throw SceneFile.Error.invalidResource }
             if let path = asset.mediaPath {
                 guard path.utf8.starts(with: "media/".utf8), resources.keys.contains(where: { $0.utf8.elementsEqual(path.utf8.dropFirst(6)) }) else { throw SceneFile.Error.invalidResource }
             }
@@ -176,4 +239,23 @@ extension SceneRights {
         }
         return ([sceneCredit].compactMap { $0 } + assetCredits).joined(separator: "\n\n")
     }
+}
+
+private struct SceneRightsJSONKey: CodingKey {
+    let stringValue: String
+    let intValue: Int? = nil
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
+}
+
+private func validateSceneRightsKeys(_ decoder: any Decoder, _ allowed: Set<String>) throws {
+    let values = try decoder.container(keyedBy: SceneRightsJSONKey.self)
+    guard Set(values.allKeys.map(\.stringValue)).isSubset(of: allowed) else { throw SceneFile.Error.invalidResource }
+}
+
+private func validSceneAssetDeclaration(_ asset: SceneAssetRights) -> Bool {
+    !asset.id.isEmpty && (asset.permissions?.allSatisfy { key, value in
+        ["liveStreaming", "monetizedStreaming", "archive", "templateRedistribution", "appBundling"].contains(key)
+            && ["allowed", "denied", "unknown", "conditional"].contains(value)
+    } ?? true)
 }

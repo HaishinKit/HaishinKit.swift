@@ -147,7 +147,9 @@ import Testing
     @Test func rejectsOversizedFormattedRightsBeforeSaving() throws {
         let rights = SceneRights(assets: [.init(id: "a", title: String(repeating: "x", count: 4_194_250))])
         let file = try SceneFile(snapshot: .init(type: "container", id: "empty", size: .init(width: 1, height: 1)), rights: rights)
-        #expect(throws: SceneFile.Error.sizeLimitExceeded) { try file.encoded() }
+        #expect(try SceneFile(data: file.encoded()).rights.assets[0].title == rights.assets[0].title)
+        let oversized = try SceneFile(snapshot: file.snapshot, rights: .init(assets: [.init(id: "a", title: String(repeating: "x", count: 4_194_304))]))
+        #expect(throws: SceneFile.Error.sizeLimitExceeded) { try oversized.encoded() }
     }
 
     @Test func resourceReferencesRequireExactUnicodeSpelling() throws {
@@ -175,7 +177,22 @@ import Testing
         #expect(restored.rights.assets[0].mediaPath == "media/" + name)
     }
 
+    @Test func slashHeavyLedgerAndGenericDecodingPreserveDeclarations() throws {
+        let terms = String(repeating: "/", count: 2_100_000)
+        let data = Data(("{\"assets\":[{\"id\":\"a\",\"license\":{\"terms\":\"" + terms + "\"}}]}").utf8)
+        let rights = try SceneRights(data: data)
+        let file = try SceneFile(snapshot: .init(type: "container", id: "empty", size: .init(width: 1, height: 1)), rights: rights)
+        #expect(try SceneFile(data: file.encoded()).rights.assets[0].license?.terms == terms)
+        for json in [#"{"assets":[],"future":true}"#, #"{}"#,
+            #"{"assets":[],"scene":{"future":true}}"#,
+            #"{"assets":[{"id":"a","license":{"future":true}}]}"#,
+            #"{"assets":[{"id":"a","permissions":{"future":"allowed"}}]}"#] {
+            #expect(throws: (any Error).self) { try JSONDecoder().decode(SceneRights.self, from: Data(json.utf8)) }
+        }
+    }
+
     @Test func writesInteropFixture() throws {
+
 
 
 
