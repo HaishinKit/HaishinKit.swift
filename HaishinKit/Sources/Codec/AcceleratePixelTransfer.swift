@@ -1,7 +1,7 @@
 import Accelerate
 import CoreVideo
 
-final class VImageVideoCodecPixelTransfer: VideoCodecPixelTransfer {
+final class AcceleratePixelTransfer: PixelTransfer {
     private static let flags = vImage_Flags(kvImageNoFlags)
     private static let bgraOrder: [UInt8] = [3, 2, 1, 0]
     private static let lumaTable = (0...255).map { UInt8(16 + ($0 * 219 + 127) / 255) }

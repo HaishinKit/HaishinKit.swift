@@ -32,7 +32,7 @@ public final class VideoCodecInputConverter {
         }
     }
 
-    private let transfer: (any VideoCodecPixelTransfer)?
+    private let transfer: (any PixelTransfer)?
     private let pool: CVPixelBufferPool
     private let size: CGSize
 
@@ -64,12 +64,12 @@ public final class VideoCodecInputConverter {
         switch strategy {
         case .videoToolbox:
             if #available(iOS 16, tvOS 16, *) {
-                transfer = try NativeVideoCodecPixelTransfer(scalingMode: scalingMode)
+                transfer = try VideoToolboxPixelTransfer(scalingMode: scalingMode)
             } else {
                 transfer = nil
             }
         case .vImage:
-            transfer = VImageVideoCodecPixelTransfer(scalingMode: scalingMode)
+            transfer = AcceleratePixelTransfer(scalingMode: scalingMode)
         }
         var result: CVPixelBufferPool?
         let attributes: [CFString: Any] = [kCVPixelBufferWidthKey: Int(videoSize.width), kCVPixelBufferHeightKey: Int(videoSize.height),
