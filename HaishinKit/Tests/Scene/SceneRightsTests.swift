@@ -156,13 +156,28 @@ import Testing
             try SceneFile(snapshot: .init(type: "container", id: "empty", size: .init(width: 1, height: 1)),
                 resources: resources, rights: .init(assets: [.init(id: "a", mediaPath: "media/e\u{301}.png")]))
         }
-        #expect(throws: (any Error).self) {
-            try SceneFile(snapshot: .init(type: "image", id: "image", size: .init(width: 1, height: 1),
-                elements: ["source": "media/e\u{301}.png"]), resources: resources)
-        }
+    }
+
+    @Test func assetIDsUseExactUTF8Spelling() throws {
+        let file = try SceneFile(snapshot: .init(type: "container", id: "empty", size: .init(width: 1, height: 1)),
+            rights: .init(assets: [.init(id: "é"), .init(id: "e\u{301}")]))
+        let restored = try SceneFile(data: file.encoded())
+        #expect(restored.rights.assets.map { Data($0.id.utf8) } == file.rights.assets.map { Data($0.id.utf8) })
+    }
+
+    @Test func combiningMarkResourceNamesRoundTrip() throws {
+        let name = "\u{301}accent.png"
+        let file = try SceneFile(snapshot: .init(type: "image", id: "image", size: .init(width: 1, height: 1),
+            elements: ["source": "media/" + name]), resources: [name: Data([1])],
+            rights: .init(assets: [.init(id: "accent", mediaPath: "media/" + name)]))
+        let restored = try SceneFile(data: file.encoded())
+        #expect(restored.resources[name] == Data([1]))
+        #expect(restored.rights.assets[0].mediaPath == "media/" + name)
     }
 
     @Test func writesInteropFixture() throws {
+
+
 
 
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/scene-interop")

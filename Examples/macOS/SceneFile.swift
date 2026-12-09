@@ -56,10 +56,10 @@ struct SceneFileDocument: FileDocument, Sendable {
     }
 
     static func mediaName(_ source: String) throws -> String {
-        guard source.hasPrefix("media/"), safeFilename(String(source.dropFirst(6))) else {
+        guard source.utf8.starts(with: "media/".utf8), safeFilename(String(decoding: source.utf8.dropFirst(6), as: UTF8.self)) else {
             throw SceneFileError(message: String(localized: "Media references must point to files inside this scene's media folder."))
         }
-        return String(source.dropFirst(6))
+        return String(decoding: source.utf8.dropFirst(6), as: UTF8.self)
     }
 
     static func validate(_ root: ScreenObjectSnapshot, resources: [String: Data], allowMissingResources: Bool = false) throws {
@@ -241,8 +241,8 @@ enum SceneSnapshotCodec {
 
     static func sources(_ node: ScreenObjectSnapshot) -> Set<String> {
         var result = Set<String>()
-        if ["image", "asset"].contains(node.type), let source = node.elements["source"], source.hasPrefix("media/") {
-            result.insert(String(source.dropFirst(6)))
+        if ["image", "asset"].contains(node.type), let source = node.elements["source"], source.utf8.starts(with: "media/".utf8) {
+            result.insert(String(decoding: source.utf8.dropFirst(6), as: UTF8.self))
         }
         for child in node.children { result.formUnion(sources(child)) }
         return result

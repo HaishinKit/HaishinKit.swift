@@ -13,6 +13,9 @@ Dir.mktmpdir('scene-rights-import') do |directory|
     import HaishinKit
     @main struct Checks {
         static func main() throws {
+            for name in ["../\u{301}escaped", "a/\u{301}b", "a:\u{301}b", "a\\u{301}b"] {
+                precondition(!SceneFileDocument.safeFilename(name))
+            }
             let node = ScreenObjectSnapshot(type: "container", id: "scene", size: .init(width: 640, height: 360))
             let plain = try SceneFile(snapshot: node).encoded()
             _ = try SceneFileDocument(wrapper: FileWrapper(regularFileWithContents: plain))

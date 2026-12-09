@@ -20,7 +20,12 @@ def entries(path)
   names.lines.map(&:chomp).to_h do |name|
     bytes, status = Open3.capture2('/usr/bin/unzip', '-p', path, name)
     abort "Cannot extract #{name}" unless status.success?
-    value = name.end_with?('.json') ? normalize(JSON.parse(bytes)) : bytes.b
+    value = if ['manifest.json', 'scene.json', 'rights.json'].include?(name)
+              parsed = JSON.parse(bytes)
+              name == 'rights.json' ? normalize(parsed) : parsed
+            else
+              bytes.b
+            end
     [name, value]
   end
 end

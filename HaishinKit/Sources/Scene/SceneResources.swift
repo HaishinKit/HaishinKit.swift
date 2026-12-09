@@ -47,9 +47,11 @@ extension SceneFile {
     ) throws -> SceneFile {
         var media: [String: Data] = [:]
         var assets: [SceneAssetRights] = []
-        var byID: [String: SceneAssetRights] = [:]
+        var byID: [Data: SceneAssetRights] = [:]
         var visited = Set<ObjectIdentifier>()
         var total = 0
+        let declarationEncoder = JSONEncoder()
+        declarationEncoder.outputFormatting = [.sortedKeys]
         func mergeMedia(_ contribution: [String: Data]) throws {
             for (name, bytes) in contribution {
                 if let existing = media[name] {
@@ -63,8 +65,8 @@ extension SceneFile {
             }
         }
         for asset in rights.assets {
-            guard byID[asset.id] == nil else { throw Error.invalidResource }
-            byID[asset.id] = asset
+            guard byID[Data(asset.id.utf8)] == nil else { throw Error.invalidResource }
+            byID[Data(asset.id.utf8)] = asset
             assets.append(asset)
         }
         try mergeMedia(resources)
@@ -74,10 +76,10 @@ extension SceneFile {
                 let contribution = try provider.sceneResources()
                 try mergeMedia(contribution.resources)
                 for asset in contribution.assets {
-                    if let existing = byID[asset.id] {
-                        guard existing.id.utf8.elementsEqual(asset.id.utf8), existing == asset else { throw Error.invalidResource }
+                    if let existing = byID[Data(asset.id.utf8)] {
+                        guard try declarationEncoder.encode(existing) == declarationEncoder.encode(asset) else { throw Error.invalidResource }
                     } else {
-                        byID[asset.id] = asset
+                        byID[Data(asset.id.utf8)] = asset
                         assets.append(asset)
                     }
                 }

@@ -51,8 +51,8 @@ public struct SceneFile: Sendable {
             if node.type == "image" || node.type == "asset" {
                 let source = node.elements["source"] ?? ""
                 if !(node.type == "image" && source.hasPrefix("data:")) {
-                    guard source.hasPrefix("media/"), Self.isResourceName(String(source.dropFirst(6))),
-                        resources.keys.contains(where: { $0.utf8.elementsEqual(source.dropFirst(6).utf8) })
+                    guard source.utf8.starts(with: "media/".utf8), Self.isResourceName(String(decoding: source.utf8.dropFirst(6), as: UTF8.self)),
+                        resources[String(decoding: source.utf8.dropFirst(6), as: UTF8.self)] != nil
                     else { throw Error.invalidResource }
                 }
             }
@@ -99,8 +99,8 @@ public struct SceneFile: Sendable {
         let rights = try files["rights.json"].map { try SceneRights(data: $0) } ?? SceneRights()
         var resources: [String: Data] = [:]
         for (path, contents) in files where path != "scene.json" && path != "manifest.json" && path != "rights.json" && path != "CREDITS.txt" {
-            guard path.hasPrefix("media/"), Self.isResourceName(String(path.dropFirst(6))) else { throw Error.invalidResource }
-            resources[String(path.dropFirst(6))] = contents
+            guard path.utf8.starts(with: "media/".utf8), Self.isResourceName(String(decoding: path.utf8.dropFirst(6), as: UTF8.self)) else { throw Error.invalidResource }
+            resources[String(decoding: path.utf8.dropFirst(6), as: UTF8.self)] = contents
         }
         try self.init(snapshot: JSONDecoder().decode(ScreenObjectSnapshot.self, from: json), resources: resources, rights: rights)
     }

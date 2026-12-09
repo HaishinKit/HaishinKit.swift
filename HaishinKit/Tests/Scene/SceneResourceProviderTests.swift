@@ -41,7 +41,16 @@ import Testing
         #expect(throws: (any Error).self) { try SceneFile.capture(root) }
     }
 
+    @Test func rejectsDifferentUnicodeSpellingsInDuplicateDeclarations() throws {
+        let root = Timer("root", contribution: .init(assets: [.init(id: "a", mediaPath: "media/e\u{301}.png")]))
+        #expect(throws: (any Error).self) {
+            try SceneFile.capture(root, resources: ["é.png": Data([1])],
+                rights: .init(assets: [.init(id: "a", mediaPath: "media/é.png")]))
+        }
+    }
+
     @Test func collectsNestedProvidersAndPreservesBaseContent() throws {
+
 
         let packet = contribution(try clock())
         let first = Timer("first", contribution: packet)

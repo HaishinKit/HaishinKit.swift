@@ -146,18 +146,18 @@ extension SceneRights {
             }
         }
         self = try JSONDecoder().decode(Self.self, from: data)
-        guard self.assets.count <= 256, Set(self.assets.map(\.id)).count == self.assets.count, self.assets.allSatisfy({ !$0.id.isEmpty })
+        guard self.assets.count <= 256, Set(self.assets.map { Data($0.id.utf8) }).count == self.assets.count, self.assets.allSatisfy({ !$0.id.isEmpty })
         else { throw SceneFile.Error.invalidResource }
     }
 
     func validate(resources: [String: Data]) throws {
         // Use the same strict decoder for programmatically supplied declarations.
         _ = try SceneRights(data: JSONEncoder().encode(self))
-        guard assets.count <= 256, Set(assets.map(\.id)).count == assets.count,
+        guard assets.count <= 256, Set(assets.map { Data($0.id.utf8) }).count == assets.count,
             assets.allSatisfy({ !$0.id.isEmpty }) else { throw SceneFile.Error.invalidResource }
         for asset in assets {
             if let path = asset.mediaPath {
-                guard path.hasPrefix("media/"), resources.keys.contains(where: { $0.utf8.elementsEqual(path.dropFirst(6).utf8) }) else { throw SceneFile.Error.invalidResource }
+                guard path.utf8.starts(with: "media/".utf8), resources.keys.contains(where: { $0.utf8.elementsEqual(path.utf8.dropFirst(6)) }) else { throw SceneFile.Error.invalidResource }
             }
         }
     }
