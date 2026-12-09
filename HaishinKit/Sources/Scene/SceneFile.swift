@@ -31,7 +31,7 @@ public struct SceneFile: Sendable {
     ///   - resources: At most 256 flat filenames, totaling at most 128 MiB.
     ///   - rights: Public declarations; asset IDs must be unique and media paths must exist.
     /// - Throws: Validation, size or JSON encoding errors. No legal permission is inferred.
-    public init(snapshot: ScreenObjectSnapshot, resources: [String: Data] = [:], rights: SceneRights = .init()) throws {
+    public init(snapshot: ScreenObjectSnapshot, resources: [String: Data] = [:], rights: SceneRights) throws {
         try rights.validate(resources: resources)
         guard Set(resources.keys.map { $0.precomposedStringWithCanonicalMapping.lowercased().uppercased().lowercased().precomposedStringWithCanonicalMapping }).count == resources.count else { throw Error.invalidResource }
         guard resources.count <= 256, resources.keys.allSatisfy(Self.isResourceName) else { throw Error.invalidResource }
@@ -64,7 +64,17 @@ public struct SceneFile: Sendable {
         self.rights = rights
     }
 
+    /// Creates a portable scene with an empty rights ledger, preserving the original initializer signature.
+    /// - Parameters:
+    ///   - snapshot: Scene hierarchy to retain.
+    ///   - resources: Named media bytes, without the media/ prefix.
+    /// - Throws: Invalid media, references or size limits.
+    public init(snapshot: ScreenObjectSnapshot, resources: [String: Data] = [:]) throws {
+        try self.init(snapshot: snapshot, resources: resources, rights: .init())
+    }
+
     /// Reads a 0.2.0 or legacy portable ZIP, or a standalone snapshot JSON without external media.
+
     /// - Parameter data: ZIP or UTF-8 JSON bytes. Legacy permissions default to unknown.
     /// - Throws: Unsupported versions, unknown rights, corrupt archives, invalid media or size errors.
     /// Decoding errors also propagate. Preserve rejected input rather than overwriting it.
@@ -111,11 +121,15 @@ public struct SceneFile: Sendable {
     /// - Parameter includeCredits: Generate UTF-8 public credits from the ledger.
     /// - Returns: ZIP bytes containing the snapshot, manifest, ledger and resources.
     /// - Throws: A validation or size limit error.
-    public func encoded(includeCredits: Bool = false) throws -> Data {
+    public func encoded(includeCredits: Bool) throws -> Data {
         try rights.validate(resources: resources)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let json = try encoder.encode(snapshot)
+        var json = try encoder.encode(snapshot)
+        if json.count > 4 * 1024 * 1024 {
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            json = try encoder.encode(snapshot)
+        }
         guard json.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
         var files = ["scene.json": json, "manifest.json": try encoder.encode(Manifest(format: "haishinkit.scene", version: "0.2.0"))]
         let rightsEncoder = JSONEncoder()
@@ -132,7 +146,13 @@ public struct SceneFile: Sendable {
         return try SceneZIP.write(files)
     }
 
+    /// Saves all supplied media and rights without generating credits, preserving the original method signature.
+    /// - Returns: Portable 0.2.0 ZIP bytes.
+    /// - Throws: A validation or size limit error.
+    public func encoded() throws -> Data { try encoded(includeCredits: false) }
+
     private struct Manifest: Codable {
+
         let format: String
         let version: String
     }

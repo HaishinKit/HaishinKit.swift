@@ -15,7 +15,23 @@ import Testing
             ])
     }
 
+    @Test func originalFunctionReferencesRemainUsable() throws {
+        let make: (ScreenObjectSnapshot, [String: Data]) throws -> SceneFile = SceneFile.init(snapshot:resources:)
+        let file = try make(snapshot(), [:])
+        let save: () throws -> Data = file.encoded
+        #expect(try SceneFile(data: save()).snapshot.id == file.snapshot.id)
+    }
+
+    @Test func compactFallbackPreservesLargeCustomSnapshot() throws {
+        let value = String(repeating: "/", count: 2_100_000)
+        let file = try SceneFile(snapshot: .init(type: "custom", id: "large", size: .init(width: 1, height: 1),
+            elements: ["custom": value]))
+        #expect(try SceneFile(data: file.encoded()).snapshot.elements["custom"] == value)
+    }
+
     @Test func portableArchiveKeepsSnapshotAndOpaqueResources() throws {
+
+
         let original = try SceneFile(snapshot: snapshot(), resources: ["opaque.bin": Data([0, 1, 2, 3])])
         let encoded = try original.encoded()
         #expect(encoded.prefix(4) == Data([0x50, 0x4b, 0x03, 0x04]))
