@@ -754,6 +754,16 @@
         }
       }
     },
+    "Couldn't publish to the second destination. Check its URL, key, and encoder settings.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信先に接続できませんでした。URL、キー、エンコーダー設定を確認してください。"
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "ja": {
@@ -980,6 +990,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "有効なポートを持つHTTPまたはHTTPSのベースURLを入力してください。認証情報、パス、クエリは含めないでください。"
+          }
+        }
+      }
+    },
+    "Enter an RTMP or RTMPS server URL and stream key.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMP または RTMPS のサーバーURLとストリームキーを入力してください。"
           }
         }
       }
@@ -1927,6 +1947,26 @@
         }
       }
     },
+    "Second destination": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信先"
+          }
+        }
+      }
+    },
+    "Send the same video and audio to another RTMP or RTMPS server.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同じ映像と音声を別の RTMP または RTMPS サーバーに送ります。"
+          }
+        }
+      }
+    },
     "SRT RX %.0f kbps · RTT %.1f ms · Lost packets %d": {
       "extractionState": "manual",
       "localizations": {
@@ -2278,6 +2318,16 @@
         }
       }
     },
+    "Start second output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信を開始"
+          }
+        }
+      }
+    },
     "Stop playback": {
       "localizations": {
         "ja": {
@@ -2294,6 +2344,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "配信停止"
+          }
+        }
+      }
+    },
+    "Stop second output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信を停止"
           }
         }
       }
@@ -2434,6 +2494,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "接続が中断されました。接続先を確認して、もう一度お試しください。"
+          }
+        }
+      }
+    },
+    "The primary destination already uses this endpoint.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この接続先は1つ目の配信先ですでに使われています。"
+          }
+        }
+      }
+    },
+    "The second destination already uses this endpoint.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この接続先は2つ目の配信先ですでに使われています。"
+          }
+        }
+      }
+    },
+    "The second destination disconnected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2つ目の配信先との接続が切れました。"
           }
         }
       }
@@ -4009,6 +4099,286 @@
           "stringUnit": {
             "state": "translated",
             "value": "選択した音声入力を接続できませんでした。"
+          }
+        }
+      }
+    },
+    "Use RTMP/RTMPS with a key, a complete SRT caller URL, or a complete HTTP/HTTPS WHIP URL. WHIP authentication is not configured by this sample.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMP/RTMPSのURLとキー、SRT callerの完全URL、またはHTTP/HTTPSのWHIP完全URLを入力してください。このサンプルではWHIP認証を設定できません。"
+          }
+        }
+      }
+    },
+    "SRT requires H.264 or HEVC. WHIP requires H.264 in this sample. Select a compatible video codec before publishing.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRTにはH.264またはHEVC、このサンプルのWHIPにはH.264が必要です。配信前に対応する映像コーデックを選択してください。"
+          }
+        }
+      }
+    },
+    "RTMP/RTMPS + key, SRT caller URL (AAC), or WHIP URL (Opus). WHIP authentication is not configured by this sample.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMP/RTMPS＋キー、SRT caller URL（AAC）、WHIP URL（Opus）に対応。このサンプルではWHIP認証を設定できません。"
+          }
+        }
+      }
+    },
+    "SRT uses AAC and supports H.264/HEVC. WHIP uses Opus and H.264; enter the complete URL. SRT listener and WHIP authentication are not supported by this sample.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRTはAACとH.264/HEVC、WHIPはOpusとH.264に対応。完全なURLを入力してください。このサンプルはSRT listenerとWHIP認証には対応していません。"
+          }
+        }
+      }
+    },
+    "Audio format applies to RTMP/RTMPS. SRT uses AAC; WHIP uses Opus.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声形式の設定はRTMP/RTMPSに適用します。SRTはAAC、WHIPはOpusを使います。"
+          }
+        }
+      }
+    },
+    "Another output already uses this endpoint.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の出力がこの配信先を使用しています。"
+          }
+        }
+      }
+    },
+    "Couldn't publish this output. Check its URL and encoder settings.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この出力を配信できませんでした。URLとエンコーダー設定を確認してください。"
+          }
+        }
+      }
+    },
+    "This output disconnected.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この出力の接続が切断されました。"
+          }
+        }
+      }
+    },
+    "Stop all outputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべての配信を停止"
+          }
+        }
+      }
+    },
+    "Each output encodes independently. More outputs increase CPU, GPU, and network use.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力ごとに個別にエンコードします。出力数に応じてCPU・GPU・通信の使用量が増えます。"
+          }
+        }
+      }
+    },
+    "Add output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先を追加"
+          }
+        }
+      }
+    },
+    "Output %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力 %lld"
+          }
+        }
+      }
+    },
+    "Independent connection and encoder": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続とエンコーダーを個別に設定"
+          }
+        }
+      }
+    },
+    "Remove output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先を削除"
+          }
+        }
+      }
+    },
+    "Stop output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この配信を停止"
+          }
+        }
+      }
+    },
+    "Start output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この配信を開始"
+          }
+        }
+      }
+    },
+    "Output frame rate": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力フレームレート"
+          }
+        }
+      }
+    },
+    "Output FPS is capped by the shared source frame rate.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力FPSの上限は共有ソースのフレームレートです。"
+          }
+        }
+      }
+    },
+    "SRT uses AAC and H.264/HEVC. WHIP uses Opus and H.264. Use complete SRT caller or WHIP URLs. SRT listener and WHIP authentication are not supported.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRTはAACとH.264/HEVC、WHIPはOpusとH.264を使います。SRT caller・WHIPは完全URLを入力してください。SRT listenerとWHIP認証には対応していません。"
+          }
+        }
+      }
+    },
+    "Mixer HDR is shared. Each output codec must match its dynamic range.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミキサーHDRは共有設定です。各出力のコーデックをダイナミックレンジに合わせてください。"
+          }
+        }
+      }
+    },
+    "Active outputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中の出力"
+          }
+        }
+      }
+    },
+    "These defaults initialize the first output when Publish opens. Configure each output in Publish.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信画面を開いたときに最初の出力へ適用する初期値です。各出力の設定は配信画面で変更できます。"
+          }
+        }
+      }
+    },
+    "Uses the evaluation codec and the first output video bitrate at 640 × 360, 15 fps. AV1/VP8/VP9 require an IVF-capable VQMetrix receiver.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "評価コーデックと最初の出力の映像ビットレートを使い、640×360・15fpsで比較します。AV1/VP8/VP9にはIVF対応のVQMetrix受信側が必要です。"
+          }
+        }
+      }
+    },
+    "Stop live outputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中の出力を停止"
+          }
+        }
+      }
+    },
+    "Connection attempts cannot always be canceled. Stop this output after it connects, or leave Publish to stop sending media.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続待機は中断できない場合があります。接続完了後に停止するか、配信画面を離れると映像・音声の送信を停止できます。"
+          }
+        }
+      }
+    },
+    "RTMP outputs use AAC or Opus. Other saved audio formats initialize as AAC.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RTMP出力はAACまたはOpusを使います。それ以外の保存済み音声形式はAACで初期化します。"
+          }
+        }
+      }
+    },
+    "Wait for the first output to stop before applying a publish preset.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信プリセットを適用する前に、最初の出力が停止するまで待ってください。"
+          }
+        }
+      }
+    },
+    "First publish output: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最初の配信先：%@"
           }
         }
       }

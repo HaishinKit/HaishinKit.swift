@@ -6,9 +6,12 @@ final class AOMCodec: VideoCodecConvertible {
     private let scalingMode: VideoCodecSettings.ScalingMode
     private let encoder: AOMVideoEncoder?
     private let decoder: AOMVideoDecoder?
-    init(operation: VideoCodecOperation, configuration: VideoCodecConfiguration) throws {
+    init(operation: VideoCodecOperation, configuration: VideoCodecConfiguration,
+         pixelTransferStrategy: VideoCodecInputConverter.Strategy) throws {
         scalingMode = configuration.scalingMode
-        converter = operation == .encode ? try VideoCodecInputConverter(videoSize: configuration.videoSize, scalingMode: configuration.scalingMode) : nil
+        converter = operation == .encode ? try VideoCodecInputConverter(
+            videoSize: configuration.videoSize, scalingMode: configuration.scalingMode, strategy: pixelTransferStrategy
+        ) : nil
         encoder = operation == .encode ? try AOMVideoEncoder(settings: configuration.aomSettings) : nil
         decoder = operation == .decode ? try AOMVideoDecoder() : nil
     }

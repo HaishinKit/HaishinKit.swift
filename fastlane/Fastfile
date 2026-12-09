@@ -68,6 +68,7 @@ lane :review do
   Dir.chdir('..') do
     FileUtils.mkdir_p('test-results')
     sh 'swift test --xunit-output test-results/tests.xml'
+    sh 'ruby Examples/Tests/pag_project_generation_test.rb'
     sh 'ruby Examples/Tests/run_screen_capture_tests.rb'
     sh 'swift run --package-path VPXHaishinKit/Tests/Consumer Consumer'
     sh 'swift run --package-path AOMHaishinKit/Tests/Consumer Consumer'

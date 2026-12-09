@@ -96,9 +96,10 @@ output consumption: this low-level sequence buffers output and does not implemen
 
 ## Software input and settings
 
-Registered AOM/VPX adapters accept 8-bit SDR BGRA, NV12 or video-range I420 samples. They convert and
-scale to the configured even I420 dimensions with VideoToolbox pixel transfer on iOS/tvOS 16 and later and macOS 12 and later. On iOS/tvOS 15, input must already be video-range I420 at the configured dimensions. Already matching
-I420 input avoids conversion. The standalone encoders keep their original caller-prepared-I420
+Registered AOM/VPX adapters accept 8-bit SDR BGRA, NV12 or video-range I420 samples. By default, they
+convert and scale to the configured even I420 dimensions with VideoToolbox pixel transfer where
+available and Accelerate on iOS/tvOS 15. Accelerate requires even input dimensions. Matching
+I420 input avoids conversion. The standalone encoders keep their caller-prepared-I420
 contract. HDR and other input pixel formats are rejected; this adapter does not tone map or add
 high-bit-depth software encoding. The common VideoToolbox factory's default encoding profiles
 are 8-bit SDR as well. The existing profileLevel-based VideoToolbox path retains its HDR settings.

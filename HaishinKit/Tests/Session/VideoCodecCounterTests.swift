@@ -144,10 +144,10 @@ import Testing
         var buffer: CVPixelBuffer?
         #expect(CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer) == noErr)
         let image = try #require(buffer)
-        #expect(CVPixelBufferGetWidth(image) == width)
-        #expect(CVPixelBufferGetHeight(image) == height)
+        #expect(image.width == width)
+        #expect(image.height == height)
         CVPixelBufferLockBaseAddress(image, [])
-        if let base = CVPixelBufferGetBaseAddress(image) { memset(base, 0, CVPixelBufferGetBytesPerRow(image) * CVPixelBufferGetHeight(image)) }
+        if let base = image.baseAddress { memset(base, 0, image.bytesPerRow * image.height) }
         CVPixelBufferUnlockBaseAddress(image, [])
         var format: CMFormatDescription?
         #expect(CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image, formatDescriptionOut: &format) == noErr)

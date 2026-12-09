@@ -38,7 +38,7 @@ public final class Screen: ScreenObjectContainerConvertible {
                 return
             }
             renderer.bounds = .init(origin: .zero, size: size)
-            CVPixelBufferPoolCreate(nil, nil, dynamicRangeMode.makePixelBufferAttributes(size), &pixelBufferPool)
+            updatePixelBufferPool()
         }
     }
 
@@ -78,7 +78,7 @@ public final class Screen: ScreenObjectContainerConvertible {
                 return
             }
             renderer = ScreenRendererByGPU(dynamicRangeMode: dynamicRangeMode)
-            CVPixelBufferPoolCreate(nil, nil, dynamicRangeMode.makePixelBufferAttributes(size), &pixelBufferPool)
+            updatePixelBufferPool()
         }
     }
     private(set) var renderer: (any ScreenRenderer) = ScreenRendererByGPU(dynamicRangeMode: .sdr) {
@@ -97,17 +97,13 @@ public final class Screen: ScreenObjectContainerConvertible {
     private var videoCaptureLatency: TimeInterval = 0.0
     private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
-    private var pixelBufferPool: CVPixelBufferPool? {
-        didSet {
-            outputFormat = nil
-        }
-    }
+    private let pixelBufferPool = PixelBufferPool()
     private var presentationTimeStamp: CMTime = .zero
 
     /// Creates a screen object.
     public init() {
         try? addChild(videoTrackScreenObject)
-        CVPixelBufferPoolCreate(nil, nil, dynamicRangeMode.makePixelBufferAttributes(size), &pixelBufferPool)
+        updatePixelBufferPool()
     }
 
     /// Adds the specified screen object as a child of the current screen object container.
@@ -143,13 +139,16 @@ public final class Screen: ScreenObjectContainerConvertible {
         }
     }
 
+    private func updatePixelBufferPool() {
+        outputFormat = nil
+        try? pixelBufferPool.setAttributes(dynamicRangeMode.makePixelBufferAttributes(size))
+    }
+
     func makeSampleBuffer(_ updateFrame: DisplayLinkTime) -> CMSampleBuffer? {
         defer {
             targetTimestamp = updateFrame.targetTimestamp
         }
-        var pixelBuffer: CVPixelBuffer?
-        pixelBufferPool?.createPixelBuffer(&pixelBuffer)
-        guard let pixelBuffer else {
+        guard let pixelBuffer = try? pixelBufferPool.makePixelBuffer() else {
             return nil
         }
         dynamicRangeMode.attach(pixelBuffer)

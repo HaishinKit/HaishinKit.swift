@@ -44,9 +44,9 @@ composition-time field; an initial PTS of zero is accepted. Generated metadata u
 
 ## Input requirements
 
-The registered AOM adapter encodes 8-bit SDR. On iOS/tvOS 16+ and macOS 12+, it converts and scales
-BGRA, NV12 or I420 to the configured even dimensions. iOS/tvOS 15 require caller-prepared video-range
-I420 at the configured size. HDR/high-bit-depth software encoding and tone mapping are unsupported.
+The registered AOM adapter converts and scales 8-bit SDR BGRA, NV12 or I420 to the configured even
+dimensions. It defaults to VideoToolbox where available and Accelerate on iOS/tvOS 15.
+Accelerate requires even input dimensions. HDR/high-bit-depth software encoding and tone mapping are unsupported.
 Software encoding is synchronous on the stream's processing executor; choose resolution, frame rate
 and bitrate appropriate for the device. Pace input to its timestamps for live publishing.
 

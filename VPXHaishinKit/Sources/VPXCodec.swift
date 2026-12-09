@@ -7,10 +7,13 @@ final class VPXCodec: VideoCodecConvertible {
     private let scalingMode: VideoCodecSettings.ScalingMode
     private let encoder: VPXVideoEncoder?
     private let decoder: VPXVideoDecoder?
-    init(format: VPXVideoCodecSettings.Format, operation: VideoCodecOperation, configuration: VideoCodecConfiguration) throws {
+    init(format: VPXVideoCodecSettings.Format, operation: VideoCodecOperation, configuration: VideoCodecConfiguration,
+         pixelTransferStrategy: VideoCodecInputConverter.Strategy) throws {
         self.format = format
         scalingMode = configuration.scalingMode
-        converter = operation == .encode ? try VideoCodecInputConverter(videoSize: configuration.videoSize, scalingMode: configuration.scalingMode) : nil
+        converter = operation == .encode ? try VideoCodecInputConverter(
+            videoSize: configuration.videoSize, scalingMode: configuration.scalingMode, strategy: pixelTransferStrategy
+        ) : nil
         encoder = operation == .encode ? try VPXVideoEncoder(settings: configuration.vpxSettings(format)) : nil
         decoder = operation == .decode ? try VPXVideoDecoder(format: format) : nil
     }

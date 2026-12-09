@@ -14,6 +14,11 @@ struct SampleLicenseButton: View {
                             NavigationLink(String(localized: "Software codecs", table: "SampleLicenses")) {
                                 SoftwareCodecLicenseView()
                             }
+                            #if canImport(PAGHaishinKit)
+                            NavigationLink("PAG") {
+                                ScrollView { Text(verbatim: pagNotices).textSelection(.enabled).padding() }
+                            }
+                            #endif
                             Text("8-bit Cat · Yaamin Mohamed").font(.headline)
                             #if !os(tvOS)
                             Link("LottieFiles", destination: URL(string: "https://lottiefiles.com/free-animation/8-bit-cat-BSlQH8qg6q")!)
@@ -40,6 +45,13 @@ struct SampleLicenseButton: View {
                 }
             }
     }
+
+    #if canImport(PAGHaishinKit)
+    private var pagNotices: String {
+        guard let url = Bundle.main.url(forResource: "PAGNotices.generated", withExtension: "txt") else { return "Missing PAG notices" }
+        return (try? String(contentsOf: url, encoding: .utf8)) ?? "Missing PAG notices"
+    }
+    #endif
 
     private var licenseText: String {
         guard let url = Bundle.main.url(forResource: "LottieSampleLicense", withExtension: "txt"),

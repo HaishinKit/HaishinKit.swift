@@ -45,6 +45,9 @@ struct SceneEditorView: View {
     @ObservedObject var model: SceneEditorModel
     @State private var importKind: StudioLayer.Kind = .image
     @State private var importing = false
+    #if canImport(PAGHaishinKit)
+    @State private var importingPAG = false
+    #endif
     @State private var deletingScene = false
     @State private var importingScene = false
     @State private var exportingScene = false
@@ -122,6 +125,9 @@ struct SceneEditorView: View {
                             importKind = .image
                             importing = true
                         }
+                        #if canImport(PAGHaishinKit)
+                        Button("PAG…", systemImage: "film.stack") { importingPAG = true }
+                        #endif
                         Button(String(localized: "Video file…"), systemImage: "film") {
                             importKind = .video
                             importing = true
@@ -132,11 +138,22 @@ struct SceneEditorView: View {
                 }
                 ScrollView {
                     VStack(spacing: 4) {
-                        if model.scene.layers.isEmpty {
+                        if model.isSceneEmpty {
                             Text(String(localized: "Add an object to compose this scene.")).font(.callout).foregroundStyle(
                                 .secondary
                             ).padding(12)
                         }
+                        #if canImport(PAGHaishinKit)
+                        if let filename = model.pagFilename {
+                            HStack {
+                                Button(filename) { model.selectedObjectID = model.pagID }
+                                Spacer()
+                                Button(role: .destructive) { model.removePAG() } label: { Image(systemName: "trash") }
+                                    .accessibilityLabel("Delete object")
+                            }
+                            Text(SamplePAGFile.persistenceMessage).font(.caption).foregroundStyle(.secondary)
+                        }
+                        #endif
                         ForEach(model.scene.layers.reversed()) { layer in
                             HStack(spacing: 8) {
                                 Button {
@@ -200,6 +217,14 @@ struct SceneEditorView: View {
         .disabled(model.busy)
         .onAppear { sceneName = model.scene.name }
         .onChange(of: model.selectedSceneID) { _, _ in sceneName = model.scene.name }
+        #if canImport(PAGHaishinKit)
+        .fileImporter(isPresented: $importingPAG, allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url): model.addPAG(url)
+            case .failure(let error): model.errorMessage = error.localizedDescription
+            }
+        }
+        #endif
         .fileImporter(
             isPresented: $importing, allowedContentTypes: importKind == .image ? [.image] : [.movie]
         ) { result in
@@ -306,7 +331,15 @@ struct SceneObjectInspector: View {
                 Text(String(localized: "Use Return or Apply to save changes. Drag objects to move; drag the bottom-right handle to resize."))
                     .font(.caption).foregroundStyle(.secondary)
             } else {
+                #if canImport(PAGHaishinKit)
+                if let id = model.pagID, model.selectedObjectID == id {
+                    Text(SamplePAGFile.editingMessage).font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text(String(localized: "Select an object in the list or preview.")).font(.callout).foregroundStyle(.secondary)
+                }
+                #else
                 Text(String(localized: "Select an object in the list or preview.")).font(.callout).foregroundStyle(.secondary)
+                #endif
             }
         }
         .onAppear { draft = model.selectedLayer; baseline = model.selectedLayer }

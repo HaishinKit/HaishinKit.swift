@@ -22,7 +22,7 @@ final class TVMediaProbe: ObservableObject, StreamOutput, MediaMixerOutput {
     nonisolated func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) { observe(video) }
     nonisolated private func observe(_ buffer: CMSampleBuffer) {
         guard let format = buffer.formatDescription else { return }
-        let size = CMVideoFormatDescriptionGetDimensions(format)
+        let size = format.dimensions
         Task { @MainActor in
             self.videoDescription = "\(size.width) × \(size.height)"
             self.videoFrames += 1

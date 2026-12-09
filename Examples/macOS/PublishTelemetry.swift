@@ -62,32 +62,12 @@ actor PublishTelemetry: StreamBitRateStrategy {
 
 struct PublishMetricsPanel: View {
     @ObservedObject var model: PublishViewModel
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 24) { metrics }
-                VStack(alignment: .leading, spacing: 12) { metrics }
-            }
-            Text(model.activeEncodingDescription ?? String(localized: "Encoder settings below apply when you start publishing."))
-                .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    @ViewBuilder private var metrics: some View {
-        metric(String(localized: "Measured TX"), model.networkReport.map { "\($0.currentBytesOutPerSecond * 8 / 1000) kbps" } ?? "—")
-        metric(String(localized: "Target video"), "\(model.videoBitRate / 1000) kbps")
-        metric(String(localized: "Output FPS"), model.measuredFPS.map { String($0) } ?? "—")
-        metric(String(localized: "Send queue"), model.networkReport.map { "\($0.currentQueueBytesOut / 1024) KB" } ?? "—")
-    }
-
-    private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.system(.body, design: .monospaced).weight(.medium))
-        }
+        HStack {
+            Text(String(localized: "Active outputs"))
+            Spacer()
+            Text("\(model.destinations.filter { $0.state == .open }.count) / \(model.destinations.count)")
+                .monospacedDigit()
+        }.padding(16).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 }

@@ -186,7 +186,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
                     do { try await Task.sleep(for: .seconds(1)) } catch { return }
                     guard let self, let capture, self.captures[id] === capture else { return }
                     guard let frame = capture.latestFrame else { continue }
-                    let now = CMClockGetTime(CMClockGetHostTimeClock())
+                    let now = CMClock.hostTimeClock.time
                     guard now.seconds - frame.presentationTimeStamp.seconds >= 0.5,
                           let refresh = Self.retimed(frame, at: now) else { continue }
                     await mixer.append(refresh, track: track)
@@ -306,7 +306,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
         CVPixelBufferUnlockBaseAddress(pixel, [])
         var format: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixel, formatDescriptionOut: &format) == noErr, let format else { return nil }
-        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()), decodeTimeStamp: .invalid)
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClock.hostTimeClock.time, decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixel, formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample) == noErr else { return nil }
         return sample

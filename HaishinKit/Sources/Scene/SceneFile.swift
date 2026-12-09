@@ -1,15 +1,38 @@
 import Foundation
+import CoreFoundation
 import zlib
 
 /// A portable scene file: ZIP entries `scene.json`, `manifest.json`, and `media/<filename>`.
 /// The JSON uses the public `ScreenObjectSnapshot` serialization format.
 public struct SceneFile: Sendable {
-    public enum Error: Swift.Error { case invalidFile, unsupportedVersion, invalidResource, sizeLimitExceeded }
+    /// Validation failures when reading or saving a scene.
+    public enum Error: Swift.Error {
+        /// Corrupt ZIP, missing required entry or malformed archive structure.
+        case invalidFile
+        /// The manifest format or version is not supported; the input must not be overwritten.
+        case unsupportedVersion
+        /// Invalid resource, unknown rights declaration or unsupported rights data.
+        case invalidResource
+        /// A JSON, archive or resource byte limit was exceeded.
+        case sizeLimitExceeded
+    }
+    /// Maximum combined uncompressed media size, in bytes (128 MiB).
     public static let maximumResourceBytes = 128 * 1024 * 1024
+    /// Portable scene hierarchy, with matching local media URLs converted to relative paths.
     public let snapshot: ScreenObjectSnapshot
+    /// Packaged media bytes keyed by flat filename, without the media/ prefix.
     public let resources: [String: Data]
+    /// Public attribution ledger. Missing permissions are unknown, never permission to share.
+    public let rights: SceneRights
 
-    public init(snapshot: ScreenObjectSnapshot, resources: [String: Data] = [:]) throws {
+    /// Creates a validated portable scene; missing declarations remain unknown.
+    /// - Parameters:
+    ///   - snapshot: Scene hierarchy; no renderer or device is required.
+    ///   - resources: At most 256 flat filenames, totaling at most 128 MiB.
+    ///   - rights: Public declarations; asset IDs must be unique and media paths must exist.
+    /// - Throws: Validation, size or JSON encoding errors. No legal permission is inferred.
+    public init(snapshot: ScreenObjectSnapshot, resources: [String: Data] = [:], rights: SceneRights) throws {
+        try rights.validate(resources: resources)
         guard Set(resources.keys.map { $0.precomposedStringWithCanonicalMapping.lowercased().uppercased().lowercased().precomposedStringWithCanonicalMapping }).count == resources.count else { throw Error.invalidResource }
         guard resources.count <= 256, resources.keys.allSatisfy(Self.isResourceName) else { throw Error.invalidResource }
         guard resources.values.reduce(0, { $0 + $1.count }) <= Self.maximumResourceBytes else { throw Error.sizeLimitExceeded }
@@ -28,8 +51,8 @@ public struct SceneFile: Sendable {
             if node.type == "image" || node.type == "asset" {
                 let source = node.elements["source"] ?? ""
                 if !(node.type == "image" && source.hasPrefix("data:")) {
-                    guard source.hasPrefix("media/"), Self.isResourceName(String(source.dropFirst(6))),
-                        resources[String(source.dropFirst(6))] != nil
+                    guard source.utf8.starts(with: "media/".utf8), Self.isResourceName(String(decoding: source.utf8.dropFirst(6), as: UTF8.self)),
+                        resources[String(decoding: source.utf8.dropFirst(6), as: UTF8.self)] != nil
                     else { throw Error.invalidResource }
                 }
             }
@@ -38,9 +61,23 @@ public struct SceneFile: Sendable {
         try validate(snapshot)
         self.snapshot = snapshot
         self.resources = resources
+        self.rights = rights
     }
 
-    /// Reads a portable ZIP, or a standalone snapshot JSON when no media files are required.
+    /// Creates a portable scene with an empty rights ledger, preserving the original initializer signature.
+    /// - Parameters:
+    ///   - snapshot: Scene hierarchy to retain.
+    ///   - resources: Named media bytes, without the media/ prefix.
+    /// - Throws: Invalid media, references or size limits.
+    public init(snapshot: ScreenObjectSnapshot, resources: [String: Data] = [:]) throws {
+        try self.init(snapshot: snapshot, resources: resources, rights: .init())
+    }
+
+    /// Reads a 0.2.0 or legacy portable ZIP, or a standalone snapshot JSON without external media.
+
+    /// - Parameter data: ZIP or UTF-8 JSON bytes. Legacy permissions default to unknown.
+    /// - Throws: Unsupported versions, unknown rights, corrupt archives, invalid media or size errors.
+    /// Decoding errors also propagate. Preserve rejected input rather than overwriting it.
     public init(data: Data) throws {
         if data.prefix(2) != Data([0x50, 0x4b]) {
             guard data.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
@@ -49,36 +86,79 @@ public struct SceneFile: Sendable {
         }
         let files = try SceneZIP.read(data)
         guard let json = files["scene.json"], json.count <= 4 * 1024 * 1024 else { throw Error.invalidFile }
+        var modern = false
         if let manifest = files["manifest.json"] {
-            guard manifest.count <= 65_536 else { throw Error.invalidFile }
-            let header = try JSONDecoder().decode(Manifest.self, from: manifest)
-            guard header.format == "haishinkit.scene", header.version == 1 else { throw Error.unsupportedVersion }
+            guard manifest.count <= 65_536, String(data: manifest, encoding: .utf8) != nil, !manifest.contains(0),
+                let header = try JSONSerialization.jsonObject(with: manifest) as? [String: Any],
+                header["format"] as? String == "haishinkit.scene" else { throw Error.unsupportedVersion }
+            if let version = header["version"] as? String {
+                guard version == "0.2.0" else { throw Error.unsupportedVersion }
+                modern = true
+            } else {
+                guard let version = header["version"] as? NSNumber,
+                    CFGetTypeID(version) != CFBooleanGetTypeID(), version.stringValue == "1",
+                    !["d", "f"].contains(String(cString: version.objCType))
+                else { throw Error.unsupportedVersion }
+            }
         }
+        if modern {
+            guard files["rights.json"] != nil, String(data: json, encoding: .utf8) != nil, !json.contains(0)
+            else { throw Error.invalidFile }
+        }
+        if let credits = files["CREDITS.txt"], credits.count > 4 * 1024 * 1024 { throw Error.sizeLimitExceeded }
+        let rights = try files["rights.json"].map { try SceneRights(data: $0) } ?? SceneRights()
         var resources: [String: Data] = [:]
-        for (path, contents) in files where path != "scene.json" && path != "manifest.json" {
-            guard path.hasPrefix("media/"), Self.isResourceName(String(path.dropFirst(6))) else { throw Error.invalidResource }
-            resources[String(path.dropFirst(6))] = contents
+        for (path, contents) in files where path != "scene.json" && path != "manifest.json" && path != "rights.json" && path != "CREDITS.txt" {
+            guard path.utf8.starts(with: "media/".utf8), Self.isResourceName(String(decoding: path.utf8.dropFirst(6), as: UTF8.self)) else { throw Error.invalidResource }
+            resources[String(decoding: path.utf8.dropFirst(6), as: UTF8.self)] = contents
         }
-        try self.init(snapshot: JSONDecoder().decode(ScreenObjectSnapshot.self, from: json), resources: resources)
+        try self.init(snapshot: JSONDecoder().decode(ScreenObjectSnapshot.self, from: json), resources: resources, rights: rights)
     }
 
-    public func encoded() throws -> Data {
+    /// Saves a portable 0.2.0 scene, preserving all supplied media, nodes and rights.
+    /// Permission declarations never filter resources or replace nodes. PAG, Lottie and
+    /// unsupported media are retained as bytes; playback support is a separate concern.
+    /// - Parameter includeCredits: Generate UTF-8 public credits from the ledger.
+    /// - Returns: ZIP bytes containing the snapshot, manifest, ledger and resources.
+    /// - Throws: A validation or size limit error.
+    public func encoded(includeCredits: Bool) throws -> Data {
+        try rights.validate(resources: resources)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let json = try encoder.encode(snapshot)
+        var json = try encoder.encode(snapshot)
+        if json.count > 4 * 1024 * 1024 {
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            json = try encoder.encode(snapshot)
+        }
         guard json.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
-        var files = ["scene.json": json, "manifest.json": try encoder.encode(Manifest(format: "haishinkit.scene", version: 1))]
+        var files = ["scene.json": json, "manifest.json": try encoder.encode(Manifest(format: "haishinkit.scene", version: "0.2.0"))]
+        let rightsEncoder = JSONEncoder()
+        rightsEncoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let rightsData = try rightsEncoder.encode(rights)
+        guard rightsData.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
+        files["rights.json"] = rightsData
+        if includeCredits {
+            let credits = Data(rights.credits.utf8)
+            guard credits.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
+            files["CREDITS.txt"] = credits
+        }
         for (name, data) in resources { files["media/" + name] = data }
         return try SceneZIP.write(files)
     }
 
+    /// Saves all supplied media and rights without generating credits, preserving the original method signature.
+    /// - Returns: Portable 0.2.0 ZIP bytes.
+    /// - Throws: A validation or size limit error.
+    public func encoded() throws -> Data { try encoded(includeCredits: false) }
+
     private struct Manifest: Codable {
+
         let format: String
-        let version: Int
+        let version: String
     }
     private static func isResourceName(_ value: String) -> Bool {
-        !value.isEmpty && value != "." && value != ".." && !value.contains("/") && !value.contains("\\") && !value.contains(":")
-            && !value.contains("\0")
+        !value.isEmpty && value != "." && value != ".." && !value.utf8.contains(47) && !value.utf8.contains(92) && !value.utf8.contains(58)
+            && !value.utf8.contains(0)
     }
 }
 
@@ -176,8 +256,8 @@ private enum SceneZIP {
             guard flags & 1 == 0, method == 0 || method == 8, next <= end, total <= maximumBytes,
                 data.get16(cursor + 34) == 0, data.get32(cursor + 38) >> 16 & 0xf000 != 0xa000,
                 let name = String(data: data.segment(cursor + 46, nameSize), encoding: .utf8),
-                !name.hasPrefix("/"), !name.contains("\\"), !name.contains("\0"),
-                !name.split(separator: "/").contains(".."), files[name] == nil,
+                !name.utf8.starts(with: [47]), !name.utf8.contains(92), !name.utf8.contains(0),
+                !name.utf8.split(separator: 47).contains(where: { Array($0) == [46, 46] }), files[name] == nil,
                 local + 30 <= centralStart, data.get32(local) == 0x0403_4b50, data.get16(local + 6) & 1 == 0,
                 data.get16(local + 8) == method
             else { throw SceneFile.Error.invalidFile }

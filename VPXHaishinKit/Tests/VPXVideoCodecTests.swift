@@ -23,7 +23,7 @@ import VPXHaishinKit
             #expect(packets.count == 4)
             let first = try #require(packets.first)
             #expect(try bytes(first) == firstBytes)
-            #expect(CMFormatDescriptionGetMediaSubType(try #require(first.formatDescription)) == format.codecType)
+            #expect(try #require(first.formatDescription).mediaSubType.rawValue == format.codecType)
             #expect(first.sampleAttachments[0][.notSync] == nil)
             #expect(packets.dropFirst().contains { $0.sampleAttachments[0][.notSync] != nil })
             #expect(throws: VPXVideoCodecError.self) { try encoder.encode(frame(index: 4)) }
@@ -32,13 +32,13 @@ import VPXHaishinKit
             #expect(frames.count == packets.count)
             for (index, sample) in frames.enumerated() {
                 let pixel = try #require(sample.imageBuffer)
-                #expect(CVPixelBufferGetWidth(pixel) == 64 && CVPixelBufferGetHeight(pixel) == 48)
+                #expect(pixel.width == 64 && pixel.height == 48)
                 #expect(abs(sample.presentationTimeStamp.seconds - (10 + Double(index) / 30)) < 0.000002)
                 #expect(abs(sample.duration.seconds - 1 / 30.0) < 0.000002)
                 #expect(CVPixelBufferLockBaseAddress(pixel, .readOnly) == kCVReturnSuccess)
-                let y = try #require(CVPixelBufferGetBaseAddressOfPlane(pixel, 0)?.assumingMemoryBound(to: UInt8.self))
+                let y = try #require(pixel.baseAddress(ofPlane: 0)?.assumingMemoryBound(to: UInt8.self))
                 #expect(abs(Int(y.pointee) - (80 + index)) < 12)
-                let uv = try #require(CVPixelBufferGetBaseAddressOfPlane(pixel, 1)?.assumingMemoryBound(to: UInt8.self))
+                let uv = try #require(pixel.baseAddress(ofPlane: 1)?.assumingMemoryBound(to: UInt8.self))
                 #expect(abs(Int(uv[0]) - 96) < 12)
                 #expect(abs(Int(uv[1]) - 160) < 12)
                 CVPixelBufferUnlockBaseAddress(pixel, .readOnly)
@@ -68,8 +68,9 @@ import VPXHaishinKit
         let decoder = try VPXVideoDecoder(format: format)
         let frames = try packets.flatMap { try decoder.decode($0) }
         #expect(frames.count == 3)
-        #expect(CVPixelBufferGetWidth(try #require(frames.first?.imageBuffer)) == 64)
-        #expect(CVPixelBufferGetHeight(try #require(frames.first?.imageBuffer)) == 48)
+        let image = try #require(frames.first?.imageBuffer)
+        #expect(image.width == 64)
+        #expect(image.height == 48)
         let wrong = try VPXVideoDecoder(format: format == .vp8 ? .vp9 : .vp8)
         #expect(throws: VPXVideoCodecError.self) { try wrong.decode(try #require(packets.first)) }
     }
@@ -92,7 +93,7 @@ import VPXHaishinKit
         #expect(throws: VPXVideoCodecError.self) { try decoder.decode(first) }
         let corrupt = try #require(packets.first)
         let block = try #require(corrupt.dataBuffer)
-        let zeros = [UInt8](repeating: 0, count: CMBlockBufferGetDataLength(block))
+        let zeros = [UInt8](repeating: 0, count: block.dataLength)
         #expect(zeros.withUnsafeBytes { CMBlockBufferReplaceDataBytes(with: $0.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: $0.count) } == noErr)
         #expect(throws: VPXVideoCodecError.self) { try decoder.decode(corrupt) }
     }
@@ -123,7 +124,7 @@ import VPXHaishinKit
 
     private func bytes(_ sample: CMSampleBuffer) throws -> Data {
         let block = try #require(sample.dataBuffer)
-        var data = Data(count: CMBlockBufferGetDataLength(block))
+        var data = Data(count: block.dataLength)
         let status = data.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
         #expect(status == noErr)
         return data
@@ -132,7 +133,7 @@ import VPXHaishinKit
     @Test
     func registeredStrategiesRoundTripThroughTheCommonInterface() async throws {
         let registry = VideoCodecRegistry()
-        try await registry.register(VPXVideoCodecFactory())
+        try await registry.register(VPXVideoCodecFactory(pixelTransferStrategy: .accelerate))
         for type: VideoCodecType in [.vp8, .vp9] {
             var configuration = VideoCodecConfiguration(videoSize: .init(width: 64, height: 48), bitRate: 300_000)
             let encoder = try await registry.make(type, operation: .encode, configuration: configuration)
@@ -140,16 +141,12 @@ import VPXHaishinKit
             let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
             for index in 0..<4 {
                 if index == 2 { configuration.bitRate = 500_000; try await encoder.update(configuration) }
-                if #available(iOS 16.0, tvOS 16.0, *) {
-                    try await encoder.append(frame(index: index, width: index == 0 ? 128 : 64, height: index == 0 ? 96 : 48, bgra: index == 0))
-                } else {
-                    try await encoder.append(frame(index: index))
-                }
+                try await encoder.append(frame(index: index, width: index == 0 ? 128 : 64, height: index == 0 ? 96 : 48, bgra: index == 0))
             }
             try await encoder.finish()
             let packets = await read.value
             #expect(packets.count == 4)
-            #expect(packets.allSatisfy { $0.formatDescription.map { CMFormatDescriptionGetMediaSubType($0) == type.rawValue } == true })
+            #expect(packets.allSatisfy { $0.formatDescription.map { $0.mediaSubType.rawValue == type.rawValue } == true })
             let decoder = try await registry.make(type, operation: .decode)
             let decoded = await decoder.outputStream
             let decodedRead = Task { var frames: [CMSampleBuffer] = []; for await sample in decoded { frames.append(sample) }; return frames }
@@ -160,8 +157,8 @@ import VPXHaishinKit
             for (index, sample) in frames.enumerated() {
                 #expect(sample.presentationTimeStamp == packets[index].presentationTimeStamp)
                 let image = try #require(sample.imageBuffer)
-                #expect(CVPixelBufferGetWidth(image) == 64)
-                #expect(CVPixelBufferGetHeight(image) == 48)
+                #expect(image.width == 64)
+                #expect(image.height == 48)
             }
             let separate = try await registry.make(type, operation: .encode, configuration: configuration)
             try await separate.append(frame(index: 0))
@@ -179,11 +176,7 @@ import VPXHaishinKit
             let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
             outgoing.startRunning()
             for index in 0..<4 {
-                if #available(iOS 16.0, tvOS 16.0, *) {
-                    outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true))
-                } else {
-                    outgoing.append(video: try frame(index: index))
-                }
+                outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true))
             }
             let statistics = try #require(outgoing.videoEncodingStatistics)
             outgoing.stopRunning()
@@ -192,7 +185,7 @@ import VPXHaishinKit
             #expect(statistics.totalBytes == packets.reduce(Int64(0)) { $0 + Int64($1.totalSampleSize) })
             #expect(statistics.totalOutputBuffers == Int64(packets.count))
             #expect(outgoing.videoEncodingStatistics == nil)
-            #expect(packets.allSatisfy { $0.formatDescription.map { CMFormatDescriptionGetMediaSubType($0) == codec.rawValue } == true })
+            #expect(packets.allSatisfy { $0.formatDescription.map { $0.mediaSubType.rawValue == codec.rawValue } == true })
             let decoder = try await VideoCodecRegistry.shared.make(codec, operation: .decode)
             let decoded = await decoder.outputStream
             let frames = Task { var values: [CMSampleBuffer] = []; for await sample in decoded { values.append(sample) }; return values }
@@ -200,7 +193,7 @@ import VPXHaishinKit
             try await decoder.finish()
             let values = await frames.value
             #expect(values.count == 4)
-            #expect(values.allSatisfy { $0.imageBuffer.map { CVPixelBufferGetWidth($0) == 64 && CVPixelBufferGetHeight($0) == 48 } == true })
+            #expect(values.allSatisfy { $0.imageBuffer.map { $0.width == 64 && $0.height == 48 } == true })
         }
     }
 
@@ -211,15 +204,15 @@ import VPXHaishinKit
         let image = try #require(pixel)
         #expect(CVPixelBufferLockBaseAddress(image, []) == kCVReturnSuccess)
         if bgra {
-            let base = try #require(CVPixelBufferGetBaseAddress(image)?.assumingMemoryBound(to: UInt8.self))
+            let base = try #require(image.baseAddress?.assumingMemoryBound(to: UInt8.self))
             for row in 0..<height { for col in 0..<width {
-                let p = base.advanced(by: row * CVPixelBufferGetBytesPerRow(image) + col * 4)
+                let p = base.advanced(by: row * image.bytesPerRow + col * 4)
                 p[0] = UInt8(80 + index); p[1] = UInt8(80 + index); p[2] = UInt8(80 + index); p[3] = 255
             } }
         } else {
-            for plane in 0..<CVPixelBufferGetPlaneCount(image) {
-                memset(CVPixelBufferGetBaseAddressOfPlane(image, plane), plane == 0 ? Int32(80 + index) : (plane == 1 ? 96 : 160),
-                    CVPixelBufferGetBytesPerRowOfPlane(image, plane) * CVPixelBufferGetHeightOfPlane(image, plane))
+            for plane in 0..<image.planeCount {
+                memset(image.baseAddress(ofPlane: plane), plane == 0 ? Int32(80 + index) : (plane == 1 ? 96 : 160),
+                    image.bytesPerRow(ofPlane: plane) * image.height(ofPlane: plane))
             }
         }
         CVPixelBufferUnlockBaseAddress(image, [])

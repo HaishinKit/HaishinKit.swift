@@ -58,7 +58,7 @@ import VideoToolbox
         let receivedFormat = try #require(sequence.makeFormatDescription())
         #expect(receivedFormat.isHDR == hdr)
         if hdr {
-            let atoms = try #require(CMFormatDescriptionGetExtension(encodedFormat, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? NSDictionary)
+            let atoms = try #require(encodedFormat.extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] as? NSDictionary)
             let configuration = HEVCDecoderConfigurationRecord(data: try #require(atoms["hvcC"] as? Data))
             #expect(configuration.generalProfileIdc == 2)
             #expect(configuration.bitDepthLumaMinus8 == 2)
@@ -94,13 +94,13 @@ import VideoToolbox
         #expect(decodedFormat.isHDR == hdr)
         if hdr {
             let image = try #require(decoded.imageBuffer)
-            #expect(CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+            #expect(image.pixelFormatType == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
             try expectHLG(decodedFormat)
             #expect(CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess)
             defer {
                 CVPixelBufferUnlockBaseAddress(image, .readOnly)
             }
-            let luma = try #require(CVPixelBufferGetBaseAddressOfPlane(image, 0)).assumingMemoryBound(to: UInt16.self).pointee >> 6
+            let luma = try #require(image.baseAddress(ofPlane: 0)).assumingMemoryBound(to: UInt16.self).pointee >> 6
             #expect(abs(Int(luma) - 900) < 16)
         }
     }
@@ -113,9 +113,9 @@ import VideoToolbox
     }
 
     private func expectHLG(_ format: CMFormatDescription) throws {
-        #expect(CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) as? String == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String)
-        #expect(CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String == kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
-        #expect(CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_YCbCrMatrix) as? String == kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String)
+        #expect(format.extensions[kCMFormatDescriptionExtension_ColorPrimaries] as? String == kCMFormatDescriptionColorPrimaries_ITU_R_2020 as String)
+        #expect(format.extensions[kCMFormatDescriptionExtension_TransferFunction] as? String == kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
+        #expect(format.extensions[kCMFormatDescriptionExtension_YCbCrMatrix] as? String == kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 as String)
     }
 
     private func makeInput(hdr: Bool) throws -> CMSampleBuffer {
@@ -125,9 +125,9 @@ import VideoToolbox
         let pixelBuffer = try #require(image)
         mode.attach(pixelBuffer)
         #expect(CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess)
-        for plane in 0..<CVPixelBufferGetPlaneCount(pixelBuffer) {
-            let address = try #require(CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, plane))
-            let count = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, plane) * CVPixelBufferGetHeightOfPlane(pixelBuffer, plane)
+        for plane in 0..<pixelBuffer.planeCount {
+            let address = try #require(pixelBuffer.baseAddress(ofPlane: plane))
+            let count = pixelBuffer.bytesPerRow(ofPlane: plane) * pixelBuffer.height(ofPlane: plane)
             if hdr {
                 address.assumingMemoryBound(to: UInt16.self).initialize(repeating: (plane == 0 ? 900 : 512) << 6, count: count / 2)
             } else {

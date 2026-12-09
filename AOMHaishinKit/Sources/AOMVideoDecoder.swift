@@ -1,12 +1,13 @@
 import CoreMedia
 import CoreVideo
 import Foundation
+import HaishinKit
 import AOMBridge
 
 /// A synchronous decoder. Returned frames own their pixel storage; calls must be serialized.
 public final class AOMVideoDecoder {
     private var context: OpaquePointer?
-    private var pool: CVPixelBufferPool?
+    private var pool: PixelBufferPool?
     private var dimensions: (width: Int, height: Int, fullRange: Bool)?
 
     /// Creates a decoder for 8-bit AV1 Main-profile packets.
@@ -35,11 +36,11 @@ public final class AOMVideoDecoder {
     public func decode(_ sampleBuffer: CMSampleBuffer) throws -> [CMSampleBuffer] {
         guard let context else { throw AOMVideoCodecError.invalidSession }
         guard let description = sampleBuffer.formatDescription,
-              CMFormatDescriptionGetMediaType(description) == kCMMediaType_Video,
-              CMFormatDescriptionGetMediaSubType(description) == kCMVideoCodecType_AV1,
+              description.mediaType == .video,
+              description.mediaSubType.rawValue == kCMVideoCodecType_AV1,
               sampleBuffer.presentationTimeStamp.isNumeric else { throw AOMVideoCodecError.unsupportedFormat }
         guard let data = sampleBuffer.dataBuffer else { throw AOMVideoCodecError.unsupportedFormat }
-        let count = CMBlockBufferGetDataLength(data)
+        let count = data.dataLength
         guard count > 0, count <= Int(UInt32.max) else { throw AOMVideoCodecError.unsupportedFormat }
         var bytes = [UInt8](repeating: 0, count: count)
         try bytes.withUnsafeMutableBytes { buffer in
@@ -85,30 +86,35 @@ public final class AOMVideoDecoder {
         guard width > 0, height > 0, let sourceY = image.y, let sourceU = image.u, let sourceV = image.v else {
             throw AOMVideoCodecError.unsupportedFormat
         }
-        if dimensions?.width != width || dimensions?.height != height || dimensions?.fullRange != fullRange {
-            let attributes: [CFString: Any] = [
-                kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
-                kCVPixelBufferPixelFormatTypeKey: fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true
-            ]
-            try checkStatus(CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool))
-            dimensions = (width, height, fullRange)
+        let output: CVPixelBuffer
+        do throws(PixelBufferPool.Failure) {
+            if dimensions?.width != width || dimensions?.height != height || dimensions?.fullRange != fullRange {
+                let attributes: [CFString: Any] = [
+                    kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
+                    kCVPixelBufferPixelFormatTypeKey: fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                    kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true
+                ]
+                pool = try PixelBufferPool(pixelBufferAttributes: attributes as CFDictionary)
+                dimensions = (width, height, fullRange)
+            }
+            guard let pool else { throw .missingResult }
+            output = try pool.makePixelBuffer()
+        } catch .coreVideo(let status) {
+            throw AOMVideoCodecError.coreMedia(status)
+        } catch .missingResult {
+            throw AOMVideoCodecError.unsupportedFormat
         }
-        guard let pool else { throw AOMVideoCodecError.unsupportedFormat }
-        var output: CVPixelBuffer?
-        try checkStatus(CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &output))
-        guard let output else { throw AOMVideoCodecError.unsupportedFormat }
         try checkStatus(CVPixelBufferLockBaseAddress(output, []))
         defer { CVPixelBufferUnlockBaseAddress(output, []) }
-        guard let y = CVPixelBufferGetBaseAddressOfPlane(output, 0)?.assumingMemoryBound(to: UInt8.self),
-              let uv = CVPixelBufferGetBaseAddressOfPlane(output, 1)?.assumingMemoryBound(to: UInt8.self) else {
+        guard let y = output.baseAddress(ofPlane: 0)?.assumingMemoryBound(to: UInt8.self),
+              let uv = output.baseAddress(ofPlane: 1)?.assumingMemoryBound(to: UInt8.self) else {
             throw AOMVideoCodecError.unsupportedFormat
         }
         for row in 0..<height {
-            memcpy(y.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(output, 0)), sourceY.advanced(by: row * Int(image.y_stride)), width)
+            memcpy(y.advanced(by: row * output.bytesPerRow(ofPlane: 0)), sourceY.advanced(by: row * Int(image.y_stride)), width)
         }
         for row in 0..<(height + 1) / 2 {
-            let destination = uv.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(output, 1))
+            let destination = uv.advanced(by: row * output.bytesPerRow(ofPlane: 1))
             for col in 0..<(width + 1) / 2 {
                 destination[col * 2] = sourceU[row * Int(image.u_stride) + col]
                 destination[col * 2 + 1] = sourceV[row * Int(image.v_stride) + col]

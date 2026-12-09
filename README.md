@@ -64,6 +64,7 @@ The package declares Swift tools version 6.0. The review and release workflows o
 - Reference implementation app for live streaming `publish` and `playback`.
 - If an issue occurs, please check whether it also happens in the examples app.
 - [System codec inspector](HaishinKit/Sources/Docs.docc/codec-support.md): VideoToolbox and AudioConverter reports in the iOS, macOS, tvOS and visionOS samples.
+- **macOS simultaneous publishing:** Add any number of destinations in **Publish**, each with its own encoder settings and start/stop controls. RTMP/RTMPS uses a URL and key; SRT caller and WHIP use complete URLs. SRT uses AAC with H.264/HEVC; WHIP uses Opus with H.264. SRT listener and WHIP authentication are unsupported in the sample. Outputs encode separately; resource use grows with their number.
 - [Apple TV studio](Examples/tvOS/README.md): Bonjour SRT send/receive, test signals, and Continuity Camera (tvOS 17+).
 
 The macOS example below publishes a test-signal ScreenObject and receives it over SRT, without a camera.
