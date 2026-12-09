@@ -3,12 +3,23 @@ import Combine
 import HaishinKit
 @preconcurrency import Logboard
 import SwiftUI
+import VideoToolbox
 
 @MainActor
 final class PlaybackViewModel: ObservableObject {
     @Published private(set) var readyState: StreamSessionReadyState = .closed
     @Published private(set) var error: Error?
     @Published var hasError = false
+    @Published var superResolutionEnabled = false {
+        didSet { playbackVideoOutput?.isEnabled = superResolutionEnabled }
+    }
+    @Published private(set) var superResolutionUnavailable = false
+    let supportsSuperResolution: Bool = {
+        #if os(iOS)
+        if #available(iOS 26.0, *) { return VTLowLatencySuperResolutionScalerConfiguration.isSupported }
+        #endif
+        return false
+    }()
 
     var friendlyErrorMessage: String {
         guard let error else {
@@ -36,6 +47,7 @@ final class PlaybackViewModel: ObservableObject {
     }
 
     private var view: (any StreamOutput)?
+    private var playbackVideoOutput: PlaybackVideoOutput? { view as? PlaybackVideoOutput }
     private var session: (any StreamSession)?
     private var sessionURL: URL?
     private var stateTask: Task<Void, Never>?
@@ -52,6 +64,11 @@ final class PlaybackViewModel: ObservableObject {
         let generation = sessionGeneration
         dismissError()
         do {
+            if playbackVideoOutput != nil {
+                let stream = await session.stream
+                guard generation == sessionGeneration else { return }
+                playbackVideoOutput?.bind(to: stream)
+            }
             let audioSession = AVAudioSession.sharedInstance()
             if audioSession.category != .playAndRecord {
                 try audioSession.setCategory(.playback)
@@ -77,6 +94,7 @@ final class PlaybackViewModel: ObservableObject {
     }
 
     func stop() async {
+        playbackVideoOutput?.bind(to: nil)
         do {
             try await session?.close()
         } catch {
@@ -92,6 +110,7 @@ final class PlaybackViewModel: ObservableObject {
         stateTask = nil
         let previousSession = session
         let previousView = view
+        playbackVideoOutput?.bind(to: nil)
         session = nil
         sessionURL = nil
         readyState = .closed
@@ -124,7 +143,8 @@ final class PlaybackViewModel: ObservableObject {
                 throw StreamSessionBuilderFactory.Error.illegalArgument
             }
             await candidate.setMaxRetryCount(0)
-            await candidate.stream.attachAudioPlayer(audioPlayer)
+            let stream = await candidate.stream
+            await stream.attachAudioPlayer(audioPlayer)
             guard generation == sessionGeneration else {
                 await candidate.stream.attachAudioPlayer(nil)
                 try? await candidate.close()
@@ -133,9 +153,10 @@ final class PlaybackViewModel: ObservableObject {
             session = candidate
             sessionURL = url
             if let view {
-                await candidate.stream.addOutput(view)
+                playbackVideoOutput?.bind(to: stream)
+                await stream.addOutput(view)
                 if generation != sessionGeneration || self.view !== view {
-                    await candidate.stream.removeOutput(view)
+                    await stream.removeOutput(view)
                 }
             }
             guard generation == sessionGeneration else { return }
@@ -145,9 +166,11 @@ final class PlaybackViewModel: ObservableObject {
                     self.readyState = readyState
                     switch readyState {
                     case .open:
+                        self.playbackVideoOutput?.bind(to: stream)
                         self.dismissError()
                         UIApplication.shared.isIdleTimerDisabled = false
                     default:
+                        if readyState == .closed { self.playbackVideoOutput?.bind(to: nil) }
                         UIApplication.shared.isIdleTimerDisabled = true
                     }
                 }
@@ -162,14 +185,130 @@ final class PlaybackViewModel: ObservableObject {
 
     private func attachView(_ view: some StreamOutput) async {
         let previousView = self.view
-        self.view = view
+        playbackVideoOutput?.bind(to: nil)
+        let output: any StreamOutput
+        if supportsSuperResolution {
+            output = PlaybackVideoOutput(renderer: view, isEnabled: superResolutionEnabled) { [weak self] unavailable in
+                self?.superResolutionUnavailable = unavailable
+            }
+        } else {
+            output = view
+        }
+        self.view = output
         let generation = sessionGeneration
         guard let session else { return }
-        if let previousView { await session.stream.removeOutput(previousView) }
-        guard self.view === view, generation == sessionGeneration else { return }
-        await session.stream.addOutput(view)
-        if self.view !== view || generation != sessionGeneration {
-            await session.stream.removeOutput(view)
+        let stream = await session.stream
+        if let previousView { await stream.removeOutput(previousView) }
+        guard self.view === output, generation == sessionGeneration else { return }
+        playbackVideoOutput?.bind(to: stream)
+        await stream.addOutput(output)
+        if self.view !== output || generation != sessionGeneration {
+            await stream.removeOutput(output)
+        }
+    }
+}
+
+@MainActor
+private final class PlaybackVideoOutput: StreamOutput {
+    let renderer: any StreamOutput
+    var isEnabled: Bool {
+        didSet { if isEnabled != oldValue { reset() } }
+    }
+    private let onFallback: (Bool) -> Void
+    private weak var source: (any StreamConvertible)?
+    private var converter: Any?
+    private var dimensions: CGSize?
+    private var pending: Task<Void, Never>?
+    private var unavailable = false {
+        didSet { if unavailable != oldValue { onFallback(unavailable) } }
+    }
+
+    init(renderer: any StreamOutput, isEnabled: Bool, onFallback: @escaping (Bool) -> Void) {
+        self.renderer = renderer
+        self.isEnabled = isEnabled
+        self.onFallback = onFallback
+    }
+
+    func bind(to stream: (any StreamConvertible)?) {
+        guard source !== stream else { return }
+        reset()
+        source = stream
+    }
+
+    func reset() {
+        pending?.cancel()
+        pending = nil
+        if #available(iOS 26.0, visionOS 26.0, *), let converter = converter as? SuperResolutionSampleBufferConverter {
+            Task { await converter.close() }
+        }
+        converter = nil
+        dimensions = nil
+        unavailable = false
+    }
+
+    nonisolated func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {}
+
+    nonisolated func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {
+        Task { @MainActor [weak self] in
+            guard let self, source === stream else { return }
+            display(video, from: stream)
+        }
+    }
+
+    private func display(_ video: CMSampleBuffer, from stream: some StreamConvertible) {
+        guard isEnabled, #available(iOS 26.0, visionOS 26.0, *), let image = video.imageBuffer else {
+            renderer.stream(stream, didOutput: video)
+            return
+        }
+        let width = CVPixelBufferGetWidth(image)
+        let height = CVPixelBufferGetHeight(image)
+        let size = CGSize(width: width, height: height)
+        if dimensions != size {
+            reset()
+            dimensions = size
+        }
+        guard !unavailable else {
+            renderer.stream(stream, didOutput: video)
+            return
+        }
+        guard let converter = converter as? SuperResolutionSampleBufferConverter else {
+            renderer.stream(stream, didOutput: video)
+            if pending == nil { prepare(width: width, height: height) }
+            return
+        }
+        // Keep only one enhanced frame in flight so processing cannot grow playback latency.
+        guard pending == nil else { return }
+        pending = Task { [weak self] in
+            do {
+                let output = try await converter.convert(video)
+                guard !Task.isCancelled, let self else { return }
+                pending = nil
+                renderer.stream(stream, didOutput: output)
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                pending = nil
+                unavailable = true
+                self.converter = nil
+                renderer.stream(stream, didOutput: video)
+                await converter.close()
+            }
+        }
+    }
+
+    @available(iOS 26.0, visionOS 26.0, *)
+    private func prepare(width: Int, height: Int) {
+        let converter = SuperResolutionSampleBufferConverter()
+        pending = Task { [weak self] in
+            do {
+                try await converter.prepare(width: width, height: height)
+                guard !Task.isCancelled, let self else { await converter.close(); return }
+                pending = nil
+                self.converter = converter
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                pending = nil
+                unavailable = true
+            }
         }
     }
 }
