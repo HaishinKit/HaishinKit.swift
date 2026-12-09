@@ -90,3 +90,16 @@ xml2rfc 3.31.0の標準スキーマ検証・HTML生成が両言語で成功。�
 DocC/Dokka生成、英語・日本語RFCXMLの検証とHTML生成に成功。RFC草稿5.1節へ添付リンクとカスタムノードの完全なJSON例を追加し、実表示・節アンカー・素材リンク・ダウンロードのHTTP 200/application/octet-streamを確認した。
 
 任意型の意味や素材収集はカスタム実装が定義する。画像のバイト列をresourcesに明示的に渡す必要があり、台帳のmediaPathだけから取得はしない。このサンプルはタイマーの保存契約を示すもので、SDKにタイマー描画機能を追加したものではない。実行中のタイマーや時計描画の動作、全アプリテストは今回追加で実行していない。公開・push・PR・インストールは行っていない。
+
+
+## 2026-12-09 カスタムScreenObjectの素材提供API
+
+測定対象: Swift f4245f70、Kotlin 54775016。仕様草稿 9c4f163。
+SceneResourceProvider.sceneResources() が SceneResources（名前付きbytesと素材台帳）を返し、SceneFile.capture がルートとコンテナ配下を収集する。SwiftはScreenActor、Kotlinは編集と直列化した所有スレッドで実行する。アプリ側の型別収集は不要。同名同bytes・同ID同宣言は重複排除し、競合・不正パス・循環・提供失敗・上限超過は失敗する。インポートした未知要素や未参照素材は読み込み済みresources/rightsをベースとして渡す。provider対応は明示的であり、任意のフィールド探索やURL取得は行わない。
+
+SwiftのSceneFile/Rights/ResourceProvider関連35テスト、Kotlin同39テストが成功。公開HaishinKitモジュールを利用する外部Swiftサブクラス（@testableなし）で elements のoverrideとproviderを実行した。検証入口は Examples/Tests/scene_resource_provider.rb。従来のコアソース直接コンパイルより、この外部利用テストを新しい再現手順とする。
+
+Swift/Kotlinそれぞれproviderオブジェクトから生成した時計画像付きタイマー.sceneについて、既存custom-timers.sceneと展開後のJSON・エントリー・CREDITS・素材bytesが一致。Swift生成はアーカイブbytesも同一（SHA-256 6a61e392d74e752b71d7e727b2233a2beaf18d173737b7ddb90a8e0d255de1b8）。ワイヤー形式0.2.0や添付ファイルの変更は不要だった。これはファイル保存検証でありタイマーの描画実装ではない。
+
+DocC、Dokka、英日RFCXMLの再生成が成功。ローカルブラウザーで仕様表示を確認。フルCI・実機描画・アプリUI統合は未実施。改ざん検知は引き続き次版以降。公開・push・PRは実施していない。
+
