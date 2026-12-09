@@ -17,9 +17,9 @@ import HaishinKit
     @available(macOS 26.0, iOS 26.0, tvOS 26.0, visionOS 26.0, *)
     static func run() async {
         for height in [360, 480] {
-            let factors = SuperResolutionPixelTransfer.supportedScaleFactors(width: 640, height: height)
+            let factors = SuperResolutionSampleBufferConverter.supportedScaleFactors(width: 640, height: height)
             print("640x\(height) supportedScaleFactors=\(factors)")
-            let worker = SuperResolutionPixelTransfer()
+            let worker = SuperResolutionSampleBufferConverter()
             do {
                 let start = Date()
                 try await worker.prepare(width: 640, height: height)

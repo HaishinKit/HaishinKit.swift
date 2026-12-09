@@ -5,17 +5,17 @@ import VideoToolbox
 
 /// A low-latency VideoToolbox processor that doubles the dimensions of decoded video for display.
 ///
-/// The transfer uses the pixel formats required by the selected processor and preserves sample timing.
+/// The converter uses the pixel formats required by the processor and preserves sample timing.
 /// Keep at most one conversion in flight and use the original sample when preparation or conversion fails.
 @available(macOS 26.0, iOS 26.0, tvOS 26.0, visionOS 26.0, *)
-public actor SuperResolutionPixelTransfer {
+public actor SuperResolutionSampleBufferConverter {
     /// Errors specific to preparing and using the super-resolution processor.
     public enum Failure: Swift.Error {
         /// The current device or input dimensions do not support 2× processing.
         case unsupported
         /// A previous conversion is still in progress.
         case busy
-        /// The transfer has no active session or was closed during conversion.
+        /// The converter has no active session or was closed during conversion.
         case notPrepared
         /// The input has no image buffer or its dimensions do not match the prepared session.
         case invalidInput
@@ -28,8 +28,8 @@ public actor SuperResolutionPixelTransfer {
     private final class Session {
         let processor: VTFrameProcessor
         let transfer: VideoToolboxPixelTransfer
-        let sourcePool: PixelBufferPool
-        let destinationPool: PixelBufferPool
+        let sourcePool: CVPixelBufferPool
+        let destinationPool: CVPixelBufferPool
         let width: Int
         let height: Int
 
@@ -47,19 +47,23 @@ public actor SuperResolutionPixelTransfer {
 
         deinit { processor.endSession() }
 
-        private static func makePool(_ required: [String: any Sendable], width: Int, height: Int) throws -> PixelBufferPool {
+        private static func makePool(_ required: [String: any Sendable], width: Int, height: Int) throws -> CVPixelBufferPool {
             var attributes = required
             attributes[kCVPixelBufferWidthKey as String] = width
             attributes[kCVPixelBufferHeightKey as String] = height
             attributes[kCVPixelBufferIOSurfacePropertiesKey as String] = [:] as [String: String]
-            return try PixelBufferPool(pixelBufferAttributes: attributes as CFDictionary)
+            var pool: CVPixelBufferPool?
+            let status = CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool)
+            guard status == kCVReturnSuccess else { throw PixelBufferPool.Failure.coreVideo(status) }
+            guard let pool else { throw PixelBufferPool.Failure.missingResult }
+            return pool
         }
     }
 
     private var session: Session?
     private var isProcessing = false
 
-    /// Creates an unconfigured transfer. Call ``prepare(width:height:)`` before converting samples.
+    /// Creates an unconfigured converter. Call ``prepare(width:height:)`` before converting samples.
     public init() {}
 
     /// Reports the scale factors the current device supports for the given input size.
@@ -67,7 +71,7 @@ public actor SuperResolutionPixelTransfer {
     ///   - width: Input image width in pixels, from 1 through half of `Int32.max`.
     ///   - height: Input image height in pixels, from 1 through half of `Int32.max`.
     /// - Returns: Supported scale factors, or an empty array for unavailable processing or invalid dimensions.
-    ///   This transfer requires the returned factors to include 2.
+    ///   The converter requires the returned factors to include 2.
     public static func supportedScaleFactors(width: Int, height: Int) -> [Float] {
         let validDimensions = 1...(Int(Int32.max) / 2)
         guard validDimensions.contains(width), validDimensions.contains(height),
@@ -101,8 +105,8 @@ public actor SuperResolutionPixelTransfer {
         }
         isProcessing = true
         defer { isProcessing = false }
-        let source = try session.sourcePool.makePixelBuffer(allocationThreshold: 4)
-        let destination = try session.destinationPool.makePixelBuffer(allocationThreshold: 4)
+        let source = try makePixelBuffer(from: session.sourcePool)
+        let destination = try makePixelBuffer(from: session.destinationPool)
         try session.transfer.convert(image, to: source)
         CVBufferPropagateAttachments(image, source)
         CVBufferPropagateAttachments(source, destination)
@@ -133,8 +137,17 @@ public actor SuperResolutionPixelTransfer {
     }
 
     /// Discards the active session. A conversion already in flight finishes natively before that session is released.
-    /// Call ``prepare(width:height:)`` again after any in-flight conversion returns to reuse the transfer.
+    /// Call ``prepare(width:height:)`` again after any in-flight conversion returns to reuse the converter.
     public func close() {
         session = nil
+    }
+
+    private func makePixelBuffer(from pool: CVPixelBufferPool) throws -> CVPixelBuffer {
+        let attributes = [kCVPixelBufferPoolAllocationThresholdKey: 4] as CFDictionary
+        var pixelBuffer: CVPixelBuffer?
+        let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, attributes, &pixelBuffer)
+        guard status == kCVReturnSuccess else { throw PixelBufferPool.Failure.coreVideo(status) }
+        guard let pixelBuffer else { throw PixelBufferPool.Failure.missingResult }
+        return pixelBuffer
     }
 }

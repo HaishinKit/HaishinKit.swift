@@ -107,8 +107,7 @@ try session.connect {
 
 ### Video sample processing
 
-- ``I420SampleBufferConverter``
-- ``SuperResolutionPixelTransfer``
+- ``SuperResolutionSampleBufferConverter``
 
 ### Example applications
 
