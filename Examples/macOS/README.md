@@ -1,6 +1,6 @@
 # 🖥️ macOS example
 
-The Publish screen keeps its preview and scene list visible while the inspector switches between **Publish**, **Inputs**, **Edit**, and **Record**. Selecting a ScreenObject opens Edit. Capture settings, canvas settings, and advanced validation expand on demand. The publish button and recording status remain visible across panels.
+The Publish screen keeps its preview and scene list visible while the inspector switches between **Publish**, **Inputs**, **Edit**, and **Record**. Selecting a ScreenObject opens Edit. Capture settings, canvas settings, and advanced validation expand on demand. Add destinations and configure each encoder in **Publish**. Each output has its own start/stop controls. **Stop live outputs** and recording status remain visible across panels. Connection attempts cannot always be canceled; their completion depends on the transport SDK.
 
 Recording the mixed preview does not require a network connection.
 

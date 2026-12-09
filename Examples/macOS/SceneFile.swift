@@ -36,6 +36,9 @@ struct SceneFileDocument: FileDocument, Sendable {
             throw SceneFileError(message: String(localized: "Open a portable .scene ZIP or snapshot JSON."))
         }
         let archive = try SceneFile(data: data)
+        guard archive.rights.assets.isEmpty, archive.rights.scene == nil else {
+            throw SceneFileError(message: "This editor cannot yet retain rights ledgers. Use the SceneFile library API to preserve this file.")
+        }
         try self.init(snapshot: archive.snapshot, resources: archive.resources)
     }
 
@@ -48,15 +51,15 @@ struct SceneFileDocument: FileDocument, Sendable {
     static func read(_ url: URL) throws -> Self { try Self(wrapper: FileWrapper(url: url, options: .immediate)) }
 
     static func safeFilename(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") && !name.contains(":")
+        !name.isEmpty && name != "." && name != ".." && !name.utf8.contains(47) && !name.utf8.contains(92) && !name.utf8.contains(58)
             && name.unicodeScalars.allSatisfy { $0.value != 0 }
     }
 
     static func mediaName(_ source: String) throws -> String {
-        guard source.hasPrefix("media/"), safeFilename(String(source.dropFirst(6))) else {
+        guard source.utf8.starts(with: "media/".utf8), safeFilename(String(decoding: source.utf8.dropFirst(6), as: UTF8.self)) else {
             throw SceneFileError(message: String(localized: "Media references must point to files inside this scene's media folder."))
         }
-        return String(source.dropFirst(6))
+        return String(decoding: source.utf8.dropFirst(6), as: UTF8.self)
     }
 
     static func validate(_ root: ScreenObjectSnapshot, resources: [String: Data], allowMissingResources: Bool = false) throws {
@@ -238,8 +241,8 @@ enum SceneSnapshotCodec {
 
     static func sources(_ node: ScreenObjectSnapshot) -> Set<String> {
         var result = Set<String>()
-        if ["image", "asset"].contains(node.type), let source = node.elements["source"], source.hasPrefix("media/") {
-            result.insert(String(source.dropFirst(6)))
+        if ["image", "asset"].contains(node.type), let source = node.elements["source"], source.utf8.starts(with: "media/".utf8) {
+            result.insert(String(decoding: source.utf8.dropFirst(6), as: UTF8.self))
         }
         for child in node.children { result.formUnion(sources(child)) }
         return result

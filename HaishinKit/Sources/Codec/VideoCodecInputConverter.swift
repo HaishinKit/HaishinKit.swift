@@ -87,11 +87,11 @@ public final class VideoCodecInputConverter {
     /// Calls on this instance must be serialized. No HDR tone mapping or high-bit-depth conversion is performed.
     public func convert(_ sample: CMSampleBuffer) throws -> CMSampleBuffer {
         guard let source = sample.imageBuffer, let description = sample.formatDescription, !description.isHDR else { throw VideoCodecError.invalidInput }
-        let format = CVPixelBufferGetPixelFormatType(source)
+        let format = source.pixelFormatType
         guard [kCVPixelFormatType_420YpCbCr8Planar, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
                kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_32BGRA].contains(format) else { throw VideoCodecError.invalidInput }
         if format == kCVPixelFormatType_420YpCbCr8Planar,
-           CVPixelBufferGetWidth(source) == Int(size.width), CVPixelBufferGetHeight(source) == Int(size.height) { return sample }
+           source.width == Int(size.width), source.height == Int(size.height) { return sample }
         var destination: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &destination) == kCVReturnSuccess, let destination else { throw VideoCodecError.invalidInput }
         guard let transfer else { throw VideoCodecError.invalidInput }

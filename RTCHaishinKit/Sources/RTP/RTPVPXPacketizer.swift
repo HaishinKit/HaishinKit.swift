@@ -78,7 +78,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     func append(_ sample: CMSampleBuffer, lambda: (RTPPacket) -> Void) {
         guard sample.formatDescription?.mediaSubType.rawValue == codec.codecType,
               sample.presentationTimeStamp.isNumeric, let block = sample.dataBuffer else { return }
-        let count = CMBlockBufferGetDataLength(block)
+        let count = block.dataLength
         guard count > 0, count <= Self.maximumFrameBytes else { return }
         var bytes = Data(count: count)
         let status = bytes.withUnsafeMutableBytes { pointer in
@@ -86,7 +86,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         }
         guard status == noErr else { return }
         let origin = sendOrigin ?? sample.presentationTimeStamp
-        let elapsed = CMTimeConvertScale(CMTimeSubtract(sample.presentationTimeStamp, origin), timescale: 90000, method: .default)
+        let elapsed = (sample.presentationTimeStamp - origin).convertScale(90000, method: .default)
         guard elapsed.isNumeric, elapsed.value >= 0 else { return }
         let header = frameHeader(bytes)
         if case .invalid = header { return }

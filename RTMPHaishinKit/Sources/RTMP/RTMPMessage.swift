@@ -613,7 +613,7 @@ struct RTMPVideoMessage: RTMPMessage {
         var sampleSize = blockBuffer?.dataLength ?? 0
         var timing = CMSampleTimingInfo(
             duration: .invalid,
-            presentationTimeStamp: compositionTime == 0 ? presentationTimeStamp : CMTimeAdd(presentationTimeStamp, .init(value: CMTimeValue(compositionTime), timescale: 1000)),
+            presentationTimeStamp: compositionTime == 0 ? presentationTimeStamp : presentationTimeStamp + CMTime(value: CMTimeValue(compositionTime), timescale: 1000),
             decodeTimeStamp: compositionTime == 0 ? .invalid : presentationTimeStamp
         )
         guard CMSampleBufferCreate(

@@ -40,8 +40,8 @@ final class SampleMcpController: ObservableObject {
                 ("sample_open_stream", "Open the stopped Publish or Playback screen; poll status before starting", ["mode": choice(["publish","playback"])], ["mode"]),
                 ("sample_configure_stream", "Configure the stopped screen. Credentials remain in memory and are omitted from status", ["url": string(), "streamName": string(), "whepURL": string(), "iceServers": .object(["type": .string("array"), "items": string()]), "bearerToken": string()], ["url"]),
                 ("sample_set_source", "Select camera or test_signal on the stopped publisher", ["source": choice(["camera","test_signal"])], ["source"]),
-                ("sample_start_stream", "Start the visible screen with its current codec settings", [:], []),
-                ("sample_stop_stream", "Stop the visible stream", [:], []),
+                ("sample_start_stream", "Start the first listed publish output, or the visible playback stream, with its current codec settings", [:], []),
+                ("sample_stop_stream", "Stop the first listed publish output, or the visible playback stream", [:], []),
                 ("sample_stream_status", "Read redacted sample state; connection is not proof of media delivery", [:], []),
                 ("sample_measure_playback", "Opt-in paced-output video and PCM metrics; not physical output or pre-scheduling decoder observations", ["action": choice(["start","reset","snapshot","stop"])], ["action"]),
                 ("sample_record_signal", "Record the selected generated signal using the signal recorder", ["action": choice(["start","stop","status"])], ["action"]),
@@ -82,11 +82,12 @@ final class SampleMcpController: ObservableObject {
     private func string() -> Value { .object(["type": .string("string")]) }
     private func integer(_ min: Int, _ max: Int) -> Value { .object(["type": .string("integer"), "minimum": .int(min), "maximum": .int(max)]) }
     private func choice(_ values: [String]) -> Value { .object(["type": .string("string"), "enum": .array(values.map(Value.string))]) }
-    private var stopped: Bool { !publish.isBusy && publish.readyState == .closed && !playback.isBusy && playback.readyState == .closed && !publish.isRecordingSignal }
+    private var stopped: Bool { !publish.hasActiveDestinations && !playback.isBusy && playback.readyState == .closed && !publish.isRecordingSignal }
     private func status() -> Value {
         .object(["mode": .string(selected == .publish ? "publish" : "playback"), "screenReady": .bool(selected == .publish ? !publish.captureIsStarting : selected == .playback),
                  "readyState": .string(String(describing: selected == .publish ? publish.readyState : playback.readyState)), "isBusy": .bool(selected == .publish ? publish.isBusy : playback.isBusy),
-                 "source": .string(publish.source.rawValue), "isRecording": .bool(publish.isRecordingSignal), "physicalOutputVerified": .null])
+                 "source": .string(publish.source.rawValue), "isRecording": .bool(publish.isRecordingSignal), "physicalOutputVerified": .null,
+                 "outputs": .array(selected == .publish ? publish.destinations.map { .object(["id": .string($0.id.uuidString), "readyState": .string(String(describing: $0.state))]) } : [])])
     }
     private func result(_ value: Value) throws -> CallTool.Result {
         let data = try JSONEncoder().encode(value)
@@ -145,7 +146,7 @@ final class SampleMcpController: ObservableObject {
             guard selected == .publish, stopped, let source = args["source"]?.stringValue.flatMap(PublishViewModel.Source.init(rawValue:)) else { throw MCPError.invalidParams("Stopped Publish screen required") }
             try await publish.setSource(source, preference: preference)
         case "sample_start_stream":
-            guard stopped else { throw MCPError.invalidRequest("Stream is not stopped") }
+            guard selected == .publish ? publish.readyState == .closed : stopped else { throw MCPError.invalidRequest("Target stream is not stopped") }
             if selected == .publish { guard !publish.captureIsStarting else { throw MCPError.invalidRequest("Source starting") }; publish.startPublishing(preference, endpoint: publish.mcpURL, configuration: publish.mcpConfiguration) }
             else if selected == .playback { playback.start(preference, endpoint: playback.mcpURL, configuration: playback.mcpConfiguration) }
             else { throw MCPError.invalidRequest("Select a stream screen") }

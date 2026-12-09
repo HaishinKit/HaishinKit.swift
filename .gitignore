@@ -33,3 +33,12 @@ SRTHaishinKit.json
 SRTHaishinKit/Vendor/SRT/OpenSSL/
 SRTHaishinKit/Vendor/SRT/srt/
 SRTHaishinKit/Vendor/SRT/Includes/
+
+# Generated opt-in PAG example
+Examples/Examples-PAG.xcodeproj/
+Examples/Examples-PAG.xcworkspace/
+PAGHaishinKit/.build/
+PAGHaishinKit/Package.resolved
+Examples/PAGNotices.generated.txt
+PAGHaishinKit/.pag-binary-package-path
+PAGHaishinKit/.pag-generation.lock

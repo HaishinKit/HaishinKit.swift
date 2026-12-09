@@ -15,11 +15,10 @@ final class VImageVideoCodecPixelTransfer: VideoCodecPixelTransfer {
     }
 
     func convert(_ source: CVPixelBuffer, to destination: CVPixelBuffer) throws {
-        let width = CVPixelBufferGetWidth(source)
-        let height = CVPixelBufferGetHeight(source)
+        let width = source.width
+        let height = source.height
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        let outputBounds = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(destination),
-                                  height: CVPixelBufferGetHeight(destination))
+        let outputBounds = CGRect(x: 0, y: 0, width: destination.width, height: destination.height)
         guard width.isMultiple(of: 2), height.isMultiple(of: 2) else { throw VideoCodecError.invalidInput }
         let (inputRect, outputRect) = try regions(source, bounds: bounds, output: outputBounds)
 
@@ -30,7 +29,7 @@ final class VImageVideoCodecPixelTransfer: VideoCodecPixelTransfer {
             try scale(planar, from: inputRect, to: destination, in: outputRect, outputBounds: outputBounds)
         }
         CVBufferPropagateAttachments(source, destination)
-        if CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_32BGRA {
+        if source.pixelFormatType == kCVPixelFormatType_32BGRA {
             CVBufferSetAttachment(destination, kCVImageBufferYCbCrMatrixKey, bgraMatrix(source), .shouldPropagate)
         }
         if scalingMode != .normal || bounds.size != outputBounds.size {
@@ -79,8 +78,8 @@ final class VImageVideoCodecPixelTransfer: VideoCodecPixelTransfer {
     }
 
     private func planarBuffer(for source: CVPixelBuffer, width: Int, height: Int) throws -> CVPixelBuffer {
-        if CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_420YpCbCr8Planar { return source }
-        if scratch.map({ CVPixelBufferGetWidth($0) == width && CVPixelBufferGetHeight($0) == height }) != true {
+        if source.pixelFormatType == kCVPixelFormatType_420YpCbCr8Planar { return source }
+        if scratch.map({ $0.width == width && $0.height == height }) != true {
             var buffer: CVPixelBuffer?
             guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_420YpCbCr8Planar,
                                       nil, &buffer) == kCVReturnSuccess else { throw VideoCodecError.invalidInput }
@@ -131,10 +130,10 @@ final class VImageVideoCodecPixelTransfer: VideoCodecPixelTransfer {
             var y = plane(destination, 0)
             var cb = plane(destination, 1)
             var cr = plane(destination, 2)
-            switch CVPixelBufferGetPixelFormatType(source) {
+            switch source.pixelFormatType {
             case kCVPixelFormatType_32BGRA:
-                var input = vImage_Buffer(data: CVPixelBufferGetBaseAddress(source), height: y.height,
-                                         width: y.width, rowBytes: CVPixelBufferGetBytesPerRow(source))
+                var input = vImage_Buffer(data: source.baseAddress, height: y.height,
+                                         width: y.width, rowBytes: source.bytesPerRow)
                 var conversion = try conversion(for: bgraMatrix(source))
                 try check(vImageConvert_ARGB8888To420Yp8_Cb8_Cr8(&input, &y, &cb, &cr, &conversion,
                                                                Self.bgraOrder, Self.flags))
@@ -149,7 +148,7 @@ final class VImageVideoCodecPixelTransfer: VideoCodecPixelTransfer {
                                                                cbPointer.pointee.height, chroma.rowBytes, Self.flags))
                     }
                 }
-                if CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange {
+                if source.pixelFormatType == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange {
                     try check(vImageTableLookUp_Planar8(&luma, &y, Self.lumaTable, Self.flags))
                     for component in [cb, cr] {
                         var input = component
@@ -193,10 +192,10 @@ final class VImageVideoCodecPixelTransfer: VideoCodecPixelTransfer {
     }
 
     private func plane(_ buffer: CVPixelBuffer, _ index: Int) -> vImage_Buffer {
-        vImage_Buffer(data: CVPixelBufferGetBaseAddressOfPlane(buffer, index),
-                      height: vImagePixelCount(CVPixelBufferGetHeightOfPlane(buffer, index)),
-                      width: vImagePixelCount(CVPixelBufferGetWidthOfPlane(buffer, index)),
-                      rowBytes: CVPixelBufferGetBytesPerRowOfPlane(buffer, index))
+        vImage_Buffer(data: buffer.baseAddress(ofPlane: index),
+                      height: vImagePixelCount(buffer.height(ofPlane: index)),
+                      width: vImagePixelCount(buffer.width(ofPlane: index)),
+                      rowBytes: buffer.bytesPerRow(ofPlane: index))
     }
 
     private func region(_ buffer: vImage_Buffer, _ rect: CGRect, divisor: Int) -> vImage_Buffer {

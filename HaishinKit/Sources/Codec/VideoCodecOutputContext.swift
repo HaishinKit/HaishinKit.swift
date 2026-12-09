@@ -24,7 +24,7 @@ final class VideoCodecOutputContext: @unchecked Sendable {
         let bytes: Int
         if operation == .encode {
             guard sample.imageBuffer == nil, format.isCompressed else { return }
-            bytes = CMSampleBufferGetTotalSampleSize(sample)
+            bytes = sample.totalSampleSize
             guard bytes > 0 else { return }
         } else {
             guard sample.imageBuffer != nil else { return }

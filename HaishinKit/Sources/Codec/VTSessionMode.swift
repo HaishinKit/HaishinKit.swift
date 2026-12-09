@@ -42,7 +42,7 @@ enum VTSessionMode {
             }
             var session: VTDecompressionSession?
             var decoderSpecification: [CFString: Any]?
-            if CMFormatDescriptionGetMediaSubType(formatDescription) == kCMVideoCodecType_AV1 {
+            if formatDescription.mediaSubType.rawValue == kCMVideoCodecType_AV1 {
                 guard #available(iOS 17.0, tvOS 17.0, *), VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1) else {
                     throw VTSessionError.failedToCreate(status: kVTCouldNotFindVideoDecoderErr)
                 }

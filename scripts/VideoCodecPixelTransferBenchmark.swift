@@ -1,4 +1,5 @@
-// Compile with swiftc -O -parse-as-library and link to a release build of HaishinKit on macOS.
+// Compile with swiftc -O -parse-as-library -package-name haishinkit_swift
+// and link to a release build of HaishinKit from the HaishinKit.swift checkout on macOS.
 // Add -D BENCHMARK_ENCODERS and link AOMHaishinKit and VPXHaishinKit to include encoder measurements.
 import CoreMedia
 import CoreVideo
@@ -26,8 +27,8 @@ private func makeFrame(format: OSType, width: Int, height: Int, index: Int) thro
     guard let image else { throw BenchmarkError.unexpectedOutput }
     try check(CVPixelBufferLockBaseAddress(image, []))
     if format == kCVPixelFormatType_32BGRA {
-        let rowBytes = CVPixelBufferGetBytesPerRow(image)
-        let data = CVPixelBufferGetBaseAddress(image)!.assumingMemoryBound(to: UInt8.self)
+        let rowBytes = image.bytesPerRow
+        let data = image.baseAddress!.assumingMemoryBound(to: UInt8.self)
         let colors: [(UInt8, UInt8, UInt8)] = [(0, 0, 0), (255, 255, 255), (0, 0, 255), (255, 0, 0)]
         for y in 0..<height {
             for x in 0..<width {
@@ -42,10 +43,10 @@ private func makeFrame(format: OSType, width: Int, height: Int, index: Int) thro
     } else {
         let full = format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         let luma: [UInt8] = full ? [0, 255, 76, 29] : [16, 235, 81, 41]
-        let yStride = CVPixelBufferGetBytesPerRowOfPlane(image, 0)
-        let uvStride = CVPixelBufferGetBytesPerRowOfPlane(image, 1)
-        let yData = CVPixelBufferGetBaseAddressOfPlane(image, 0)!.assumingMemoryBound(to: UInt8.self)
-        let uvData = CVPixelBufferGetBaseAddressOfPlane(image, 1)!.assumingMemoryBound(to: UInt8.self)
+        let yStride = image.bytesPerRow(ofPlane: 0)
+        let uvStride = image.bytesPerRow(ofPlane: 1)
+        let yData = image.baseAddress(ofPlane: 0)!.assumingMemoryBound(to: UInt8.self)
+        let uvData = image.baseAddress(ofPlane: 1)!.assumingMemoryBound(to: UInt8.self)
         for y in 0..<height {
             for x in 0..<width {
                 yData[y * yStride + x] = luma[(x / (width / 4) + index) % luma.count]
@@ -79,17 +80,17 @@ private func makeFrame(format: OSType, width: Int, height: Int, index: Int) thro
 private func barCenters(_ frame: CMSampleBuffer, input: CMSampleBuffer, size: CGSize) throws -> [[UInt8]] {
     guard let image = frame.imageBuffer,
           frame.presentationTimeStamp == input.presentationTimeStamp, frame.duration == input.duration,
-          CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8Planar,
-          CVPixelBufferGetWidth(image) == Int(size.width), CVPixelBufferGetHeight(image) == Int(size.height) else {
+          image.pixelFormatType == kCVPixelFormatType_420YpCbCr8Planar,
+          image.width == Int(size.width), image.height == Int(size.height) else {
         throw BenchmarkError.unexpectedOutput
     }
     try check(CVPixelBufferLockBaseAddress(image, .readOnly))
     defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
     return (0..<3).map { plane in
-        let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(image, plane)
-        let width = CVPixelBufferGetWidthOfPlane(image, plane)
-        let height = CVPixelBufferGetHeightOfPlane(image, plane)
-        let data = CVPixelBufferGetBaseAddressOfPlane(image, plane)!.assumingMemoryBound(to: UInt8.self)
+        let rowBytes = image.bytesPerRow(ofPlane: plane)
+        let width = image.width(ofPlane: plane)
+        let height = image.height(ofPlane: plane)
+        let data = image.baseAddress(ofPlane: plane)!.assumingMemoryBound(to: UInt8.self)
         return (0..<4).map { bar in data[(height / 2) * rowBytes + (bar * 2 + 1) * width / 8] }
     }
 }
@@ -267,12 +268,12 @@ struct VideoCodecPixelTransferBenchmark {
         try check(CVPixelBufferLockBaseAddress(image, .readOnly))
         defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
         var data = Data()
-        data.reserveCapacity(CVPixelBufferGetWidth(image) * CVPixelBufferGetHeight(image) * 3 / 2)
-        for plane in 0..<CVPixelBufferGetPlaneCount(image) {
-            guard let base = CVPixelBufferGetBaseAddressOfPlane(image, plane) else { throw BenchmarkError.unexpectedOutput }
-            let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(image, plane)
-            let width = CVPixelBufferGetWidthOfPlane(image, plane) * (plane == 1 && !sharedI420 ? 2 : 1)
-            let height = CVPixelBufferGetHeightOfPlane(image, plane)
+        data.reserveCapacity(image.width * image.height * 3 / 2)
+        for plane in 0..<image.planeCount {
+            guard let base = image.baseAddress(ofPlane: plane) else { throw BenchmarkError.unexpectedOutput }
+            let rowBytes = image.bytesPerRow(ofPlane: plane)
+            let width = image.width(ofPlane: plane) * (plane == 1 && !sharedI420 ? 2 : 1)
+            let height = image.height(ofPlane: plane)
             for row in 0..<height {
                 data.append((base + row * rowBytes).assumingMemoryBound(to: UInt8.self), count: width)
             }
