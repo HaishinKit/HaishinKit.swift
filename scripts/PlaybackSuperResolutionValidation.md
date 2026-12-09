@@ -35,7 +35,7 @@
 
 ## デコーダーを通さない合成バッファの確認
 
-`scripts/PlaybackSuperResolutionProbe.swift` はサンプルと同じworkerを直接呼ぶ。各90枚のIOSurface付きNV12バッファで出力寸法・PTS・durationをassertし、全180枚で成功。30 fps相当のPTSを付けているが、このプローブ自体はペーシングせず処理するため表示fps試験ではない。
+`PlaybackSuperResolutionProbe` はサンプルと同じ超解像処理を直接呼ぶ。上記の検証時は各90枚のIOSurface付きNV12バッファで出力寸法・PTS・durationをassertし、全180枚で成功。30 fps相当のPTSを付けているが、このプローブ自体はペーシングせず処理するため表示fps試験ではない。
 
 | 入力 | 平均処理時間 | 最大処理時間 | セッション準備時間（同じ実行） |
 | --- | --- | --- | --- |
@@ -47,10 +47,7 @@
 再実行:
 
 ```sh
-/usr/bin/ruby scripts/with_xcode.rb xcrun swiftc -parse-as-library \
-  Examples/macOS/PlaybackSuperResolution.swift scripts/PlaybackSuperResolutionProbe.swift \
-  -o /tmp/hk-sr-probe
-/tmp/hk-sr-probe
+/usr/bin/ruby scripts/with_xcode.rb swift run PlaybackSuperResolutionProbe
 ```
 
 ## ビルドと限界
