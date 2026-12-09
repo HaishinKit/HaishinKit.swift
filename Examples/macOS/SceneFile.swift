@@ -36,6 +36,9 @@ struct SceneFileDocument: FileDocument, Sendable {
             throw SceneFileError(message: String(localized: "Open a portable .scene ZIP or snapshot JSON."))
         }
         let archive = try SceneFile(data: data)
+        guard archive.rights.assets.isEmpty else {
+            throw SceneFileError(message: "This editor cannot yet retain asset rights. Use the SceneFile library API to preserve this file.")
+        }
         try self.init(snapshot: archive.snapshot, resources: archive.resources)
     }
 
