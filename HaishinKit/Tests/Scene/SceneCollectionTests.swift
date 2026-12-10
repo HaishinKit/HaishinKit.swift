@@ -1,0 +1,178 @@
+import Foundation
+import Testing
+@testable import HaishinKit
+
+@Suite struct SceneCollectionTests {
+    private func scene(_ id: String, bytes: Data = Data([1, 2]), title: String = "作者 🕒", permission: String = "unknown") throws -> SceneFile {
+        try SceneFile(snapshot: .init(type: "future.timer", id: id, size: .init(width: 40, height: 30),
+            elements: ["clockImage": "media/背景.png", "opaque": "unchanged"]),
+            resources: ["背景.png": bytes, "alias.PNG": bytes, "same.bin": bytes],
+            rights: .init(assets: [.init(id: "clock", mediaPath: "media/背景.png", title: title,
+                license: .init(url: "https://example.org/terms", terms: "Keep per-scene terms"), modifications: id,
+                permissions: ["templateRedistribution": permission])], scene: .init(creators: [id])))
+    }
+    private func content(_ files: [String: Data]) throws -> [String: Any] {
+        let data = try #require(files["scene.json"])
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+    private func json(_ value: Any) throws -> Data { try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes]) }
+
+    @Test func sharedMediaRetainsDistinctSceneRightsAndOpaqueReferences() throws {
+        let a = try scene("a", permission: "denied")
+        let b = try scene("b", bytes: Data([3, 4]), title: "別の作者", permission: "conditional")
+        let collection = try SceneCollection(scenes: [a, b], selectedIndex: 1)
+        let encoded = try collection.encoded(includeCredits: true)
+        let files = try SceneZIP.read(encoded)
+        let root = try content(files)
+        let entries = try #require(root["scenes"] as? [[String: Any]])
+        #expect(root["selectedIndex"] as? Int == 1)
+        #expect(entries.count == 2 && entries[0]["snapshot"] == nil)
+        #expect(files["rights.json"] == nil)
+        let mapA = try #require(entries[0]["resources"] as? [String: String])
+        let mapB = try #require(entries[1]["resources"] as? [String: String])
+        #expect(mapA["背景.png"] == mapA["alias.PNG"])
+        #expect(mapA["背景.png"] != mapA["same.bin"])
+        #expect(mapA["背景.png"] != mapB["背景.png"])
+        #expect(files.keys.filter { $0.hasPrefix("media/") }.count == 4)
+        let restored = try SceneCollection(data: encoded)
+        #expect(restored.selectedIndex == 1)
+        #expect(restored.scenes.map(\.snapshot.id) == ["a", "b"])
+        #expect(restored.scenes[0].snapshot.elements == a.snapshot.elements)
+        #expect(restored.scenes[1].resources == b.resources)
+        #expect(restored.scenes[0].rights.assets[0].permissions?["templateRedistribution"] == "denied")
+        #expect(restored.scenes[1].rights.assets[0].permissions?["templateRedistribution"] == "conditional")
+        let creditsData = try #require(files["CREDITS.txt"])
+        let credits = try #require(String(data: creditsData, encoding: .utf8))
+        #expect(credits.contains("Scene 1 [a]") && credits.contains("Scene 2 [b]") && credits.contains("別の作者"))
+    }
+
+    @Test func selectionSceneCountAndIDsAreValidated() throws {
+        let a = try scene("a")
+        #expect(throws: (any Error).self) { try SceneCollection(scenes: []) }
+        #expect(throws: (any Error).self) { try SceneCollection(scenes: [a], selectedIndex: 1) }
+        #expect(throws: (any Error).self) { try SceneCollection(scenes: [a], selectedIndex: -1) }
+        #expect(throws: (any Error).self) { try SceneCollection(scenes: [a, a]) }
+        let values = try (0..<256).map { try SceneFile(snapshot: .init(type: "container", id: "s\($0)", size: .init(width: 1, height: 1))) }
+        #expect(try SceneCollection(data: SceneCollection(scenes: values, selectedIndex: 255).encoded()).scenes.count == 256)
+        #expect(throws: (any Error).self) { try SceneCollection(scenes: values + [a]) }
+        #expect(try SceneCollection(scenes: [scene("é"), scene("e\u{301}")]).scenes.count == 2)
+    }
+
+    @Test func singleSceneAPIsNeverDiscardOtherScenes() throws {
+        let single = try scene("one")
+        let encoded = try single.encoded()
+        #expect(try SceneCollection(data: encoded).scenes.count == 1)
+        #expect(try SceneFile(data: encoded).resources == single.resources)
+        #expect(throws: SceneFile.Error.multipleScenes) {
+            try SceneFile(data: SceneCollection(scenes: [single, scene("two")]).encoded())
+        }
+        let old = try Data(contentsOf: #require(Bundle.module.url(forResource: "kotlin-rights", withExtension: "scene")))
+        #expect(try SceneCollection(data: old).scenes.count == 1)
+        let snapshot = try JSONEncoder().encode(single.snapshot)
+        // An unknown node has no built-in external-media requirement; standalone JSON remains readable.
+        #expect(try SceneCollection(data: snapshot).scenes[0].snapshot.id == "one")
+    }
+
+    @Test func unicodeAndFallbackExtensionsArePreserved() throws {
+        let name = "\u{301}時計.PNG"
+        let entry = try SceneFile(snapshot: .init(type: "custom", id: "unicode", size: .init(width: 1, height: 1), elements: ["ref": "media/" + name]),
+            resources: [name: Data([1]), "no-extension": Data([1]), "odd.a-b": Data([1])],
+            rights: .init(assets: [.init(id: "asset", mediaPath: "media/" + name)]))
+        let encoded = try SceneCollection(scenes: [entry]).encoded()
+        let files = try SceneZIP.read(encoded)
+        #expect(files.keys.filter { $0.hasPrefix("media/") }.count == 2)
+        let restored = try SceneCollection(data: encoded).scenes[0]
+        #expect(restored.resources == entry.resources)
+        #expect(restored.rights.assets[0].mediaPath?.utf8.elementsEqual(("media/" + name).utf8) == true)
+    }
+
+    @Test func malformedCollectionsFailInsteadOfLosingData() throws {
+        let original = try SceneZIP.read(SceneCollection(scenes: [scene("a")]).encoded())
+        for field in ["resources", "rights"] {
+            var files = original; var root = try content(files)
+            var entries = try #require(root["scenes"] as? [[String: Any]])
+            entries[0].removeValue(forKey: field); root["scenes"] = entries
+            files["scene.json"] = try json(root)
+            #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(files)) }
+        }
+        for selected: Any in ["0", true, 0.5, -1, 9] {
+            var files = original; var root = try content(files); root["selectedIndex"] = selected
+            files["scene.json"] = try json(root)
+            #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(files)) }
+        }
+        var future = original; var root = try content(future); root["future"] = true; future["scene.json"] = try json(root)
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(future)) }
+        var rights = original; root = try content(rights)
+        var entries = try #require(root["scenes"] as? [[String: Any]])
+        entries[0]["rights"] = ["assets": [], "future": true]; root["scenes"] = entries; rights["scene.json"] = try json(root)
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(rights)) }
+        var wrongExtension = original; root = try content(wrongExtension)
+        entries = try #require(root["scenes"] as? [[String: Any]])
+        var map = try #require(entries[0]["resources"] as? [String: String])
+        map["alias.PNG"] = map["same.bin"]
+        entries[0]["resources"] = map; root["scenes"] = entries; wrongExtension["scene.json"] = try json(root)
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(wrongExtension)) }
+        var wrongFormat = original; wrongFormat["manifest.json"] = Data(#"{"format":"haishinstudio.scenes","version":1}"#.utf8)
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(wrongFormat)) }
+    }
+
+    @Test func missingChangedOrUnmappedPhysicalMediaFail() throws {
+        let original = try SceneZIP.read(SceneCollection(scenes: [scene("a")]).encoded())
+        let path = try #require(original.keys.first { $0.hasPrefix("media/") })
+        var missing = original; missing.removeValue(forKey: path)
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(missing)) }
+        var changed = original; changed[path] = Data([255])
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(changed)) }
+        var orphan = original; orphan["media/" + String(repeating: "0", count: 64) + ".bin"] = Data([1])
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(orphan)) }
+    }
+
+    @Test func deduplicationDoesNotBypassLogicalMediaBudget() throws {
+        let bytes = Data(repeating: 0, count: 65 * 1024 * 1024)
+        let a = try SceneFile(snapshot: .init(type: "custom", id: "a", size: .init(width: 1, height: 1)), resources: ["large.bin": bytes])
+        let b = try SceneFile(snapshot: .init(type: "custom", id: "b", size: .init(width: 1, height: 1)), resources: ["large.bin": bytes])
+        #expect(throws: SceneFile.Error.sizeLimitExceeded) { try SceneCollection(scenes: [a, b]) }
+    }
+
+    @Test func readsKotlinCollectionFixture() throws {
+        let data = try Data(contentsOf: #require(Bundle.module.url(forResource: "kotlin-collection", withExtension: "scene")))
+        let collection = try SceneCollection(data: data)
+        #expect(collection.scenes.count == 2 && collection.selectedIndex == 1)
+        let png = try Data(contentsOf: #require(Bundle.module.url(forResource: "scene-rights", withExtension: "png")))
+        #expect(collection.scenes[0].resources["背景.png"] == png)
+        #expect(collection.scenes[0].rights.assets[0].id == collection.scenes[1].rights.assets[0].id)
+    }
+
+    @Test func symbolicLinkZIPEntriesAreRejected() throws {
+        var data = try SceneCollection(scenes: [scene("a")]).encoded()
+        let range = try #require(data.range(of: Data([0x50, 0x4b, 0x01, 0x02])))
+        data[range.lowerBound + 40] = 0xff
+        data[range.lowerBound + 41] = 0xa1
+        #expect(throws: (any Error).self) { try SceneCollection(data: data) }
+    }
+
+    @Test func physicalMediaAndAggregateJSONLimitsAreEnforced() throws {
+        func entry(_ id: String, range: Range<Int>) throws -> SceneFile {
+            let resources = Dictionary(uniqueKeysWithValues: range.map { ("r-\($0).bin", Data([UInt8($0 & 255), UInt8($0 >> 8)])) })
+            return try SceneFile(snapshot: .init(type: "custom", id: id, size: .init(width: 1, height: 1)), resources: resources)
+        }
+        #expect(throws: SceneFile.Error.sizeLimitExceeded) { try SceneCollection(scenes: [entry("a", range: 0..<129), entry("b", range: 129..<257)]) }
+        let rights = SceneRights(scene: .init(credit: String(repeating: "x", count: 3 * 1024 * 1024)))
+        let scenes = try (0..<3).map { try SceneFile(snapshot: .init(type: "custom", id: "json\($0)", size: .init(width: 1, height: 1)), rights: rights) }
+        #expect(throws: SceneFile.Error.sizeLimitExceeded) { try SceneCollection(scenes: scenes) }
+    }
+
+    @Test func writesInteropFixture() throws {
+        let firstPNG = try Data(contentsOf: #require(Bundle.module.url(forResource: "scene-rights", withExtension: "png")))
+        let secondPNG = try Data(contentsOf: #require(Bundle.module.url(forResource: "scene-rights-private", withExtension: "png")))
+        func container(_ file: SceneFile) throws -> SceneFile {
+            let child = ScreenObjectSnapshot(type: file.snapshot.type, id: file.snapshot.id + "-timer", size: file.snapshot.size, elements: file.snapshot.elements)
+            let root = ScreenObjectSnapshot(type: "container", id: file.snapshot.id, size: .init(width: 640, height: 360), children: [child])
+            return try SceneFile(snapshot: root, resources: file.resources, rights: file.rights)
+        }
+        let collection = try SceneCollection(scenes: [container(scene("first", bytes: firstPNG, permission: "denied")), container(scene("second", bytes: secondPNG, title: "別の作者", permission: "conditional"))], selectedIndex: 1)
+        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/scene-collection")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try collection.encoded(includeCredits: true).write(to: directory.appendingPathComponent("swift-collection.scene"))
+    }
+}
