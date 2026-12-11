@@ -191,6 +191,7 @@ extension SceneRights {
     public init(data: Data) throws {
         guard data.count <= 4 * 1024 * 1024 else { throw SceneFile.Error.sizeLimitExceeded }
         guard String(data: data, encoding: .utf8) != nil, !data.contains(0) else { throw SceneFile.Error.invalidResource }
+        try SceneCollection.validateJSON(data)
         func keys(_ value: Any, _ allowed: Set<String>) throws -> [String: Any] {
             guard let object = value as? [String: Any], Set(object.keys).isSubset(of: allowed) else { throw SceneFile.Error.invalidResource }
             return object

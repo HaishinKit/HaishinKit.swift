@@ -29,7 +29,17 @@ import Testing
         #expect(try SceneFile(data: file.encoded()).snapshot.elements["custom"] == value)
     }
 
+    @Test func localFileURLKeepsLogicalResourceNameSpelling() throws {
+        let snapshot = ScreenObjectSnapshot(type: "image", id: "image", size: .init(width: 1, height: 1),
+            elements: ["source": "file:///tmp/e%CC%81.png"])
+        let file = try SceneFile(snapshot: snapshot, resources: ["é.png": Data([1])])
+        #expect(file.snapshot.elements["source"]?.utf8.elementsEqual("media/é.png".utf8) == true)
+        let restored = try SceneCollection(data: file.encoded()).scenes[0]
+        #expect(restored.resources.keys.first?.utf8.elementsEqual("é.png".utf8) == true)
+    }
+
     @Test func portableArchiveKeepsSnapshotAndOpaqueResources() throws {
+
 
 
         let original = try SceneFile(snapshot: snapshot(), resources: ["opaque.bin": Data([0, 1, 2, 3])])
