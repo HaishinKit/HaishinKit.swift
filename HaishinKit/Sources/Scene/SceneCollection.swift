@@ -186,7 +186,7 @@ public struct SceneCollection: Sendable {
         guard stack.isEmpty else { throw SceneFile.Error.invalidFile }
     }
 
-    private static func validateSnapshotKeys(_ object: [String: Any], entry: Bool = false) throws {
+    static func validateSnapshotKeys(_ object: [String: Any], entry: Bool = false) throws {
         var allowed: Set<String> = ["type", "id", "size", "isVisible", "layoutMargin", "horizontalAlignment", "verticalAlignment", "elements", "children", "cornerRadius"]
         if entry { allowed.formUnion(["resources", "rights"]) }
         guard Set(object.keys).isSubset(of: allowed) else { throw SceneFile.Error.invalidFile }

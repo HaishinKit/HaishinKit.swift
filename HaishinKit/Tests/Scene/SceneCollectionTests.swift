@@ -138,6 +138,21 @@ import Testing
         #expect(try SceneCollection(data: SceneZIP.write(original)).scenes[0].snapshot.children[0].elements["futureData"] == "preserved")
     }
 
+    @Test func bareCollectionEntriesCannotLoseTheirRightsThroughLegacyReaders() throws {
+        let original = try SceneZIP.read(scene("entry").encoded())
+        let root = try content(original)
+        let entries = try #require(root["scenes"] as? [[String: Any]])
+        let entry = try json(entries[0])
+        #expect(throws: (any Error).self) { try SceneFile(data: entry) }
+        #expect(throws: (any Error).self) { try SceneCollection(data: entry) }
+        var files = original
+        files.removeValue(forKey: "manifest.json")
+        files["scene.json"] = entry
+        let archive = try SceneZIP.write(files)
+        #expect(throws: (any Error).self) { try SceneFile(data: archive) }
+        #expect(throws: (any Error).self) { try SceneCollection(data: archive) }
+    }
+
     @Test func selectionSceneCountAndIDsAreValidated()
  throws {
         let a = try scene("a")

@@ -84,7 +84,7 @@ public struct SceneFile: Sendable {
     public init(data: Data) throws {
         if data.prefix(2) != Data([0x50, 0x4b]) {
             guard data.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
-            try SceneCollection.validateJSON(data)
+            try Self.validateSnapshotJSON(data)
             try self.init(snapshot: JSONDecoder().decode(ScreenObjectSnapshot.self, from: data))
             return
         }
@@ -96,6 +96,7 @@ public struct SceneFile: Sendable {
             return
         }
         guard let json = files["scene.json"], json.count <= 4 * 1024 * 1024 else { throw Error.invalidFile }
+        try Self.validateSnapshotJSON(json)
         var modern = false
         if let manifest = files["manifest.json"] {
             try SceneCollection.validateJSON(manifest)
@@ -124,6 +125,12 @@ public struct SceneFile: Sendable {
             resources[String(decoding: path.utf8.dropFirst(6), as: UTF8.self)] = contents
         }
         try self.init(snapshot: JSONDecoder().decode(ScreenObjectSnapshot.self, from: json), resources: resources, rights: rights)
+    }
+
+    private static func validateSnapshotJSON(_ data: Data) throws {
+        try SceneCollection.validateJSON(data)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Error.invalidFile }
+        try SceneCollection.validateSnapshotKeys(object)
     }
 
     /// Saves a portable 0.2.0 scene, preserving all supplied media, nodes and rights.
