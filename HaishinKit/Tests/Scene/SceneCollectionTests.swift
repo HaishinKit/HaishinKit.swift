@@ -94,6 +94,50 @@ import Testing
         #expect(try SceneCollection(data: file.encoded()).scenes[0].snapshot.elements["opaque"] == escaped)
     }
 
+    @Test func legacyAndStandaloneInputsUseTheSameJSONChecks() throws {
+        let original = try scene("legacy")
+        let legacy = ["scene.json": try JSONEncoder().encode(original.snapshot),
+            "manifest.json": Data(#"{"format":"haishinkit.scene","version":"0.2.0"}"#.utf8),
+            "rights.json": try JSONEncoder().encode(SceneRights())]
+        let deep = Data((String(repeating: "[", count: 10_000) + "0" + String(repeating: "]", count: 10_000)).utf8)
+        for name in ["manifest.json", "rights.json", "scene.json"] {
+            var files = legacy; files[name] = deep
+            let bytes = try SceneZIP.write(files)
+            #expect(throws: (any Error).self) { try SceneCollection(data: bytes) }
+            #expect(throws: (any Error).self) { try SceneFile(data: bytes) }
+        }
+        #expect(throws: (any Error).self) { try SceneFile(data: deep) }
+        #expect(throws: (any Error).self) { try SceneCollection(data: deep) }
+        let duplicate = Data(#"{"assets":[{"id":"a","permissions":{"templateRedistribution":"denied","templateRedistribution":"allowed"}}]}"#.utf8)
+        #expect(throws: (any Error).self) { try SceneRights(data: duplicate) }
+        var files = legacy; files["rights.json"] = duplicate
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(files)) }
+        #expect(throws: (any Error).self) { try SceneFile(data: SceneZIP.write(files)) }
+    }
+
+    @Test func unknownNestedSnapshotMetadataIsNeverSilentlyDropped() throws {
+        let snapshot = ScreenObjectSnapshot(type: "container", id: "root", size: .init(width: 1, height: 1), children: [
+            .init(type: "future.timer", id: "child", size: .init(width: 1, height: 1), elements: ["futureData": "preserved"])
+        ])
+        let original = try SceneZIP.read(SceneFile(snapshot: snapshot).encoded())
+        for field in ["futureData", "rights", "size", "layoutMargin"] {
+            var root = try content(original)
+            var entries = try #require(root["scenes"] as? [[String: Any]])
+            var children = try #require(entries[0]["children"] as? [[String: Any]])
+            if field == "size" || field == "layoutMargin" {
+                var value = try #require(children[0][field] as? [String: Any])
+                value["futureData"] = "must not disappear"
+                children[0][field] = value
+            } else {
+                children[0][field] = field == "rights" ? ["assets": [["id": "must-keep"]]] : "must not disappear"
+            }
+            entries[0]["children"] = children; root["scenes"] = entries
+            var files = original; files["scene.json"] = try json(root)
+            #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(files)) }
+        }
+        #expect(try SceneCollection(data: SceneZIP.write(original)).scenes[0].snapshot.children[0].elements["futureData"] == "preserved")
+    }
+
     @Test func selectionSceneCountAndIDsAreValidated()
  throws {
         let a = try scene("a")

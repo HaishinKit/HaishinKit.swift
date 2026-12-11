@@ -71,6 +71,9 @@ public struct SceneCollection: Sendable {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let index = object["selectedIndex"] as? NSNumber, CFGetTypeID(index) != CFBooleanGetTypeID(),
             !["d", "f"].contains(String(cString: index.objCType)) else { throw SceneFile.Error.invalidFile }
+        if let entries = object["scenes"] as? [[String: Any]] {
+            for entry in entries { try Self.validateSnapshotKeys(entry, entry: true) }
+        }
         let content = try JSONDecoder().decode(Content.self, from: data)
         guard (1...256).contains(content.scenes.count) else { throw SceneFile.Error.invalidFile }
         var used: Set<String> = ["manifest.json", "scene.json"]
@@ -181,6 +184,20 @@ public struct SceneCollection: Sendable {
             cursor += 1
         }
         guard stack.isEmpty else { throw SceneFile.Error.invalidFile }
+    }
+
+    private static func validateSnapshotKeys(_ object: [String: Any], entry: Bool = false) throws {
+        var allowed: Set<String> = ["type", "id", "size", "isVisible", "layoutMargin", "horizontalAlignment", "verticalAlignment", "elements", "children", "cornerRadius"]
+        if entry { allowed.formUnion(["resources", "rights"]) }
+        guard Set(object.keys).isSubset(of: allowed) else { throw SceneFile.Error.invalidFile }
+        for (field, keys) in [("size", Set(["width", "height"])), ("layoutMargin", Set(["top", "left", "bottom", "right"]))] {
+            if let value = object[field] as? [String: Any] {
+                guard Set(value.keys).isSubset(of: keys) else { throw SceneFile.Error.invalidFile }
+            }
+        }
+        if let children = object["children"] as? [[String: Any]] {
+            for child in children { try validateSnapshotKeys(child) }
+        }
     }
 
     private struct Content: Codable {

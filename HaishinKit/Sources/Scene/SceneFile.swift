@@ -84,6 +84,7 @@ public struct SceneFile: Sendable {
     public init(data: Data) throws {
         if data.prefix(2) != Data([0x50, 0x4b]) {
             guard data.count <= 4 * 1024 * 1024 else { throw Error.sizeLimitExceeded }
+            try SceneCollection.validateJSON(data)
             try self.init(snapshot: JSONDecoder().decode(ScreenObjectSnapshot.self, from: data))
             return
         }
@@ -97,6 +98,7 @@ public struct SceneFile: Sendable {
         guard let json = files["scene.json"], json.count <= 4 * 1024 * 1024 else { throw Error.invalidFile }
         var modern = false
         if let manifest = files["manifest.json"] {
+            try SceneCollection.validateJSON(manifest)
             guard manifest.count <= 65_536, String(data: manifest, encoding: .utf8) != nil, !manifest.contains(0),
                 let header = try JSONSerialization.jsonObject(with: manifest) as? [String: Any],
                 header["format"] as? String == "haishinkit.scene" else { throw Error.unsupportedVersion }
