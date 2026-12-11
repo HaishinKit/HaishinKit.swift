@@ -50,11 +50,13 @@ public struct SceneCollection: Sendable {
 
     static func isCollection(_ files: [String: Data]) throws -> Bool {
         guard let data = files["scene.json"], data.count <= 8 * 1024 * 1024 else { throw SceneFile.Error.sizeLimitExceeded }
+        try validateJSON(data)
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw SceneFile.Error.invalidFile }
         return object["scenes"] != nil || object["selectedIndex"] != nil
     }
 
     init(files: [String: Data]) throws {
+        if let manifest = files["manifest.json"] { try Self.validateJSON(manifest) }
         guard let manifest = files["manifest.json"], manifest.count <= 65_536,
             String(data: manifest, encoding: .utf8) != nil, !manifest.contains(0),
             let header = try JSONSerialization.jsonObject(with: manifest) as? [String: Any],
@@ -65,6 +67,7 @@ public struct SceneCollection: Sendable {
         if let credits = files["CREDITS.txt"] {
             guard credits.count <= 4 * 1024 * 1024, String(data: credits, encoding: .utf8) != nil else { throw SceneFile.Error.invalidFile }
         }
+        try Self.validateJSON(data)
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let index = object["selectedIndex"] as? NSNumber, CFGetTypeID(index) != CFBooleanGetTypeID(),
             !["d", "f"].contains(String(cString: index.objCType)) else { throw SceneFile.Error.invalidFile }
@@ -119,6 +122,7 @@ public struct SceneCollection: Sendable {
         }
         let content = try encoder.encode(Content(selectedIndex: selectedIndex, scenes: entries))
         guard content.count <= 8 * 1024 * 1024 else { throw SceneFile.Error.sizeLimitExceeded }
+        try Self.validateJSON(content)
         files["scene.json"] = content
         files["manifest.json"] = Data(#"{"format":"haishinkit.scene","version":"0.2.0"}"#.utf8)
         if includeCredits {
@@ -139,6 +143,44 @@ public struct SceneCollection: Sendable {
         let ext = valid ? String(decoding: lowered, as: UTF8.self) : "bin"
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         return "media/" + digest + "." + ext
+    }
+
+    // Validate before a platform parser can collapse duplicate keys or recurse deeply.
+    // String equality also rejects canonically equivalent keys without rewriting them.
+    static func validateJSON(_ data: Data) throws {
+        let bytes = Array(data)
+        var stack: [(opener: UInt8, keys: Set<String>)] = []
+        var cursor = 0
+        while cursor < bytes.count {
+            let byte = bytes[cursor]
+            if byte == 34 {
+                let start = cursor
+                cursor += 1
+                var closed = false
+                while cursor < bytes.count {
+                    if bytes[cursor] == 92 { cursor += 2; continue }
+                    if bytes[cursor] == 34 { cursor += 1; closed = true; break }
+                    cursor += 1
+                }
+                guard closed else { throw SceneFile.Error.invalidFile }
+                var next = cursor
+                while next < bytes.count, [9, 10, 13, 32].contains(bytes[next]) { next += 1 }
+                if next < bytes.count, bytes[next] == 58 {
+                    guard !stack.isEmpty, stack[stack.count - 1].opener == 123 else { throw SceneFile.Error.invalidFile }
+                    let key = try JSONDecoder().decode(String.self, from: Data(bytes[start..<cursor]))
+                    guard stack[stack.count - 1].keys.insert(key).inserted else { throw SceneFile.Error.invalidFile }
+                }
+                continue
+            }
+            if byte == 123 || byte == 91 {
+                guard stack.count < 256 else { throw SceneFile.Error.invalidFile }
+                stack.append((byte, []))
+            } else if byte == 125 || byte == 93 {
+                guard let frame = stack.popLast(), frame.opener == (byte == 125 ? 123 : 91) else { throw SceneFile.Error.invalidFile }
+            }
+            cursor += 1
+        }
+        guard stack.isEmpty else { throw SceneFile.Error.invalidFile }
     }
 
     private struct Content: Codable {

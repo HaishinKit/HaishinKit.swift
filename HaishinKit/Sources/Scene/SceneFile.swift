@@ -255,7 +255,7 @@ enum SceneZIP {
                 data.get16(cursor + 34) == 0, data.get32(cursor + 38) >> 16 & 0xf000 != 0xa000,
                 let name = String(data: data.segment(cursor + 46, nameSize), encoding: .utf8),
                 !name.utf8.starts(with: [47]), !name.utf8.contains(92), !name.utf8.contains(0),
-                !name.utf8.split(separator: 47).contains(where: { Array($0) == [46, 46] }), names.insert(Data(name.utf8)).inserted,
+                !name.utf8.split(separator: 47).contains(where: { Array($0) == [46, 46] }), names.insert(Data(name.utf8)).inserted, files[name] == nil,
                 local + 30 <= centralStart, data.get32(local) == 0x0403_4b50, data.get16(local + 6) & 1 == 0,
                 data.get16(local + 8) == method
             else { throw SceneFile.Error.invalidFile }

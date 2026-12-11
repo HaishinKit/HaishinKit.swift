@@ -46,7 +46,56 @@ import Testing
         #expect(credits.contains("Scene 1 [a]") && credits.contains("Scene 2 [b]") && credits.contains("別の作者"))
     }
 
-    @Test func selectionSceneCountAndIDsAreValidated() throws {
+    @Test func canonicallyEquivalentResourceKeysAreRejected() throws {
+        let file = try SceneFile(snapshot: .init(type: "custom", id: "unicode", size: .init(width: 1, height: 1)), resources: ["e\u{301}\u{327}.png": Data([1])])
+        var files = try SceneZIP.read(file.encoded())
+        let root = try content(files)
+        let entries = try #require(root["scenes"] as? [[String: Any]])
+        let map = try #require(entries[0]["resources"] as? [String: String])
+        let path = try #require(map.values.first)
+        let sceneData = try #require(files["scene.json"])
+        let text = try #require(String(data: sceneData, encoding: .utf8))
+        let duplicate = #""resources":{"e\u0327\u0301.png":""# + path + #"","#
+        files["scene.json"] = Data(text.replacingOccurrences(of: #""resources":{"#, with: duplicate).utf8)
+        #expect(throws: (any Error).self) { try SceneCollection(data: SceneZIP.write(files)) }
+    }
+
+    @Test func canonicallyEquivalentLegacyZIPNamesAreRejected() throws {
+        let file = try scene("legacy")
+        let files = ["scene.json": try JSONEncoder().encode(file.snapshot), "media/xxxxx.png": Data([1]), "media/yyyyy.png": Data([2])]
+        var archive = try SceneZIP.write(files)
+        for (old, replacement) in [("media/xxxxx.png", "media/e\u{301}\u{327}.png"), ("media/yyyyy.png", "media/e\u{327}\u{301}.png")] {
+            let needle = Data(old.utf8)
+            while let range = archive.range(of: needle) { archive.replaceSubrange(range, with: Data(replacement.utf8)) }
+        }
+        #expect(throws: (any Error).self) { try SceneFile(data: archive) }
+    }
+
+    @Test func duplicateKeysAndExcessiveJSONDepthAreRejected() throws {
+        let original = try SceneZIP.read(scene("a").encoded())
+        let data = try #require(original["scene.json"])
+        let text = try #require(String(data: data, encoding: .utf8))
+        let invalid = [
+            text.replacingOccurrences(of: #""selectedIndex":0"#, with: #""selectedIndex":0,"selectedIndex":0"#),
+            text.replacingOccurrences(of: #""templateRedistribution":"unknown""#, with: #""templateRedistribution":"denied","templateRedistribution":"allowed""#),
+            text.replacingOccurrences(of: #""selectedIndex":0"#, with: #""selectedIndex":"# + String(repeating: "[", count: 10_000) + "0" + String(repeating: "]", count: 10_000)),
+            text.replacingOccurrences(of: #""selectedIndex":0"#, with: #""selectedIndex":1e0"#),
+            text.replacingOccurrences(of: #""selectedIndex":0"#, with: #""selectedIndex":01"#)
+        ]
+        for value in invalid {
+            var files = original; files["scene.json"] = Data(value.utf8)
+            let bytes = try SceneZIP.write(files)
+            #expect(throws: (any Error).self) { try SceneCollection(data: bytes) }
+            #expect(throws: (any Error).self) { try SceneFile(data: bytes) }
+        }
+        // Braces and escaped quotes inside opaque strings do not increase nesting.
+        let escaped = String(repeating: "[{}]\\\"", count: 300)
+        let file = try SceneFile(snapshot: .init(type: "custom", id: "escaped", size: .init(width: 1, height: 1), elements: ["opaque": escaped]))
+        #expect(try SceneCollection(data: file.encoded()).scenes[0].snapshot.elements["opaque"] == escaped)
+    }
+
+    @Test func selectionSceneCountAndIDsAreValidated()
+ throws {
         let a = try scene("a")
         #expect(throws: (any Error).self) { try SceneCollection(scenes: []) }
         #expect(throws: (any Error).self) { try SceneCollection(scenes: [a], selectedIndex: 1) }

@@ -30,6 +30,8 @@ The logical media budget is 128 MiB, counted for every scene/name even when phys
 shared. There are at most 256 physical media files, 8 MiB of total scene JSON, 4 MiB per snapshot,
 rights object or generated credits, a 64 KiB manifest, 260 ZIP entries and a 136 MiB archive.
 The shared conservative STORE-size estimate also bounds metadata and ZIP overhead before writing.
+Archive metadata JSON rejects duplicate object keys (including canonically equivalent spellings)
+before decoding and allows at most 256 nested objects/arrays. Strings do not add nesting.
 
 The snapshot retains `type`, `id`, `size`, `isVisible`, `layoutMargin`, horizontal
 and vertical alignment, `elements`, `children`, and optional `cornerRadius`.
