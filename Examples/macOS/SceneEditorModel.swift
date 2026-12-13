@@ -486,6 +486,7 @@ final class SceneEditorModel: ObservableObject {
     @Published private(set) var scenes: [StudioScene]
     @Published private(set) var selectedSceneID: String
     @Published var selectedObjectID: String?
+    @Published var hoveredObjectID: String?
     @Published private(set) var busy = false
     @Published var errorMessage: String?
     #if canImport(PAGHaishinKit)
@@ -696,10 +697,16 @@ final class SceneEditorModel: ObservableObject {
         }
     }
 
-    func renameScene(_ name: String) {
+    func renameScene(_ name: String) { renameScene(id: selectedSceneID, name: name) }
+
+    /// Renaming metadata must not select a scene or reinstall its media.
+    func renameScene(id: String, name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !busy, !trimmed.isEmpty else { return }
-        perform { self.scenes[self.sceneIndex].name = trimmed }
+        guard !busy, !trimmed.isEmpty, scenes.contains(where: { $0.id == id }) else { return }
+        perform {
+            guard let index = self.scenes.firstIndex(where: { $0.id == id }) else { return }
+            self.scenes[index].name = trimmed
+        }
     }
 
     func setCanvasSize(width: Int, height: Int) {
@@ -930,6 +937,28 @@ final class SceneEditorModel: ObservableObject {
         }
     }
 
+    func reorderLayer(_ id: String, sceneID: String, relativeTo target: String?, above: Bool) {
+        guard !busy, selectedSceneID == sceneID,
+              SceneLayerReordering.moving(id, relativeTo: target, above: above, in: scene.layers.map(\.id)) != nil else { return }
+        perform {
+            guard self.selectedSceneID == sceneID else { return }
+            var updated = self.scene
+            updated.layers = await self.renderer.read(updated)
+            guard self.selectedSceneID == sceneID,
+                  let order = SceneLayerReordering.moving(id, relativeTo: target, above: above, in: updated.layers.map(\.id)) else { return }
+            let byID = Dictionary(uniqueKeysWithValues: updated.layers.map { ($0.id, $0) })
+            updated.layers = order.compactMap { byID[$0] }
+            // Same installer as the existing forward/backward controls; it retains
+            // active objects and commits composition order in one renderer turn.
+            try await self.renderer.install(updated, mediaDirectory: self.mediaDirectory)
+            self.scenes[self.sceneIndex] = updated
+            #if canImport(PAGHaishinKit)
+            if let pagID = self.pagID, self.selectedObjectID == pagID { return }
+            #endif
+            if !updated.layers.contains(where: { $0.id == self.selectedObjectID }) { self.selectedObjectID = nil }
+        }
+    }
+
     private func changeLayers(_ action: @escaping (inout [StudioLayer]) -> Void) {
         perform {
             var updated = self.scene
@@ -993,5 +1022,21 @@ final class SceneEditorModel: ObservableObject {
 
     func setEffect(_ value: VideoEffectItem) {
         Task { await renderer.setEffect(value) }
+    }
+}
+
+/// Scene storage is back-to-front; the sidebar presents the reverse order.
+enum SceneLayerReordering {
+    static func moving(_ id: String, relativeTo target: String?, above: Bool, in backToFront: [String]) -> [String]? {
+        guard Set(backToFront).count == backToFront.count, backToFront.contains(id), id != target else { return nil }
+        var displayed = Array(backToFront.reversed()).filter { $0 != id }
+        if let target {
+            guard let index = displayed.firstIndex(of: target) else { return nil }
+            displayed.insert(id, at: index + (above ? 0 : 1))
+        } else {
+            displayed.append(id)
+        }
+        let updated = Array(displayed.reversed())
+        return updated == backToFront ? nil : updated
     }
 }

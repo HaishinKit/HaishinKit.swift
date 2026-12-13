@@ -19,7 +19,7 @@ struct StudioEditingPreview: View {
     var body: some View {
         ScreenObjectEditingPreview(
             mixer: source.mixer, gravity: .resizeAspect, selection: $editor.selectedObjectID,
-            usesInspector: true, locksImageAspectRatio: editor.selectedLayer?.imageAspectRatioLocked ?? true
+            usesInspector: true, locksImageAspectRatio: editor.selectedLayer?.imageAspectRatioLocked ?? true, hoveredObjectID: editor.hoveredObjectID
         ) {
             GeometryReader { geometry in
                 let ratio = CGFloat(editor.scene.canvasWidth ?? 1280) / CGFloat(editor.scene.canvasHeight ?? 720)
@@ -43,6 +43,8 @@ struct StudioEditingPreview: View {
 struct SceneEditorView: View {
 
     @ObservedObject var model: SceneEditorModel
+    var confirmLiveSwitch = false
+    @State private var pendingSceneID: String?
     @State private var importKind: StudioLayer.Kind = .image
     @State private var importing = false
     #if canImport(PAGHaishinKit)
@@ -88,7 +90,7 @@ struct SceneEditorView: View {
                     VStack(spacing: 4) {
                         ForEach(model.scenes) { scene in
                             Button {
-                                model.selectScene(scene.id)
+                                if confirmLiveSwitch && scene.id != model.selectedSceneID { pendingSceneID = scene.id } else { model.selectScene(scene.id) }
                             } label: {
                                 HStack {
                                     Image(
@@ -215,6 +217,9 @@ struct SceneEditorView: View {
         .padding(12)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
         .disabled(model.busy)
+        .confirmationDialog("Switch scene now?", isPresented: Binding(get: { pendingSceneID != nil }, set: { if !$0 { pendingSceneID = nil } })) {
+            Button("Switch scene", role: .destructive) { if let id = pendingSceneID { model.selectScene(id) }; pendingSceneID = nil }
+        } message: { Text("This changes the mixer output immediately, including any live streams.") }
         .onAppear { sceneName = model.scene.name }
         .onChange(of: model.selectedSceneID) { _, _ in sceneName = model.scene.name }
         #if canImport(PAGHaishinKit)
@@ -457,5 +462,546 @@ private struct SceneWebPageEditor: View {
                     .keyboardShortcut(.defaultAction).disabled(validationMessage != nil)
             }
         }.padding(24).frame(minWidth: 520, idealWidth: 620, minHeight: 340)
+    }
+}
+
+
+/// UI-only outline of existing scenes and their flat layer arrays. Expanding never switches output.
+struct SceneOutlineView: View {
+    @ObservedObject var model: SceneEditorModel
+    let live: Bool
+    var canEdit: @MainActor () -> Bool = { true }
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var expanded = Set<String>()
+    @State private var switchTarget: String?
+    @State private var confirmingSwitch = false
+    @State private var confirmingNewScene = false
+    @State private var actions = false
+    @State private var editingObject = false
+    @State private var importKind: StudioLayer.Kind = .image
+    @State private var importing = false
+    #if canImport(PAGHaishinKit)
+    @State private var importingPAG = false
+    #endif
+    @State private var addingSceneID: String?
+    @State private var editingSceneID: String?
+    @State private var pendingSceneRenameID: String?
+    @State private var renameTransition: Task<Void, Never>?
+    @State private var sceneNameDraft = ""
+    @FocusState private var focusedSceneName: String?
+    @State private var layerDragSession = SceneLayerDragSession()
+    private var layerDrag: SceneLayerDrag? {
+        get { layerDragSession.drag }
+        nonmutating set { layerDragSession.drag = newValue }
+    }
+    @State private var layerInsertion: SceneLayerInsertion?
+    @State private var layerRowHeights: [String: CGFloat] = [:]
+    var body: some View {
+        SceneOutlinePanel(actions: {
+            SampleSceneFileButtons(model: model, live: live, canEdit: canEdit)
+        }) {
+            ForEach(model.scenes) { scene in
+                let isCurrent = scene.id == model.selectedSceneID
+                let layers = isCurrent ? model.scene.layers : scene.layers
+                DisclosureGroup(isExpanded: Binding(
+                    get: { expanded.contains(scene.id) },
+                    set: { if $0 { expanded.insert(scene.id) } else { expanded.remove(scene.id) } }
+                )) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if isCurrent ? model.isSceneEmpty : layers.isEmpty {
+                            Text(isCurrent ? String(localized: "Right-click here to add a source.") : String(localized: "Switch to this scene to edit its objects."))
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        #if canImport(PAGHaishinKit)
+                        if isCurrent, let filename = model.pagFilename {
+                            HStack {
+                                Button(filename) { model.selectedObjectID = model.pagID; editingObject = true }.lineLimit(1)
+                                Spacer(minLength: 0)
+                                Button(role: .destructive) { model.removePAG() } label: { Image(systemName: "trash") }.accessibilityLabel(String(localized: "Delete object"))
+                            }
+                            Text(SamplePAGFile.persistenceMessage).font(.caption).foregroundStyle(.secondary)
+                        }
+                        #endif
+                        ForEach(layers.reversed()) { layer in
+                            sourceRow(layer, sceneID: scene.id, isCurrent: isCurrent)
+                        }
+                        if isCurrent && !layers.isEmpty {
+                            Color.clear.frame(height: 14).contentShape(Rectangle())
+                                .overlay(alignment: .top) { insertionLine(sceneID: scene.id, targetID: nil, above: false) }
+                                .onDrop(of: [UTType.studioLayerOrder], delegate: layerDrop(sceneID: scene.id, targetID: nil, height: 14))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
+                    .padding(8)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        if !isCurrent {
+                            Button(String(localized: "Switch to this scene"), systemImage: "play.circle") {
+                                switchTarget = scene.id
+                                if live { confirmingSwitch = true } else { model.selectScene(scene.id) }
+                            }
+                            Divider()
+                        }
+                        sourceActions(sceneID: scene.id).disabled(!isCurrent)
+                    }
+                } label: {
+                    sceneTitle(scene, isCurrent: isCurrent)
+                }
+                .disclosureGroupStyle(SceneExplorerStyle(isCurrent: isCurrent))
+            }
+            Button {
+                if live { confirmingNewScene = true } else { model.addScene() }
+            } label: {
+                Image(systemName: "plus").frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.borderless)
+            .help(String(localized: "New scene"))
+            .accessibilityLabel(String(localized: "New scene"))
+            .confirmationDialog("Add and switch to a new scene?", isPresented: $confirmingNewScene) {
+                Button("Add scene and switch", role: .destructive) { model.addScene() }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            } message: { Text("The new scene will replace the current mixer output in live streams.") }
+        }
+        .disabled(model.busy)
+        .popover(isPresented: $actions) {
+            SceneEditorView(model: model, confirmLiveSwitch: live).frame(width: 620, height: 430).padding(12)
+        }
+        .fileImporter(isPresented: $importing,
+                      allowedContentTypes: importKind == .image ? [.image] : [.movie]) { result in
+            guard addingSceneID == model.selectedSceneID, isEnabled, canEdit() else { return }
+            switch result {
+            case .success(let url): model.addLayer(importKind, file: url)
+            case .failure(let error): model.errorMessage = error.localizedDescription
+            }
+        }
+        #if canImport(PAGHaishinKit)
+        .fileImporter(isPresented: $importingPAG, allowedContentTypes: [UTType(filenameExtension: "pag") ?? .data]) { result in
+            guard addingSceneID == model.selectedSceneID, isEnabled, canEdit() else { return }
+            switch result {
+            case .success(let url): model.addPAG(url)
+            case .failure(let error): model.errorMessage = error.localizedDescription
+            }
+        }
+        #endif
+        .alert(String(localized: "Scene editor"), isPresented: Binding(
+            get: { !actions && model.errorMessage != nil },
+            set: { if !$0 { model.errorMessage = nil } }
+        )) {
+            Button(String(localized: "OK"), role: .cancel) { model.errorMessage = nil }
+        } message: { Text(model.errorMessage ?? "") }
+        .sheet(isPresented: $editingObject) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Spacer()
+                    Button("Done") { editingObject = false }.keyboardShortcut(.cancelAction)
+                }
+                ScrollView { SceneObjectInspector(model: model) }
+            }.padding(20).frame(width: 520, height: 600)
+        }
+        .onAppear {expanded.insert(model.selectedSceneID)}
+        .onChange(of:model.selectedSceneID) {_,id in
+            expanded.insert(id); layerDrag = nil; layerInsertion = nil
+            layerRowHeights = [:]; model.hoveredObjectID = nil
+        }
+        .onDisappear {
+            layerDrag = nil; layerInsertion = nil; model.hoveredObjectID = nil
+            cancelSceneRename()
+        }
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled { layerDrag = nil; layerInsertion = nil; model.hoveredObjectID = nil }
+        }
+        .onChange(of: focusedSceneName) { old, new in
+            guard let old, old == editingSceneID, new != old else { return }
+            Task { @MainActor in
+                await model.waitForOperation()
+                guard editingSceneID == old, focusedSceneName != old, pendingSceneRenameID == nil else { return }
+                commitSceneRename()
+            }
+        }
+        .onChange(of: model.busy) { _, busy in
+            if busy { layerDrag = nil; layerInsertion = nil; model.hoveredObjectID = nil }
+        }
+        .confirmationDialog("Switch scene now?",isPresented:$confirmingSwitch) {
+            Button("Switch scene",role:.destructive) {if let switchTarget {model.selectScene(switchTarget)}}
+        } message: {Text("This changes the mixer output immediately, including any live streams.")}
+    }
+
+    @ViewBuilder private func sourceActions(sceneID: String) -> some View {
+        Button(String(localized: "Capture input"), systemImage: "video") { addSource(.input, sceneID: sceneID) }
+        Button(String(localized: "Test signal"), systemImage: "tv") { addSource(.testSignal, sceneID: sceneID) }
+        Button("WebView", systemImage: "globe") { addSource(.webView, sceneID: sceneID) }
+        Button(String(localized: "8-bit Cat"), systemImage: "play.rectangle.on.rectangle") { addSource(.cat, sceneID: sceneID) }
+        Button(String(localized: "Text"), systemImage: "textformat") { addSource(.text, sceneID: sceneID) }
+        Button(String(localized: "Image file…"), systemImage: "photo") { addingSceneID = sceneID; importKind = .image; importing = true }
+        Button(String(localized: "Video file…"), systemImage: "film") { addingSceneID = sceneID; importKind = .video; importing = true }
+        #if canImport(PAGHaishinKit)
+        Button("PAG…", systemImage: "film.stack") { addingSceneID = sceneID; importingPAG = true }
+        #endif
+    }
+    private func addSource(_ kind: StudioLayer.Kind, sceneID: String) {
+        guard isEnabled, canEdit(), !model.busy, model.selectedSceneID == sceneID else { return }
+        model.addLayer(kind)
+    }
+
+    private func sceneTitle(_ scene: StudioScene, isCurrent: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "folder").frame(width: 16).foregroundStyle(.secondary).accessibilityHidden(true)
+            if editingSceneID == scene.id {
+                TextField(String(localized: "Scene name"), text: $sceneNameDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focusedSceneName, equals: scene.id)
+                    .onSubmit { commitSceneRename() }
+                    .onExitCommand { cancelSceneRename() }
+                    .task { focusedSceneName = scene.id }
+            } else {
+                Button { beginSceneRename(scene) } label: {
+                    Text(scene.name).font(.callout.weight(.medium)).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Rename scene") + ": " + scene.name)
+                .accessibilityLabel(String(localized: "Rename scene") + ": " + scene.name)
+                .contextMenu {
+                    Button(String(localized: "Rename scene")) { beginSceneRename(scene) }
+                    Button(String(localized: "Scene actions and files…"), systemImage: "folder") { actions = true }
+                        .disabled(!isCurrent)
+                }
+            }
+            Group {
+                if isCurrent {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                        .help(String(localized: "In mixer"))
+                        .accessibilityLabel(String(localized: "In mixer"))
+                } else {
+                    Button {
+                        switchTarget = scene.id
+                        if live { confirmingSwitch = true } else { model.selectScene(scene.id) }
+                    } label: {
+                        Image(systemName: "play.circle").frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(String(localized: "Switch to this scene") + ": " + scene.name)
+                    .accessibilityLabel(String(localized: "Switch to this scene") + ": " + scene.name)
+                }
+            }.font(.system(size: 16)).frame(width: 32, height: 32)
+        }.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+    }
+
+    private func beginSceneRename(_ scene: StudioScene) {
+        guard isEnabled, canEdit() else { return }
+        pendingSceneRenameID = scene.id
+        renameTransition?.cancel()
+        renameTransition = Task { @MainActor in
+            // Saving metadata may finish between two SwiftUI evaluations. Wait
+            // for the operation itself rather than observing a busy true/false edge.
+            await model.waitForOperation()
+            guard !Task.isCancelled, pendingSceneRenameID == scene.id else { return }
+            if let current = editingSceneID, current != scene.id {
+                commitSceneRename()
+                await model.waitForOperation()
+            }
+            guard !Task.isCancelled, pendingSceneRenameID == scene.id else { return }
+            pendingSceneRenameID = nil
+            guard !model.busy, isEnabled, canEdit(),
+                  let current = model.scenes.first(where: { $0.id == scene.id }) else { return }
+            sceneNameDraft = current.name
+            editingSceneID = current.id
+            focusedSceneName = current.id
+        }
+    }
+    private func commitSceneRename() {
+        guard let id = editingSceneID, !model.busy else { return }
+        let value = sceneNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        editingSceneID = nil
+        focusedSceneName = nil
+        guard !value.isEmpty, model.scenes.first(where: { $0.id == id })?.name != value else { return }
+        model.renameScene(id: id, name: value)
+    }
+    private func cancelSceneRename() {
+        renameTransition?.cancel()
+        renameTransition = nil
+        pendingSceneRenameID = nil
+        editingSceneID = nil
+        focusedSceneName = nil
+    }
+
+    private func sourceRow(_ layer: StudioLayer, sceneID: String, isCurrent: Bool) -> some View {
+        SceneOutlineSourceRow(selected: isCurrent && layer.id == model.selectedObjectID) {
+            Group {
+                if isCurrent {
+                    layerName(layer).overlay {
+                        SceneLayerDragSource(name: layer.name, symbol: layer.kind.symbol,
+                            begin: { startLayerDrag(layer, sceneID: sceneID) },
+                            select: { if isEnabled && canEdit() && !model.busy { model.selectedObjectID = layer.id } },
+                            invalidate: { layerDrag = nil },
+                            ended: { moved in
+                                layerInsertion = nil
+                                if !moved { layerDrag = nil }
+                            }).accessibilityHidden(true)
+                    }
+                } else {
+                    layerName(layer).disabled(true)
+                }
+            }
+        } actions: {
+            if isCurrent {
+                HStack(spacing: 4) {
+                    Button {
+                        model.selectedObjectID = layer.id
+                        editingObject = true
+                    } label: {
+                        Image(systemName: "slider.horizontal.3").frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(String(localized: "Edit object…") + ": " + layer.name)
+                    .accessibilityLabel(String(localized: "Edit object…") + ": " + layer.name)
+                    Button {
+                        var changed = layer; changed.visible.toggle(); model.updateLayer(changed)
+                    } label: {
+                        Image(systemName: layer.visible && layer.kind != .unsupported ? "eye" : "eye.slash")
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.borderless)
+                    .help((layer.visible ? String(localized: "Hide object") : String(localized: "Show object")) + ": " + layer.name)
+                    .accessibilityLabel((layer.visible ? String(localized: "Hide object") : String(localized: "Show object")) + ": " + layer.name)
+                    .disabled(layer.kind == .unsupported)
+                }.fixedSize()
+            }
+        }
+        .onHover { inside in
+            if inside, isCurrent { model.hoveredObjectID = layer.id }
+            else if model.hoveredObjectID == layer.id { model.hoveredObjectID = nil }
+        }
+        .onDisappear { if model.hoveredObjectID == layer.id { model.hoveredObjectID = nil } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if isCurrent { layerRowHeights[layer.id] = $0 } }
+        .overlay(alignment: .top) { insertionLine(sceneID: sceneID, targetID: layer.id, above: true) }
+        .overlay(alignment: .bottom) { insertionLine(sceneID: sceneID, targetID: layer.id, above: false) }
+        .onDrop(of: [UTType.studioLayerOrder], delegate: layerDrop(sceneID: sceneID, targetID: layer.id, height: layerRowHeights[layer.id] ?? 40))
+
+
+    }
+
+    private func layerName(_ layer: StudioLayer) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: layer.kind.symbol).frame(width: 16).accessibilityHidden(true)
+            Text(layer.name).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { model.selectedObjectID = layer.id }
+        .focusable()
+        .onKeyPress(.return) { model.selectedObjectID = layer.id; return .handled }
+        .onKeyPress(.space) { model.selectedObjectID = layer.id; return .handled }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(layer.name)
+        .accessibilityAddTraits(.isButton)
+        .help(layer.name)
+    }
+    private func startLayerDrag(_ layer: StudioLayer, sceneID: String) -> Data? {
+        guard isEnabled, canEdit(), !model.busy, model.selectedSceneID == sceneID else { return nil }
+        let drag = SceneLayerDrag(token: UUID(), sceneID: sceneID, layerID: layer.id)
+        layerDrag = drag; layerInsertion = nil
+        return drag.payload
+    }
+    @ViewBuilder private func insertionLine(sceneID: String, targetID: String?, above: Bool) -> some View {
+        if layerInsertion == SceneLayerInsertion(sceneID: sceneID, targetID: targetID, above: above) {
+            Rectangle().fill(Color.accentColor).frame(height: 2).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+    private func layerDrop(sceneID: String, targetID: String?, height: CGFloat) -> SceneLayerDropDelegate {
+        SceneLayerDropDelegate(sceneID: sceneID, targetID: targetID, height: height,
+            enabled: isEnabled && canEdit() && !model.busy && model.selectedSceneID == sceneID,
+            session: layerDragSession, insertion: $layerInsertion) { provider, expected, placement in
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.studioLayerOrder.identifier) { data, _ in
+                    Task { @MainActor in
+                        defer {
+                            if layerDrag == expected { layerDrag = nil; layerInsertion = nil }
+                        }
+                        guard let data, data.count <= 4096, canEdit(), !model.busy,
+                              expected.accepts(data, current: layerDrag, sceneID: sceneID, activeSceneID: model.selectedSceneID) else { return }
+                        model.reorderLayer(expected.layerID, sceneID: sceneID, relativeTo: placement.targetID, above: placement.above)
+                    }
+                }
+            }
+    }
+}
+
+private extension UTType {
+    static let studioLayerOrder = UTType(exportedAs: "com.haishinkit.example.layer-order", conformingTo: .data)
+}
+
+/// Keep AppKit's drag session independent of SwiftUI row updates.
+private struct SceneLayerDragSource: NSViewRepresentable {
+    @Environment(\.isEnabled) private var isEnabled
+    let name: String
+    let symbol: String
+    let begin: () -> Data?
+    let select: () -> Void
+    let invalidate: () -> Void
+    let ended: (Bool) -> Void
+    func makeNSView(context: Context) -> SourceView { SourceView() }
+    func updateNSView(_ view: SourceView, context: Context) {
+        view.interactionEnabled = isEnabled
+        if !isEnabled { invalidate() }
+        view.name = name; view.symbol = symbol
+        view.begin = begin; view.select = select; view.ended = ended
+    }
+    final class SourceView: NSView, NSDraggingSource {
+        var interactionEnabled = true {
+            didSet { if !interactionEnabled { origin = nil } }
+        }
+        var name = ""
+        var symbol = ""
+        var begin: (() -> Data?)?
+        var select: (() -> Void)?
+        var ended: ((Bool) -> Void)?
+        private var origin: NSPoint?
+        private var dragging = false
+        override func mouseDown(with event: NSEvent) {
+            guard interactionEnabled else { return }
+            origin = event.locationInWindow; dragging = false
+        }
+        override func mouseUp(with event: NSEvent) {
+            if interactionEnabled, !dragging, origin != nil { select?() }
+            origin = nil
+        }
+        override func mouseDragged(with event: NSEvent) {
+            guard interactionEnabled, !dragging, let origin,
+                  hypot(event.locationInWindow.x - origin.x, event.locationInWindow.y - origin.y) >= 4,
+                  let data = begin?() else { return }
+            dragging = true
+            let item = NSPasteboardItem()
+            item.setData(data, forType: NSPasteboard.PasteboardType(UTType.studioLayerOrder.identifier))
+            let drag = NSDraggingItem(pasteboardWriter: item)
+            let image = NSImage(size: NSSize(width: max(120, bounds.width), height: 28), flipped: false) { rect in
+                NSColor.windowBackgroundColor.withAlphaComponent(0.9).setFill()
+                NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
+                NSImage(systemSymbolName: self.symbol, accessibilityDescription: nil)?.draw(in: NSRect(x: 6, y: 6, width: 16, height: 16))
+                (self.name as NSString).draw(in: NSRect(x: 30, y: 5, width: rect.width - 36, height: 20),
+                    withAttributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor])
+                return true
+            }
+            let point = convert(event.locationInWindow, from: nil)
+            drag.setDraggingFrame(NSRect(x: point.x - 24, y: point.y - 14, width: image.size.width, height: image.size.height), contents: image)
+            beginDraggingSession(with: [drag], event: event, source: self)
+        }
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            interactionEnabled && context == .withinApplication ? .move : []
+        }
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            dragging = false; origin = nil; ended?(operation == .move)
+        }
+    }
+}
+
+private final class SceneLayerDragSession {
+    var drag: SceneLayerDrag?
+}
+
+private struct SceneLayerDropDelegate: DropDelegate {
+    let sceneID: String
+    let targetID: String?
+    let height: CGFloat
+    let enabled: Bool
+    let session: SceneLayerDragSession
+    private var drag: SceneLayerDrag? { session.drag }
+    @Binding var insertion: SceneLayerInsertion?
+    let accept: (NSItemProvider, SceneLayerDrag, SceneLayerInsertion) -> Void
+    func validateDrop(info: DropInfo) -> Bool {
+        guard enabled, let drag, drag.sceneID == sceneID, drag.layerID != targetID else { return false }
+        // onDrop filters the private type; authenticate its bounded payload at
+        // commit time, rather than optional pasteboard suggested-name metadata.
+        return true
+    }
+    private func placement(_ info: DropInfo) -> SceneLayerInsertion {
+        SceneLayerInsertion(sceneID: sceneID, targetID: targetID, above: targetID != nil && info.location.y < max(1, height) / 2)
+    }
+    func dropEntered(info: DropInfo) { if validateDrop(info: info) { insertion = placement(info) } }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard validateDrop(info: info) else { return DropProposal(operation: .forbidden) }
+        insertion = placement(info)
+        return DropProposal(operation: .move)
+    }
+    func dropExited(info: DropInfo) {
+        if insertion?.sceneID == sceneID && insertion?.targetID == targetID { insertion = nil }
+    }
+    func performDrop(info: DropInfo) -> Bool {
+        guard validateDrop(info: info), let drag, let provider = info.itemProviders(for: [UTType.studioLayerOrder]).first else { return false }
+        accept(provider, drag, placement(info)); insertion = nil
+        return true
+    }
+}
+
+
+
+
+
+struct SceneLayerDrag: Codable, Equatable {
+    let token: UUID
+    let sceneID: String
+    let layerID: String
+    // IDs remain in the local session: imported scenes may use arbitrarily long IDs.
+    var payload: Data { Data(token.uuidString.utf8) }
+    func accepts(_ data: Data, current: Self?, sceneID: String, activeSceneID: String) -> Bool {
+        data == payload && matches(current, sceneID: sceneID, activeSceneID: activeSceneID)
+    }
+    func matches(_ current: Self?, sceneID: String, activeSceneID: String) -> Bool {
+        self == current && self.sceneID == sceneID && sceneID == activeSceneID
+    }
+}
+
+struct SceneLayerInsertion: Equatable {
+    let sceneID: String
+    let targetID: String?
+    let above: Bool
+}
+
+/// Use the sample's existing single-scene reader/writer, without a new document model.
+private struct SampleSceneFileButtons: View {
+    @ObservedObject var model: SceneEditorModel
+    let live: Bool
+    let canEdit: @MainActor () -> Bool
+    @State private var importing = false
+    @State private var exporting = false
+    @State private var preparing = false
+    @State private var document: SceneFileDocument?
+    @State private var pendingImport: URL?
+    @State private var confirmingImport = false
+    var body: some View {
+        HStack(spacing: 4) {
+            Button { importing = true } label: { Image(systemName: "square.and.arrow.down").frame(width: 32, height: 32) }
+                .help(String(localized: "Open scene file…")).accessibilityLabel(String(localized: "Open scene file…"))
+            Button {
+                guard canEdit(), !model.busy, !preparing else { return }
+                preparing = true
+                Task { @MainActor in
+                    defer { preparing = false }
+                    if let value = await model.sceneDocument(), canEdit() { document = value; exporting = true }
+                }
+            } label: { Image(systemName: "square.and.arrow.up").frame(width: 32, height: 32) }
+                .help(String(localized: "Export scene file…")).accessibilityLabel(String(localized: "Export scene file…"))
+        }.buttonStyle(.borderless).fixedSize().disabled(model.busy || !canEdit() || preparing)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.haishinKitScene, .json]) { result in
+            guard canEdit(), !model.busy else { return }
+            switch result {
+            case .success(let url):
+                if live { pendingImport = url; confirmingImport = true } else { model.openSceneFile(url) }
+            case .failure(let error): model.errorMessage = error.localizedDescription
+            }
+        }
+        .confirmationDialog("Switch scene now?", isPresented: $confirmingImport) {
+            Button("Switch scene", role: .destructive) {
+                if let url = pendingImport, canEdit(), !model.busy { model.openSceneFile(url) }; pendingImport = nil
+            }
+            Button(String(localized: "Cancel"), role: .cancel) { pendingImport = nil }
+        } message: { Text("This changes the mixer output immediately, including any live streams.") }
+        .fileExporter(isPresented: $exporting, document: document, contentType: .haishinKitScene, defaultFilename: model.scene.name) { result in
+            document = nil
+            if case .failure(let error) = result { model.errorMessage = error.localizedDescription }
+        }
+        .onChange(of: exporting) { _, presented in
+            if !presented { document = nil }
+        }
     }
 }

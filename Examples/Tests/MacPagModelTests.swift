@@ -76,6 +76,25 @@ struct MacPagModelTests {
     }
 
     @Test
+    func reorderingNormalLayersPreservesTemporaryPAGSelection() async throws {
+        try await withModel { model, mixer in
+            let pagID = try #require(model.pagID)
+            let original = await mixer.screen.findById(pagID)
+            model.addLayer(.text)
+            try await SampleMcpModelHooks.wait { !model.busy }
+            let text = try #require(model.scene.layers.first { $0.kind == .text })
+            model.selectedObjectID = pagID
+            model.reorderLayer(text.id, sceneID: model.selectedSceneID, relativeTo: "pag-input", above: false)
+            try await SampleMcpModelHooks.wait { !model.busy }
+            #expect(model.errorMessage == nil)
+            #expect(model.scene.layers.map(\.id) == [text.id, "pag-input"])
+            #expect(model.selectedObjectID == pagID)
+            let retained = await Task { @ScreenActor in original === mixer.screen.findById(pagID) }.value
+            #expect(retained)
+        }
+    }
+
+    @Test
     func sameSceneEditsKeepPAGAboveCaptureWithoutReplacingIt() async throws {
         try await withModel { model, mixer in
             let id = try #require(model.pagID)

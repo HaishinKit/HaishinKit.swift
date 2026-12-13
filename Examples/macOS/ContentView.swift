@@ -6,20 +6,25 @@ struct SceneOpenRequest: Equatable {
 }
 
 struct ContentView: View {
-    enum Tab: String, CaseIterable, Identifiable {
-        case playback = "Playback"
-        case publish = "Publish"
-        case settings = "Settings"
-        case debug = "Debug"
-        case codecs = "Device codecs"
-        case licenses = "Licenses"
+    enum Tab: Hashable {
+        case playback, publish, settings, debug, codecs, licenses
 
-        var id: Self { self }
+        var title: String {
+            switch self {
+            case .playback: return String(localized: "Playback")
+            case .publish: return String(localized: "Publish")
+            case .settings: return String(localized: "App settings")
+            case .debug: return String(localized: "Debug")
+            case .codecs: return String(localized: "Device codecs", table: "CodecSupport")
+            case .licenses: return String(localized: "Licenses")
+            }
+        }
+
         var icon: String {
             switch self {
             case .playback: return "play.rectangle"
             case .publish: return "dot.radiowaves.left.and.right"
-            case .settings: return "slider.horizontal.3"
+            case .settings: return "gearshape"
             case .debug: return "ladybug"
             case .codecs: return "cpu"
             case .licenses: return "doc.text"
@@ -31,48 +36,19 @@ struct ContentView: View {
     @EnvironmentObject private var preference: PreferenceViewModel
     @Binding var appearance: String
 
-    @State private var selection: Tab? = .playback
+    @State private var selection: Tab = .playback
     @State private var sceneOpenRequest: SceneOpenRequest?
 
     var body: some View {
-        NavigationSplitView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "waveform.path")
-                        .font(.title2).foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("HaishinKit").font(.headline)
-                        Text(String(localized: "Development console")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }.padding(20)
-                List(selection: $selection) {
-                    Section(String(localized: "Workspace")) {
-                        ForEach([Tab.playback, .publish]) { tab in
-                            Label(LocalizedStringKey(tab.rawValue), systemImage: tab.icon).tag(tab)
-                        }
-                    }
-                    Section(String(localized: "Configuration")) {
-                        Label(LocalizedStringKey(Tab.settings.rawValue), systemImage: Tab.settings.icon).tag(Tab.settings)
-                        Label(LocalizedStringKey(Tab.debug.rawValue), systemImage: Tab.debug.icon).tag(Tab.debug)
-                        Label(String(localized: "Device codecs", table: "CodecSupport"), systemImage: Tab.codecs.icon).tag(Tab.codecs)
-                        Label(LocalizedStringKey(Tab.licenses.rawValue), systemImage: Tab.licenses.icon).tag(Tab.licenses)
-                    }
-                }
-                .listStyle(.sidebar)
+        HStack(spacing: 0) {
+            SampleNavigationSidebar(selection: $selection)
+
+            Divider()
+
+            NavigationStack {
+                detail
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 250)
-        } detail: {
-            switch selection ?? .playback {
-            case .playback: PlaybackView(model: mcp.playback)
-            case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
-            case .settings: MacSettingsView()
-            case .debug: DebugView(mcp: mcp, appearance: $appearance)
-            case .codecs:
-                CodecSupportView(showsDismissButton: false)
-                    .navigationTitle(String(localized: "Device codecs", table: "CodecSupport"))
-            case .licenses: LicensesView()
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 900, minHeight: 620)
         .tint(.accentColor)
@@ -81,7 +57,7 @@ struct ContentView: View {
             controller.navigate = { selection = $0; controller.selected = $0 }
             await controller.start(preference: preference)
         }
-        .onChange(of: selection) { value in mcp.selected = value ?? .playback }
+        .onChange(of: selection) { _, value in mcp.selected = value }
         .onDisappear { Task { await mcp.stop() } }
         .onOpenURL { url in
             guard url.isFileURL, ["scene", "json"].contains(url.pathExtension.lowercased()) else { return }
@@ -89,4 +65,56 @@ struct ContentView: View {
             selection = .publish
         }
     }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch selection {
+        case .playback: PlaybackView(model: mcp.playback)
+        case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
+        case .settings: MacSettingsView(publisher: mcp.publish)
+        case .debug: DebugView(mcp: mcp, appearance: $appearance)
+        case .codecs:
+            CodecSupportView(showsDismissButton: false)
+                .navigationTitle(Tab.codecs.title)
+        case .licenses: LicensesView()
+        }
+    }
+}
+
+/// A fixed-width rail: dividers and flexible content must not widen the app menu.
+struct SampleNavigationSidebar: View {
+    @Binding var selection: ContentView.Tab
+    typealias Tab = ContentView.Tab
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach([Tab.publish, .playback, .settings, .debug, .codecs, .licenses], id: \.self) { tab in
+                navigationButton(tab)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .frame(width: 56)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(.regularMaterial)
+    }
+
+    private func navigationButton(_ tab: Tab) -> some View {
+        let isSelected = selection == tab
+        return Button {
+            selection = tab
+        } label: {
+            Label(tab.title, systemImage: tab.icon)
+                .labelStyle(.iconOnly)
+                .font(.title3.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                .frame(width: 40, height: 40)
+                .background(isSelected ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(selection == .publish && tab != .publish ? tab.title + " · " + String(localized: "Leaving Publish stops all outputs and recording.") : tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
 }

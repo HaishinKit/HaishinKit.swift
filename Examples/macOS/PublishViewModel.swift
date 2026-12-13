@@ -28,11 +28,14 @@ struct PublishEncodingSettings {
 final class PublishDestination: ObservableObject, Identifiable {
     let id = UUID()
     @Published var server = ""
+    @Published var displayName = ""
     @Published var streamKey = ""
     @Published var encoding = PublishEncodingSettings()
     @Published fileprivate(set) var state: StreamSessionReadyState = .closed
     @Published fileprivate(set) var issue: String?
     @Published fileprivate(set) var networkReport: NetworkMonitorReport?
+    @Published fileprivate(set) var networkReportObservedAt: TimeInterval?
+    var telemetryGeneration: UUID { attempt }
     @Published fileprivate(set) var measuredFPS: UInt16?
     @Published fileprivate(set) var activeEncodingDescription: String?
     fileprivate var session: (any StreamSession)?
@@ -41,6 +44,11 @@ final class PublishDestination: ObservableObject, Identifiable {
     fileprivate var attempt = UUID()
     fileprivate var endpoint: URL?
     var isActive: Bool { state != .closed }
+    // Expose only the protocol; endpoint credentials remain internal.
+    var protocolScheme: String? {
+        if isActive, let scheme = endpoint?.scheme { return scheme.lowercased() }
+        return URLComponents(string: server.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased()
+    }
 }
 
 @MainActor
@@ -280,7 +288,10 @@ final class PublishViewModel: ObservableObject {
                     while !Task.isCancelled {
                         try? await Task.sleep(for: .milliseconds(500))
                         guard !Task.isCancelled, let self, let destination else { return }
-                        destination.networkReport = await self.destinationTelemetry[destination.id]?.report
+                        let snapshot = await self.destinationTelemetry[destination.id]?.snapshot()
+                        guard !Task.isCancelled, destination.attempt == attempt else { return }
+                        destination.networkReport = snapshot?.0
+                        destination.networkReportObservedAt = snapshot?.1
                         if let stream = await session.stream as? RTMPStream { destination.measuredFPS = await stream.currentFPS }
                         if await !session.connected {
                             self.disconnected(destination, attempt: attempt)
@@ -346,6 +357,7 @@ final class PublishViewModel: ObservableObject {
         destinationTelemetry.removeValue(forKey: destination.id)
         destination.endpoint = nil
         destination.networkReport = nil
+        destination.networkReportObservedAt = nil
         destination.measuredFPS = nil
         destination.activeEncodingDescription = nil
         destination.state = .closed

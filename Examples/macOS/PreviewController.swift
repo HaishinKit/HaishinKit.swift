@@ -135,3 +135,14 @@ struct PreviewControls: View {
         }
     }
 }
+
+struct PreviewWindowButton: View {
+    @ObservedObject var controller: PreviewController
+    private var actionTitle: String { controller.isFloating ? String(localized:"Close floating video preview") : String(localized:"Open floating video preview") }
+    var body: some View {
+        Button { controller.toggleFloatingPreview() } label: {
+            Label(actionTitle,systemImage:"square.on.square").labelStyle(.iconOnly)
+                .frame(minWidth:32,minHeight:32)
+        }.buttonStyle(.borderless).help(actionTitle).accessibilityLabel(actionTitle)
+    }
+}
