@@ -467,7 +467,7 @@ private struct SceneWebPageEditor: View {
 
 
 /// UI-only outline of existing scenes and their flat layer arrays. Expanding never switches output.
-struct PublishSceneSidebar: View {
+struct SceneOutlineView: View {
     @ObservedObject var model: SceneEditorModel
     let live: Bool
     var canEdit: @MainActor () -> Bool = { true }
@@ -497,79 +497,72 @@ struct PublishSceneSidebar: View {
     @State private var layerInsertion: SceneLayerInsertion?
     @State private var layerRowHeights: [String: CGFloat] = [:]
     var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack(spacing: 8) {
-                Label("Scenes and sources", systemImage: "sidebar.left").font(.headline)
-                Spacer(minLength: 0)
-                SampleSceneFileButtons(model: model, live: live, canEdit: canEdit)
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(model.scenes) { scene in
-                        let isCurrent = scene.id == model.selectedSceneID
-                        let layers = isCurrent ? model.scene.layers : scene.layers
-                        DisclosureGroup(isExpanded: Binding(
-                            get: { expanded.contains(scene.id) },
-                            set: { if $0 { expanded.insert(scene.id) } else { expanded.remove(scene.id) } }
-                        )) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                if layers.isEmpty {
-                                    Text(isCurrent ? String(localized: "Right-click here to add a source.") : String(localized: "Switch to this scene to edit its objects."))
-                                        .font(.callout).foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                #if canImport(PAGHaishinKit)
-                                if isCurrent, let filename = model.pagFilename {
-                                    HStack {
-                                        Button(filename) { model.selectedObjectID = model.pagID; editingObject = true }.lineLimit(1)
-                                        Spacer(minLength: 0)
-                                        Button(role: .destructive) { model.removePAG() } label: { Image(systemName: "trash") }.accessibilityLabel(String(localized: "Delete object"))
-                                    }
-                                    Text(SamplePAGFile.persistenceMessage).font(.caption).foregroundStyle(.secondary)
-                                }
-                                #endif
-                                ForEach(layers.reversed()) { layer in
-                                    sourceRow(layer, sceneID: scene.id, isCurrent: isCurrent)
-                                }
-                                if isCurrent && !layers.isEmpty {
-                                    Color.clear.frame(height: 14).contentShape(Rectangle())
-                                        .overlay(alignment: .top) { insertionLine(sceneID: scene.id, targetID: nil, above: false) }
-                                        .onDrop(of: [UTType.studioLayerOrder], delegate: layerDrop(sceneID: scene.id, targetID: nil, height: 14))
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
-                            .padding(8)
-                            .contentShape(Rectangle())
-                            .contextMenu {
-                                if !isCurrent {
-                                    Button(String(localized: "Switch to this scene"), systemImage: "play.circle") {
-                                        switchTarget = scene.id
-                                        if live { confirmingSwitch = true } else { model.selectScene(scene.id) }
-                                    }
-                                    Divider()
-                                }
-                                sourceActions(sceneID: scene.id).disabled(!isCurrent)
-                            }
-                        } label: {
-                            sceneTitle(scene, isCurrent: isCurrent)
+        SceneOutlinePanel(actions: {
+            SampleSceneFileButtons(model: model, live: live, canEdit: canEdit)
+        }) {
+            ForEach(model.scenes) { scene in
+                let isCurrent = scene.id == model.selectedSceneID
+                let layers = isCurrent ? model.scene.layers : scene.layers
+                DisclosureGroup(isExpanded: Binding(
+                    get: { expanded.contains(scene.id) },
+                    set: { if $0 { expanded.insert(scene.id) } else { expanded.remove(scene.id) } }
+                )) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if layers.isEmpty {
+                            Text(isCurrent ? String(localized: "Right-click here to add a source.") : String(localized: "Switch to this scene to edit its objects."))
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .disclosureGroupStyle(SceneExplorerStyle(isCurrent: isCurrent))
+                        #if canImport(PAGHaishinKit)
+                        if isCurrent, let filename = model.pagFilename {
+                            HStack {
+                                Button(filename) { model.selectedObjectID = model.pagID; editingObject = true }.lineLimit(1)
+                                Spacer(minLength: 0)
+                                Button(role: .destructive) { model.removePAG() } label: { Image(systemName: "trash") }.accessibilityLabel(String(localized: "Delete object"))
+                            }
+                            Text(SamplePAGFile.persistenceMessage).font(.caption).foregroundStyle(.secondary)
+                        }
+                        #endif
+                        ForEach(layers.reversed()) { layer in
+                            sourceRow(layer, sceneID: scene.id, isCurrent: isCurrent)
+                        }
+                        if isCurrent && !layers.isEmpty {
+                            Color.clear.frame(height: 14).contentShape(Rectangle())
+                                .overlay(alignment: .top) { insertionLine(sceneID: scene.id, targetID: nil, above: false) }
+                                .onDrop(of: [UTType.studioLayerOrder], delegate: layerDrop(sceneID: scene.id, targetID: nil, height: 14))
+                        }
                     }
-                    Button {
-                        if live { confirmingNewScene = true } else { model.addScene() }
-                    } label: {
-                        Image(systemName: "plus").frame(maxWidth: .infinity, minHeight: 36)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
+                    .padding(8)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        if !isCurrent {
+                            Button(String(localized: "Switch to this scene"), systemImage: "play.circle") {
+                                switchTarget = scene.id
+                                if live { confirmingSwitch = true } else { model.selectScene(scene.id) }
+                            }
+                            Divider()
+                        }
+                        sourceActions(sceneID: scene.id).disabled(!isCurrent)
                     }
-                    .buttonStyle(.borderless)
-                    .help(String(localized: "New scene"))
-                    .accessibilityLabel(String(localized: "New scene"))
-                    .confirmationDialog("Add and switch to a new scene?", isPresented: $confirmingNewScene) {
-                        Button("Add scene and switch", role: .destructive) { model.addScene() }
-                        Button(String(localized: "Cancel"), role: .cancel) {}
-                    } message: { Text("The new scene will replace the current mixer output in live streams.") }
-                }.padding(2)
+                } label: {
+                    sceneTitle(scene, isCurrent: isCurrent)
+                }
+                .disclosureGroupStyle(SceneExplorerStyle(isCurrent: isCurrent))
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(16).background(Color(nsColor: .windowBackgroundColor))
+            Button {
+                if live { confirmingNewScene = true } else { model.addScene() }
+            } label: {
+                Image(systemName: "plus").frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.borderless)
+            .help(String(localized: "New scene"))
+            .accessibilityLabel(String(localized: "New scene"))
+            .confirmationDialog("Add and switch to a new scene?", isPresented: $confirmingNewScene) {
+                Button("Add scene and switch", role: .destructive) { model.addScene() }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            } message: { Text("The new scene will replace the current mixer output in live streams.") }
+        }
         .disabled(model.busy)
         .popover(isPresented: $actions) {
             SceneEditorView(model: model, confirmLiveSwitch: live).frame(width: 620, height: 430).padding(12)
@@ -735,7 +728,7 @@ struct PublishSceneSidebar: View {
     }
 
     private func sourceRow(_ layer: StudioLayer, sceneID: String, isCurrent: Bool) -> some View {
-        HStack(spacing: 8) {
+        SceneOutlineSourceRow(selected: isCurrent && layer.id == model.selectedObjectID) {
             Group {
                 if isCurrent {
                     layerName(layer).overlay {
@@ -751,7 +744,8 @@ struct PublishSceneSidebar: View {
                 } else {
                     layerName(layer).disabled(true)
                 }
-            }.layoutPriority(1)
+            }
+        } actions: {
             if isCurrent {
                 HStack(spacing: 4) {
                     Button {
@@ -776,11 +770,6 @@ struct PublishSceneSidebar: View {
                 }.fixedSize()
             }
         }
-        .font(.callout).frame(minHeight: 32)
-        .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(isCurrent && layer.id == model.selectedObjectID ? Color.accentColor.opacity(0.14) : .clear,
-                    in: RoundedRectangle(cornerRadius: 6))
-        .contentShape(Rectangle())
         .onHover { inside in
             if inside, isCurrent { model.hoveredObjectID = layer.id }
             else if model.hoveredObjectID == layer.id { model.hoveredObjectID = nil }
@@ -945,35 +934,7 @@ private struct SceneLayerDropDelegate: DropDelegate {
     }
 }
 
-/// Explorer-like disclosure: only the leading chevron expands the tree.
-private struct SceneExplorerStyle: DisclosureGroupStyle {
-    let isCurrent: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
-                Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
-                        configuration.isExpanded.toggle()
-                    }
-                } label: {
-                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold)).frame(width: 24, height: 32)
-                }
-                .buttonStyle(.borderless)
-                .help(configuration.isExpanded ? String(localized: "Collapse scene sources") : String(localized: "Expand scene sources"))
-                .accessibilityLabel(configuration.isExpanded ? String(localized: "Collapse scene sources") : String(localized: "Expand scene sources"))
-                .accessibilityValue(configuration.isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
-                configuration.label
-            }
-            .padding(.horizontal, 4)
-            .background(isCurrent ? Color.accentColor.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 4))
-            if configuration.isExpanded {
-                configuration.content.padding(.leading, 24).padding(.bottom, 4)
-            }
-        }
-    }
-}
+
 
 
 
@@ -1026,7 +987,7 @@ private struct SampleSceneFileButtons: View {
     @State private var confirmingImport = false
     var body: some View {
         HStack(spacing: 4) {
-            Button { importing = true } label: { Image(systemName: "folder").frame(width: 28, height: 28) }
+            Button { importing = true } label: { Image(systemName: "square.and.arrow.down").frame(width: 32, height: 32) }
                 .help(String(localized: "Open scene file…")).accessibilityLabel(String(localized: "Open scene file…"))
             Button {
                 guard canEdit(), !model.busy, !preparing else { return }
@@ -1035,9 +996,9 @@ private struct SampleSceneFileButtons: View {
                     defer { preparing = false }
                     if let value = await model.sceneDocument(), canEdit() { document = value; exporting = true }
                 }
-            } label: { Image(systemName: "square.and.arrow.up").frame(width: 28, height: 28) }
+            } label: { Image(systemName: "square.and.arrow.up").frame(width: 32, height: 32) }
                 .help(String(localized: "Save scene file…")).accessibilityLabel(String(localized: "Save scene file…"))
-        }.buttonStyle(.borderless).disabled(model.busy || !canEdit() || preparing)
+        }.buttonStyle(.borderless).fixedSize().disabled(model.busy || !canEdit() || preparing)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.haishinKitScene, .json]) { result in
             guard canEdit(), !model.busy else { return }
             switch result {

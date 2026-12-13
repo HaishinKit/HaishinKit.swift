@@ -60,9 +60,9 @@ struct PublishView: View {
 
     var body: some View {
         HSplitView {
-            PublishSceneSidebar(model: model.sceneEditor, live: model.hasActiveDestinations, canEdit: { model.source != .testSignal && !recording.isActive })
+            SceneOutlineView(model: model.sceneEditor, live: model.hasActiveDestinations, canEdit: { model.source != .testSignal && !recording.isActive })
                 .disabled(model.source == .testSignal || recording.isActive)
-                .frame(minWidth: 200, idealWidth: 240, maxWidth: 300)
+                .frame(minWidth: SceneOutlineLayoutMetrics.minimumWidth, idealWidth: SceneOutlineLayoutMetrics.preferredWidth, maxWidth: SceneOutlineLayoutMetrics.maximumWidth)
             VSplitView {
                 VStack(alignment: .leading, spacing: 16) {
                     mixerHeader
