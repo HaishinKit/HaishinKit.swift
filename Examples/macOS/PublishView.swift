@@ -53,6 +53,8 @@ struct PublishView: View {
 
     @State private var switchingSource = false
     @State private var showingSettings = false
+    @State private var stopTargets: [PublishDestination] = []
+    @State private var confirmingStop = false
 
     private var locked: Bool { model.hasActiveDestinations || model.isChangingDynamicRange }
 
@@ -106,6 +108,10 @@ struct PublishView: View {
 
         }
         .navigationTitle(String(localized: "Publish") + " · " + SessionStatus(state: model.overallReadyState, publishing: true).title)
+        .confirmationDialog("Stop live outputs?", isPresented: $confirmingStop) {
+            Button("Stop \(stopTargets.count) outputs", role: .destructive) { stopTargets.forEach { model.stopPublishing($0) }; stopTargets = [] }
+            Button("Keep streaming", role: .cancel) { stopTargets = [] }
+        } message: { Text("Only the live outputs selected when this dialog opened will stop. Connecting outputs are not canceled.") }
         .sheet(isPresented: $showingSettings) {
             NavigationStack {
                 MacSettingsView(publisher: model, appliesMixerSettings: false)
@@ -163,70 +169,195 @@ struct PublishView: View {
     }
 
     @ViewBuilder private var controlPanel: some View {
-        if let destination = model.destinations.first {
-            PublishDestinationCard(publisher: model, destination: destination, number: 1)
+        HStack {
+            Label("Streaming outputs", systemImage: "dot.radiowaves.left.and.right").font(.headline)
+            Spacer()
+            Text("\(model.destinations.count)").monospacedDigit().foregroundStyle(.secondary)
+            Button("Stop live outputs…", role: .destructive) {
+                stopTargets = model.destinations.filter { $0.state == .open }
+                confirmingStop = true
+            }.controlSize(.small).disabled(!model.destinations.contains { $0.state == .open })
         }
+        Text("Start and stop each destination independently.").font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            ForEach(Array(model.destinations.enumerated()), id: \.element.id) { index, destination in
+                PublishDestinationRow(publisher: model, destination: destination, number: index + 1)
+                if index < model.destinations.count - 1 { Divider().padding(.leading, 56) }
+            }
+        }
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.5)))
+        Button { model.addDestination() } label: { Label(String(localized: "Add output"), systemImage: "plus") }
+            .fixedSize().frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
-private struct PublishDestinationCard: View {
+struct PublishDestinationRow: View {
     @ObservedObject var publisher: PublishViewModel
     @ObservedObject var destination: PublishDestination
     let number: Int
     @EnvironmentObject private var preference: PreferenceViewModel
-    @State private var encoderExpanded = false
+    @State private var showsSettings = false
+    @State private var confirmingStop = false
+
+    private var serviceName: String {
+        let name = destination.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? String(localized: "Custom URL") : name
+    }
+    private var protocolName: String {
+        guard let scheme = URLComponents(string: destination.server)?.scheme?.lowercased(), ["rtmp", "rtmps", "srt", "http", "https"].contains(scheme) else { return String(localized: "Destination not configured") }
+        return scheme.uppercased()
+    }
+    private var configurationIssue: String? { destination.issue ?? publisher.encodingConfigurationIssue(for: destination) }
 
     var body: some View {
-        StudioSection(title: String(localized: "Output \(number)"), subtitle: String(localized: "Independent connection and encoder")) {
-            HStack {
-                SessionStatus(state: destination.state, publishing: true)
-                Spacer()
-                Button(role: .destructive) { publisher.removeDestination(destination) } label: {
-                    Image(systemName: "trash")
-                }.accessibilityLabel(String(localized: "Remove output"))
-                    .disabled(destination.isActive || publisher.destinations.count == 1)
-            }
-            Group {
-                Text(String(localized: "Server URL")).font(.callout.weight(.medium))
-                TextField(String(localized: "Server URL"), text: $destination.server, prompt: Text(verbatim: "rtmp:// · srt:// · https://"))
-                    .textFieldStyle(.roundedBorder).disabled(destination.isActive)
-                if PublishViewModel.usesStreamKey(destination.server) {
-                    Text(String(localized: "Stream name / key")).font(.callout.weight(.medium))
-                    SecureField(String(localized: "Stream name or key"), text: $destination.streamKey).textFieldStyle(.roundedBorder).disabled(destination.isActive)
-                }
-                DisclosureGroup(String(localized: "Encoder"), isExpanded: $encoderExpanded) {
-                    encoder.padding(.top, 8).disabled(destination.isActive)
-                }
-            }
-            Text(destination.activeEncodingDescription ?? "\(destination.encoding.resolution.rawValue) · \(destination.encoding.codec.rawValue)")
-                .font(.caption).foregroundStyle(.secondary)
-            if destination.state == .open {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.12))
+                    CustomURLMark().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round)).padding(5)
+                }.frame(width: 32, height: 32).foregroundStyle(Color.accentColor)
+                    .help(serviceName).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack { Text(String(localized: "Measured TX")); Spacer(); Text(destination.networkReport.map { "\($0.currentBytesOutPerSecond * 8 / 1000) kbps" } ?? "—") }
-                    HStack { Text(String(localized: "Output FPS")); Spacer(); Text(destination.measuredFPS.map(String.init) ?? "—") }
-                    HStack { Text(String(localized: "Send queue")); Spacer(); Text(destination.networkReport.map { "\($0.currentQueueBytesOut / 1024) KB" } ?? "—") }
-                }.font(.caption).monospacedDigit()
+                    Text(serviceName).font(.callout.weight(.semibold)).lineLimit(1)
+                    Text("Output \(number) · \(protocolName)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if destination.state == .open {
+                        PublishOutputSparkline(destination: destination).id(destination.telemetryGeneration)
+                    } else {
+                        Text("\(destination.encoding.resolution.rawValue) · \(destination.encoding.codec.rawValue)")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text("\(destination.encoding.frameRate.rawValue) fps · \(destination.encoding.videoBitRate / 1000) kbps")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    if destination.state == .open { confirmingStop = true }
+                    else { publisher.startPublishing(destination) }
+                } label: {
+                    Group {
+                        if destination.state == .connecting || destination.state == .closing {
+                            ProgressView().controlSize(.small).frame(width: 18, height: 18)
+                        } else {
+                            Image(systemName: destination.state == .open ? "stop.circle.fill" : (configurationIssue != nil ? "arrow.clockwise.circle" : "play.circle"))
+                                .font(.system(size: 22))
+                                .foregroundStyle(destination.state == .open ? Color.red : (configurationIssue != nil ? .orange : .accentColor))
+                        }
+                    }.frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
+                }.buttonStyle(.borderless)
+                    .help(stateTitle + " · " + actionTitle)
+                    .accessibilityLabel(Text("\(actionTitle), output \(number)"))
+                    .accessibilityValue(stateTitle)
+                    .disabled(destination.state == .connecting || destination.state == .closing || (!destination.isActive && (!publisher.canStartPublishing || publisher.encodingConfigurationIssue(for: destination) != nil)))
+                Button { showsSettings = true } label: {
+                    Image(systemName: "gearshape").frame(minWidth: 32, minHeight: 32)
+                }.buttonStyle(.borderless)
+                    .help(String(localized: "Settings for output \(number)"))
+                    .accessibilityLabel(Text("Settings for output \(number)"))
             }
-            if destination.state == .connecting {
-                Text(String(localized: "Connection attempts cannot always be canceled. Stop this output after it connects, or leave Publish to stop sending media."))
-                    .font(.caption).foregroundStyle(.secondary)
+            if let issue = configurationIssue {
+                Label(issue, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if let issue = destination.issue ?? publisher.encodingConfigurationIssue(for: destination) {
-                Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+        }.padding(12)
+        .background(destination.state == .open ? Color.green.opacity(0.10) : Color.clear)
+        .overlay(alignment: .leading) {
+            if destination.state == .open {
+                RoundedRectangle(cornerRadius: 2).fill(Color.green).frame(width: 3).padding(.vertical, 8)
+                    .accessibilityHidden(true)
             }
-            Button {
-                if destination.state == .open { publisher.stopPublishing(destination) }
-                else { publisher.startPublishing(destination) }
-            } label: {
-                Label(destination.isActive ? String(localized: "Stop output") : String(localized: "Start output"), systemImage: destination.isActive ? "stop.fill" : "dot.radiowaves.left.and.right")
-                    .frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent)
-                .tint(destination.isActive ? .red : .accentColor)
-                .disabled(destination.state == .connecting || destination.state == .closing || (!destination.isActive && (!publisher.canStartPublishing || publisher.encodingConfigurationIssue(for: destination) != nil)))
+        }
+        .sheet(isPresented: $showsSettings) { settings }
+        .confirmationDialog("Stop output \(number)?", isPresented: $confirmingStop) {
+            Button("Stop this output", role: .destructive) { publisher.stopPublishing(destination) }
+            Button("Keep streaming", role: .cancel) {}
+        } message: { Text("Other outputs will keep streaming.") }
+    }
+
+    private var settings: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Destination settings").font(.headline)
+                    Text("Output \(number) · \(serviceName)").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Done") { showsSettings = false }.keyboardShortcut(.defaultAction)
+            }.padding(20)
+            Divider()
+            Form {
+                Section {
+                    TextField("Display name", text: $destination.displayName, prompt: Text("Custom URL"))
+                } header: {
+                    Text("Display")
+                } footer: {
+                    Text("Shown in the output list. This does not change the server URL.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if destination.isActive {
+                    Section { Text("Stop this output before changing connection or encoder settings.").foregroundStyle(.secondary) }
+                }
+                Section {
+                    TextField(String(localized: "Server URL"), text: $destination.server, prompt: Text(verbatim: "rtmp:// · srt:// · https://"))
+                    if PublishViewModel.usesStreamKey(destination.server) {
+                        SecureField(String(localized: "Stream name / key"), text: $destination.streamKey)
+                    }
+                } header: {
+                    Text("Connection")
+                } footer: {
+                    Text(String(localized: "SRT uses AAC and H.264/HEVC. WHIP uses Opus and H.264. Use complete SRT caller or WHIP URLs. SRT listener and WHIP authentication are not supported."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .disabled(destination.isActive)
+                Section("Video") { videoEncoder }.disabled(destination.isActive)
+                Section("Audio") { audioEncoder }.disabled(destination.isActive)
+                if destination.state == .open {
+                    Section("Connection statistics") {
+                        LabeledContent("Measured TX", value: freshReport.map { "\($0.currentBytesOutPerSecond * 8 / 1000) kbps" } ?? "—")
+                        LabeledContent("Output FPS", value: destination.measuredFPS.map(String.init) ?? "—")
+                        LabeledContent("Send queue", value: freshReport.map { "\($0.currentQueueBytesOut / 1024) KB" } ?? "—")
+                        LabeledContent("Total sent data", value: sentData)
+                        Text("These are sender measurements, not viewer playback.").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                if let issue = configurationIssue {
+                    Section { Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+                }
+                Section {
+                    Button("Remove output", role: .destructive) {
+                        showsSettings = false
+                        publisher.removeDestination(destination)
+                    }.disabled(destination.isActive || publisher.destinations.count == 1)
+                }
+            }.formStyle(.grouped)
+        }.frame(minWidth: 520, idealWidth: 560, minHeight: 600, idealHeight: 660)
+    }
+    private var stateTitle: String {
+        switch destination.state {
+        case .open: String(localized: "Live")
+        case .connecting: String(localized: "Connecting…")
+        case .closing: String(localized: "Stopping…")
+        case .closed: configurationIssue != nil ? String(localized: "Needs attention") : String(localized: "Not streaming")
+        }
+    }
+    private var freshReport: NetworkMonitorReport? {
+        guard let observedAt = destination.networkReportObservedAt, ProcessInfo.processInfo.systemUptime - observedAt <= 2.5 else { return nil }
+        return destination.networkReport
+    }
+    private var sentData: String {
+        guard let report = destination.networkReport, report.totalBytesOut >= 0 else { return "—" }
+        return ByteCountFormatter.string(fromByteCount: Int64(report.totalBytesOut), countStyle: .file)
+    }
+    private var actionTitle: String {
+        switch destination.state {
+        case .open: String(localized: "Stop output…")
+        case .connecting: String(localized: "Connecting…")
+        case .closing: String(localized: "Stopping…")
+        case .closed: String(localized: "Start output")
         }
     }
 
-    private var encoder: some View {
+    private var videoEncoder: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker(String(localized: "Resolution"), selection: $destination.encoding.resolution) {
                 ForEach(OutputResolution.allCases) { Text($0.rawValue).tag($0) }
@@ -239,8 +370,7 @@ private struct PublishDestinationCard: View {
             }
             Text(String(localized: "Output FPS is capped by the shared source frame rate."))
                 .font(.caption).foregroundStyle(.secondary)
-            Stepper(String(localized: "Video: \(destination.encoding.videoBitRate / 1000) kbps"), value: $destination.encoding.videoBitRate, in: 100_000...20_000_000, step: 100_000)
-            Stepper(String(localized: "Audio: \(destination.encoding.audioBitRate / 1000) kbps"), value: $destination.encoding.audioBitRate, in: 32_000...320_000, step: 16_000)
+            Stepper(String(localized: "Bitrate: \(destination.encoding.videoBitRate / 1000) kbps"), value: $destination.encoding.videoBitRate, in: 100_000...20_000_000, step: 100_000)
             if destination.encoding.codec.softwareCodec != .system {
                 Text(destination.encoding.bitRateMode == .constant
                     ? String(localized: "Software encoding uses constant bitrate. VideoToolbox low-latency rate control is off.", table: "CodecSupport")
@@ -248,13 +378,6 @@ private struct PublishDestinationCard: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Text(String(localized: "AOM/VPX publishing uses 8-bit SDR over Enhanced RTMP. SRT and WebRTC do not support these formats in this sample. Changes apply to the next connection.", table: "CodecSupport")).font(.caption).foregroundStyle(.secondary)
             }
-            if PublishViewModel.usesStreamKey(destination.server) {
-                Picker(String(localized: "Audio format"), selection: $destination.encoding.rtmpAudioFormat) {
-                    ForEach(PublishEncodingSettings.rtmpAudioFormats, id: \.self) { Text(String(describing: $0).uppercased()).tag($0) }
-                }
-            }
-            Text(String(localized: "SRT uses AAC and H.264/HEVC. WHIP uses Opus and H.264. Use complete SRT caller or WHIP URLs. SRT listener and WHIP authentication are not supported."))
-                .font(.caption).foregroundStyle(.secondary)
             Picker(String(localized: "Bitrate mode"), selection: $destination.encoding.bitRateMode) {
                 ForEach(preference.bitRateModes, id: \.description) { Text($0.description).tag($0) }
             }
@@ -265,6 +388,36 @@ private struct PublishDestinationCard: View {
             Text(String(localized: "Mixer HDR is shared. Each output codec must match its dynamic range."))
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+    private var audioEncoder: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Stepper(String(localized: "Bitrate: \(destination.encoding.audioBitRate / 1000) kbps"), value: $destination.encoding.audioBitRate, in: 32_000...320_000, step: 16_000)
+            if PublishViewModel.usesStreamKey(destination.server) {
+                Picker(String(localized: "Audio format"), selection: $destination.encoding.rtmpAudioFormat) {
+                    ForEach(PublishEncodingSettings.rtmpAudioFormats, id: \.self) { Text(String(describing: $0).uppercased()).tag($0) }
+                }
+            }
+        }
+    }
+
+}
+
+/// Original scalable URL-link mark, drawn with native paths rather than a stock service icon.
+private struct CustomURLMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + rect.width * x / 24, y: rect.minY + rect.height * y / 24)
+        }
+        path.move(to: point(10, 7))
+        path.addCurve(to: point(20, 4), control1: point(14, 1), control2: point(19, 1))
+        path.addCurve(to: point(18, 14), control1: point(24, 8), control2: point(22, 10))
+        path.move(to: point(14, 17))
+        path.addCurve(to: point(4, 20), control1: point(10, 23), control2: point(5, 23))
+        path.addCurve(to: point(6, 10), control1: point(0, 16), control2: point(2, 14))
+        path.move(to: point(8, 16))
+        path.addLine(to: point(16, 8))
+        return path
     }
 }
 

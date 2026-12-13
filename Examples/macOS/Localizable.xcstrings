@@ -4660,6 +4660,316 @@
           }
         }
       }
+    },
+    "Custom URL": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カスタムURL"
+          }
+        }
+      }
+    },
+    "Destination not configured": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先が未設定"
+          }
+        }
+      }
+    },
+    "Output %lld · %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力%lld · %@"
+          }
+        }
+      }
+    },
+    "%@, output %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@、出力%lld"
+          }
+        }
+      }
+    },
+    "Settings for output %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力%lldの設定"
+          }
+        }
+      }
+    },
+    "Stop output %lld?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力%lldを停止しますか？"
+          }
+        }
+      }
+    },
+    "Stop this output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この出力を停止"
+          }
+        }
+      }
+    },
+    "Keep streaming": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信を続ける"
+          }
+        }
+      }
+    },
+    "Other outputs will keep streaming.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "他の配信先は配信を続けます。"
+          }
+        }
+      }
+    },
+    "Destination settings": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先の設定"
+          }
+        }
+      }
+    },
+    "Display name": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表示名"
+          }
+        }
+      }
+    },
+    "Display": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表示"
+          }
+        }
+      }
+    },
+    "Shown in the output list. This does not change the server URL.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先の一覧に表示する名前です。サーバーURLは変わりません。"
+          }
+        }
+      }
+    },
+    "Stop this output before changing connection or encoder settings.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続・エンコーダー設定を変更するには、この出力を停止してください。"
+          }
+        }
+      }
+    },
+    "Audio": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声"
+          }
+        }
+      }
+    },
+    "Connection statistics": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続統計"
+          }
+        }
+      }
+    },
+    "Total sent data": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累積送信データ量"
+          }
+        }
+      }
+    },
+    "These are sender measurements, not viewer playback.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信側の実測値です。視聴側の再生状態ではありません。"
+          }
+        }
+      }
+    },
+    "Needs attention": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要確認"
+          }
+        }
+      }
+    },
+    "Not streaming": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未配信"
+          }
+        }
+      }
+    },
+    "Stop output…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この配信を停止…"
+          }
+        }
+      }
+    },
+    "Bitrate: %lld kbps": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビットレート：%lld kbps"
+          }
+        }
+      }
+    },
+    "Streaming outputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先"
+          }
+        }
+      }
+    },
+    "Stop live outputs…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中の出力を停止…"
+          }
+        }
+      }
+    },
+    "Start and stop each destination independently.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信先ごとに開始・停止できます。"
+          }
+        }
+      }
+    },
+    "Measured send bitrate": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実測送信ビットレート"
+          }
+        }
+      }
+    },
+    "One output · last 60 seconds · Mbps": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した1出力・直近60秒・Mbps"
+          }
+        }
+      }
+    },
+    "No measurement yet": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未取得"
+          }
+        }
+      }
+    },
+    "Stop live outputs?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中の出力を停止しますか？"
+          }
+        }
+      }
+    },
+    "Stop %lld outputs": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld件の出力を停止"
+          }
+        }
+      }
+    },
+    "Only the live outputs selected when this dialog opened will stop. Connecting outputs are not canceled.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この確認を開いた時点で配信中の出力だけを停止します。接続中の出力は取り消されません。"
+          }
+        }
+      }
     }
   },
   "version": "1.1"
