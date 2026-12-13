@@ -938,22 +938,6 @@ private struct SceneLayerDropDelegate: DropDelegate {
 
 
 
-/// Scene storage is back-to-front; the sidebar presents the reverse order.
-enum SceneLayerReordering {
-    static func moving(_ id: String, relativeTo target: String?, above: Bool, in backToFront: [String]) -> [String]? {
-        guard Set(backToFront).count == backToFront.count, backToFront.contains(id), id != target else { return nil }
-        var displayed = Array(backToFront.reversed()).filter { $0 != id }
-        if let target {
-            guard let index = displayed.firstIndex(of: target) else { return nil }
-            displayed.insert(id, at: index + (above ? 0 : 1))
-        } else {
-            displayed.append(id)
-        }
-        let updated = Array(displayed.reversed())
-        return updated == backToFront ? nil : updated
-    }
-}
-
 struct SceneLayerDrag: Codable, Equatable {
     let token: UUID
     let sceneID: String
@@ -997,7 +981,7 @@ private struct SampleSceneFileButtons: View {
                     if let value = await model.sceneDocument(), canEdit() { document = value; exporting = true }
                 }
             } label: { Image(systemName: "square.and.arrow.up").frame(width: 32, height: 32) }
-                .help(String(localized: "Save scene file…")).accessibilityLabel(String(localized: "Save scene file…"))
+                .help(String(localized: "Export scene file…")).accessibilityLabel(String(localized: "Export scene file…"))
         }.buttonStyle(.borderless).fixedSize().disabled(model.busy || !canEdit() || preparing)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.haishinKitScene, .json]) { result in
             guard canEdit(), !model.busy else { return }
@@ -1014,7 +998,11 @@ private struct SampleSceneFileButtons: View {
             Button(String(localized: "Cancel"), role: .cancel) { pendingImport = nil }
         } message: { Text("This changes the mixer output immediately, including any live streams.") }
         .fileExporter(isPresented: $exporting, document: document, contentType: .haishinKitScene, defaultFilename: model.scene.name) { result in
+            document = nil
             if case .failure(let error) = result { model.errorMessage = error.localizedDescription }
+        }
+        .onChange(of: exporting) { _, presented in
+            if !presented { document = nil }
         }
     }
 }

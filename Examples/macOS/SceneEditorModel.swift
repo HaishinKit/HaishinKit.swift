@@ -1021,3 +1021,19 @@ final class SceneEditorModel: ObservableObject {
         Task { await renderer.setEffect(value) }
     }
 }
+
+/// Scene storage is back-to-front; the sidebar presents the reverse order.
+enum SceneLayerReordering {
+    static func moving(_ id: String, relativeTo target: String?, above: Bool, in backToFront: [String]) -> [String]? {
+        guard Set(backToFront).count == backToFront.count, backToFront.contains(id), id != target else { return nil }
+        var displayed = Array(backToFront.reversed()).filter { $0 != id }
+        if let target {
+            guard let index = displayed.firstIndex(of: target) else { return nil }
+            displayed.insert(id, at: index + (above ? 0 : 1))
+        } else {
+            displayed.append(id)
+        }
+        let updated = Array(displayed.reversed())
+        return updated == backToFront ? nil : updated
+    }
+}
