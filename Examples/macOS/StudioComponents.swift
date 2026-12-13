@@ -101,30 +101,35 @@ struct StudioEmptyState: View {
 struct MacSettingsView: View {
     @ObservedObject var publisher: PublishViewModel
     var appliesMixerSettings = true
+    var showsPublisherControls = false
     @AppStorage("macos.capture.microphoneEnabled") private var microphoneEnabled = false
     @State private var microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
     @EnvironmentObject private var preference: PreferenceViewModel
 
     var body: some View {
         Form {
-            Section(String(localized: "Inputs")) { PublishInputSettings(model: publisher, devices: publisher.captureDevices, recording: publisher.recording) }
-            Section(String(localized: "Canvas and mixer")) {
-                MixerSettingsView(model: publisher, editor: publisher.sceneEditor)
-                    .disabled(publisher.recording.isActive || publisher.source == .testSignal || publisher.isBusy || publisher.isChangingDynamicRange || publisher.captureIsStarting)
+            if showsPublisherControls {
+                Section(String(localized: "Inputs")) { PublishInputSettings(model: publisher, devices: publisher.captureDevices, recording: publisher.recording) }
+                Section(String(localized: "Canvas and mixer")) {
+                    MixerSettingsView(model: publisher, editor: publisher.sceneEditor)
+                        .disabled(publisher.recording.isActive || publisher.source == .testSignal || publisher.isBusy || publisher.isChangingDynamicRange || publisher.captureIsStarting)
+                }
             }
             Section(String(localized: "Capture")) {
-                Toggle(String(localized: "Enable primary audio input (track 0)"), isOn: $microphoneEnabled)
-                Text(String(localized: "Additional audio inputs are controlled in Publish → Inputs."))
-                    .foregroundStyle(.secondary)
-                if microphoneEnabled && microphoneAccess != .authorized {
-                    Button(String(localized: "Request microphone access")) {
-                        Task {
-                            _ = await AVCaptureDevice.requestAccess(for: .audio)
-                            microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
-                        }
-                    }
-                    Text(String(localized: "If access was denied, enable this app in System Settings → Privacy & Security → Microphone."))
+                if !showsPublisherControls {
+                    Toggle(String(localized: "Enable primary audio input (track 0)"), isOn: $microphoneEnabled)
+                    Text(String(localized: "Additional audio inputs are controlled in Publish → Inputs."))
                         .foregroundStyle(.secondary)
+                    if microphoneEnabled && microphoneAccess != .authorized {
+                        Button(String(localized: "Request microphone access")) {
+                            Task {
+                                _ = await AVCaptureDevice.requestAccess(for: .audio)
+                                microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
+                            }
+                        }
+                        Text(String(localized: "If access was denied, enable this app in System Settings → Privacy & Security → Microphone."))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Picker(String(localized: "Audio input capture"), selection: Binding(
                     get: { preference.audioCaptureMode == .audioEngine },

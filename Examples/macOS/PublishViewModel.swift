@@ -44,6 +44,11 @@ final class PublishDestination: ObservableObject, Identifiable {
     fileprivate var attempt = UUID()
     fileprivate var endpoint: URL?
     var isActive: Bool { state != .closed }
+    // Expose only the protocol; endpoint credentials remain internal.
+    var protocolScheme: String? {
+        if isActive, let scheme = endpoint?.scheme { return scheme.lowercased() }
+        return URLComponents(string: server.trimmingCharacters(in: .whitespacesAndNewlines))?.scheme?.lowercased()
+    }
 }
 
 @MainActor

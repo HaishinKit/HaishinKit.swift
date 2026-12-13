@@ -114,7 +114,7 @@ struct PublishView: View {
         } message: { Text("Only the live outputs selected when this dialog opened will stop. Connecting outputs are not canceled.") }
         .sheet(isPresented: $showingSettings) {
             NavigationStack {
-                MacSettingsView(publisher: model, appliesMixerSettings: false)
+                MacSettingsView(publisher: model, appliesMixerSettings: false, showsPublisherControls: true)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingSettings = false } } }
             }.frame(minWidth: 760, minHeight: 620)
         }
@@ -145,8 +145,8 @@ struct PublishView: View {
             PreviewWindowButton(controller: model.preview)
             RecordingToolbarControl(model: model, recording: recording, devices: captureDevices)
             Button { showingSettings = true } label: {
-                Label(String(localized: "Settings"), systemImage: "gearshape").labelStyle(.iconOnly).frame(minWidth: 32, minHeight: 32)
-            }.buttonStyle(.borderless).help(String(localized: "Settings"))
+                Label(String(localized: "Settings"), systemImage: model.captureIssue == nil ? "gearshape" : "exclamationmark.triangle").labelStyle(.iconOnly).frame(minWidth: 32, minHeight: 32)
+            }.buttonStyle(.borderless).help(model.captureIssue ?? String(localized: "Settings"))
         }
     }
 
@@ -206,7 +206,7 @@ struct PublishDestinationRow: View {
         return name.isEmpty ? String(localized: "Custom URL") : name
     }
     private var protocolName: String {
-        guard let scheme = URLComponents(string: destination.server)?.scheme?.lowercased(), ["rtmp", "rtmps", "srt", "http", "https"].contains(scheme) else { return String(localized: "Destination not configured") }
+        guard let scheme = destination.protocolScheme, ["rtmp", "rtmps", "srt", "http", "https"].contains(scheme) else { return String(localized: "Destination not configured") }
         return scheme.uppercased()
     }
     private var configurationIssue: String? { destination.issue ?? publisher.encodingConfigurationIssue(for: destination) }

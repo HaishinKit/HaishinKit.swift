@@ -198,7 +198,7 @@ struct PublishInputSettings: View {
                 ForEach(FPS.allCases) { Text("\($0.rawValue) fps").tag($0) }
             }.pickerStyle(.segmented).disabled(recording.isActive || model.source == .testSignal)
             Picker(String(localized: "Effect"), selection: $model.visualEffectItem) {
-                ForEach(VideoEffectItem.allCases) { effect in Text(effect == .none ? String(localized: "None") : String(localized: "Monochrome")).tag(effect) }
+                ForEach(VideoEffectItem.allCases) { effect in Text(effect == .none ? String(localized: "Original") : String(localized: "Monochrome")).tag(effect) }
             }.disabled(model.source == .testSignal)
             if let issue = model.captureIssue { Text(issue).foregroundStyle(.secondary) }
             DisclosureGroup(String(localized: "Advanced validation"), isExpanded: $advanced) { VQMetrixPanel(publisher: model) }

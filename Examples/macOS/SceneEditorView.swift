@@ -508,7 +508,7 @@ struct SceneOutlineView: View {
                     set: { if $0 { expanded.insert(scene.id) } else { expanded.remove(scene.id) } }
                 )) {
                     VStack(alignment: .leading, spacing: 8) {
-                        if layers.isEmpty {
+                        if isCurrent ? model.isSceneEmpty : layers.isEmpty {
                             Text(isCurrent ? String(localized: "Right-click here to add a source.") : String(localized: "Switch to this scene to edit its objects."))
                                 .font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)

@@ -64,6 +64,22 @@ actor DelayedOutputCloseSession: StreamSession {
 }
 
 @Suite(.serialized) @MainActor struct MacMcpModelTests {
+    @Test func outputProtocolUsesActiveOverrideAndTrimsSavedSettings() async throws {
+        let model = PublishViewModel(), preference = PreferenceViewModel()
+        try await model.setSource(.testSignal, preference: preference)
+        let destination = model.destinations[0]
+        destination.server = "  RTMP://127.0.0.1/live  "
+        #expect(destination.protocolScheme == "rtmp")
+        model.startPublishing(destination, endpoint: URL(string: "https://127.0.0.1:1/test/whip")!)
+        #expect(destination.state == .connecting)
+        #expect(destination.protocolScheme == "https")
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+        #expect(destination.protocolScheme == "rtmp")
+        destination.server = "  SRT://127.0.0.1:19356  "
+        #expect(destination.protocolScheme == "srt")
+    }
+
     @Test func queryCompositionDoesNotSavePreferences() {
         for scheme in ["rtmp","rtmps"] {
             #expect(PreferenceViewModel.makeURL(uri:"\(scheme)://localhost/live?token=t",streamName:"camera?quality=hd")?.absoluteString == "\(scheme)://localhost/live/camera?token=t&quality=hd")
