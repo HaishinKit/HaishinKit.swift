@@ -9,8 +9,6 @@ struct ContentView: View {
     enum Tab: Hashable {
         case playback, publish, settings, debug, codecs, licenses
 
-        static let settingsPages: [Self] = [.debug, .codecs, .licenses]
-
         var title: String {
             switch self {
             case .playback: return String(localized: "Playback")
@@ -41,31 +39,17 @@ struct ContentView: View {
     @State private var selection: Tab = .playback
     @State private var sceneOpenRequest: SceneOpenRequest?
 
-    private var showsSettingsPage: Bool {
-        Tab.settingsPages.contains(selection)
-    }
-
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 8) {
-                ForEach([Tab.publish, .playback, .settings], id: \.self) { tab in
-                    let isSelected = selection == tab || (tab == .settings && showsSettingsPage)
-                    Button {
-                        selection = tab
-                    } label: {
-                        Label(tab.title, systemImage: tab.icon)
-                            .labelStyle(.iconOnly)
-                            .font(.title3.weight(isSelected ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-                            .frame(width: 40, height: 40)
-                            .background(isSelected ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .help(tab.title)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                ForEach([Tab.publish, .playback], id: \.self) { tab in
+                    navigationButton(tab)
                 }
                 Spacer(minLength: 0)
+                Divider()
+                ForEach([Tab.settings, .debug, .codecs, .licenses], id: \.self) { tab in
+                    navigationButton(tab)
+                }
             }
             .padding(8)
             .background(.regularMaterial)
@@ -74,19 +58,6 @@ struct ContentView: View {
 
             NavigationStack {
                 detail
-                    .toolbar {
-                        if showsSettingsPage {
-                            ToolbarItem(placement: .navigation) {
-                                Button {
-                                    selection = .settings
-                                } label: {
-                                    Label(Tab.settings.title, systemImage: "chevron.left")
-                                        .labelStyle(.iconOnly)
-                                }
-                                .help(Tab.settings.title)
-                            }
-                        }
-                    }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -106,12 +77,30 @@ struct ContentView: View {
         }
     }
 
+    private func navigationButton(_ tab: Tab) -> some View {
+        let isSelected = selection == tab
+        return Button {
+            selection = tab
+        } label: {
+            Label(tab.title, systemImage: tab.icon)
+                .labelStyle(.iconOnly)
+                .font(.title3.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                .frame(width: 40, height: 40)
+                .background(isSelected ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
     @ViewBuilder
     private var detail: some View {
         switch selection {
         case .playback: PlaybackView(model: mcp.playback)
         case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
-        case .settings: MacSettingsView { selection = $0 }
+        case .settings: MacSettingsView()
         case .debug: DebugView(mcp: mcp, appearance: $appearance)
         case .codecs:
             CodecSupportView(showsDismissButton: false)
