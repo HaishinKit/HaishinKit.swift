@@ -611,7 +611,6 @@ struct SceneOutlineView: View {
         .onChange(of: isEnabled) { _, enabled in
             if !enabled { layerDrag = nil; layerInsertion = nil; model.hoveredObjectID = nil }
         }
-        .onChange(of:model.selectedObjectID) {_,_ in actions = false}
         .onChange(of: focusedSceneName) { old, new in
             guard let old, old == editingSceneID, new != old else { return }
             Task { @MainActor in

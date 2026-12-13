@@ -952,6 +952,9 @@ final class SceneEditorModel: ObservableObject {
             // active objects and commits composition order in one renderer turn.
             try await self.renderer.install(updated, mediaDirectory: self.mediaDirectory)
             self.scenes[self.sceneIndex] = updated
+            #if canImport(PAGHaishinKit)
+            if let pagID = self.pagID, self.selectedObjectID == pagID { return }
+            #endif
             if !updated.layers.contains(where: { $0.id == self.selectedObjectID }) { self.selectedObjectID = nil }
         }
     }
