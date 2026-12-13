@@ -162,8 +162,8 @@ struct PublishView: View {
             PreviewWindowButton(controller: model.preview)
             RecordingToolbarControl(model: model, recording: recording, devices: captureDevices)
             Button { showingSettings = true } label: {
-                Label(String(localized: "Settings"), systemImage: model.captureIssue == nil ? "gearshape" : "exclamationmark.triangle").labelStyle(.iconOnly).frame(minWidth: 32, minHeight: 32)
-            }.buttonStyle(.borderless).help(model.captureIssue ?? String(localized: "Settings"))
+                Label(String(localized: "Input and mixer settings"), systemImage: model.captureIssue == nil ? "slider.horizontal.3" : "exclamationmark.triangle").labelStyle(.iconOnly).frame(minWidth: 32, minHeight: 32)
+            }.buttonStyle(.borderless).help(model.captureIssue ?? String(localized: "Input and mixer settings"))
         }
     }
 
@@ -218,6 +218,7 @@ struct PublishDestinationRow: View {
     @State private var showsSettings = false
     @State private var confirmingStop = false
     @State private var stopTarget: PublishStopTarget?
+    @State private var hasReviewedDestination = false
 
     private var serviceName: String {
         let name = destination.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -251,7 +252,8 @@ struct PublishDestinationRow: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Button {
                     if destination.state == .open { stopTarget = PublishStopTarget(destination); confirmingStop = true }
-                    else { publisher.startPublishing(destination) }
+                    else if hasReviewedDestination { publisher.startPublishing(destination) }
+                    else { showsSettings = true }
                 } label: {
                     Group {
                         if destination.state == .connecting || destination.state == .closing {
@@ -285,6 +287,8 @@ struct PublishDestinationRow: View {
                     .accessibilityHidden(true)
             }
         }
+        .onChange(of: destination.server) { _, _ in hasReviewedDestination = false }
+        .onChange(of: destination.streamKey) { _, _ in hasReviewedDestination = false }
         .sheet(isPresented: $showsSettings) { settings }
         .confirmationDialog("Stop output \(number)?", isPresented: $confirmingStop) {
             Button("Stop this output", role: .destructive) { stopTarget?.stop(using: publisher); stopTarget = nil }
@@ -300,7 +304,7 @@ struct PublishDestinationRow: View {
                     Text("Output \(number) · \(serviceName)").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Done") { showsSettings = false }.keyboardShortcut(.defaultAction)
+                Button("Done") { hasReviewedDestination = true; showsSettings = false }.keyboardShortcut(.defaultAction)
             }.padding(20)
             Divider()
             Form {
@@ -312,10 +316,11 @@ struct PublishDestinationRow: View {
                     Text("Shown in the output list. This does not change the server URL.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
+                Section { Text("Connection settings last until the app closes. Review the destination here, then close this sheet and start the output.").foregroundStyle(.secondary) }
                 if destination.isActive {
                     Section {
                         Text("Stop this output before changing connection or encoder settings.")
-                        Text("Connection and encoder fields show saved settings. Active encoder details are shown in statistics.")
+                        Text("These are next-connection settings for this app session. Active encoder details are shown in statistics.")
                     }.foregroundStyle(.secondary)
                 }
                 Section {
@@ -375,7 +380,7 @@ struct PublishDestinationRow: View {
         case .open: String(localized: "Stop output…")
         case .connecting: String(localized: "Connecting…")
         case .closing: String(localized: "Stopping…")
-        case .closed: String(localized: "Start output")
+        case .closed: hasReviewedDestination ? String(localized: "Start output") : String(localized: "Review destination before starting")
         }
     }
 

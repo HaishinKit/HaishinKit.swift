@@ -13,7 +13,7 @@ struct ContentView: View {
             switch self {
             case .playback: return String(localized: "Playback")
             case .publish: return String(localized: "Publish")
-            case .settings: return String(localized: "Settings")
+            case .settings: return String(localized: "App settings")
             case .debug: return String(localized: "Debug")
             case .codecs: return String(localized: "Device codecs", table: "CodecSupport")
             case .licenses: return String(localized: "Licenses")
@@ -113,7 +113,7 @@ struct SampleNavigationSidebar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .help(tab.title)
+        .help(selection == .publish && tab != .publish ? tab.title + " · " + String(localized: "Leaving Publish stops all outputs and recording.") : tab.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

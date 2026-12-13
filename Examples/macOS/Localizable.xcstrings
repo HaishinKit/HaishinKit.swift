@@ -5140,6 +5140,66 @@
           }
         }
       }
+    },
+    "App settings": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリ設定"
+          }
+        }
+      }
+    },
+    "Leaving Publish stops all outputs and recording.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信画面を離れると、すべての配信と録画が停止します。"
+          }
+        }
+      }
+    },
+    "Input and mixer settings": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入力とミキサー設定"
+          }
+        }
+      }
+    },
+    "Connection settings last until the app closes. Review the destination here, then close this sheet and start the output.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続設定はアプリを終了するまで有効です。ここで配信先を確認し、この画面を閉じてから配信を開始してください。"
+          }
+        }
+      }
+    },
+    "These are next-connection settings for this app session. Active encoder details are shown in statistics.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリの起動中に次の接続で使用する設定です。使用中のエンコーダーは統計情報に表示します。"
+          }
+        }
+      }
+    },
+    "Review destination before starting": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開始前に配信先を確認"
+          }
+        }
+      }
     }
   },
   "version": "1.1"
