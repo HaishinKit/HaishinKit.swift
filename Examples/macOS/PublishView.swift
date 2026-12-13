@@ -73,6 +73,9 @@ struct PublishView: View {
 
     var body: some View {
         HSplitView {
+            PublishSceneSidebar(model: model.sceneEditor, live: model.hasActiveDestinations)
+                .disabled(model.source == .testSignal || recording.isActive)
+                .frame(minWidth: 200, idealWidth: 240, maxWidth: 300)
             VSplitView {
                 VStack(alignment: .leading, spacing: 16) {
                     Group {
@@ -115,9 +118,7 @@ struct PublishView: View {
                                 }
                             }
                             PublishMetricsPanel(model: model)
-                            SceneEditorView(model: model.sceneEditor)
-                                .frame(minHeight: 240)
-                                .disabled(model.source == .testSignal || recording.isActive)
+                            controlPanel
                         }
                         .frame(minHeight: max(0, geometry.size.height - 8), alignment: .top)
                         .padding(.top, 8)
@@ -128,32 +129,6 @@ struct PublishView: View {
             .padding(24)
             .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
 
-            VStack(spacing: 0) {
-                Picker(String(localized: "Publish controls"), selection: $panel) {
-                    ForEach(Panel.allCases) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().padding(16)
-                Divider()
-                ScrollView {
-                    VStack(spacing: 16) {
-                        sidebarContents
-                    }.padding(20)
-                }
-                Divider()
-                VStack(spacing: 12) {
-                    recordingStatus
-                    if model.captureIssue != nil, panel != .inputs {
-                        Button { panel = .inputs } label: {
-                            Label(String(localized: "Check capture inputs"), systemImage: "exclamationmark.triangle")
-                        }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Button(String(localized: "Stop live outputs"), role: .destructive) { model.stopAllPublishing() }
-                        .disabled(!model.destinations.contains { $0.state == .open })
-                    Text(String(localized: "Each output encodes independently. More outputs increase CPU, GPU, and network use."))
-                        .font(.callout).foregroundStyle(.secondary)
-                }.padding(20)
-            }
-            .frame(minWidth: 280, idealWidth: 310, maxWidth: 360)
-            .background(Color(nsColor: .windowBackgroundColor))
         }
         .navigationTitle(String(localized: "Publish") + " · " + SessionStatus(state: model.overallReadyState, publishing: true).title)
         .onAppear { model.startRunning(preference) }
@@ -178,7 +153,33 @@ struct PublishView: View {
             Text(model.error?.localizedDescription ?? String(localized: "The connection was interrupted. Check your destination and try again."))
         }
     }
-@ViewBuilder private var sidebarContents: some View {
+    private var controlPanel: some View {
+        VStack(spacing: 0) {
+            Picker(String(localized: "Publish controls"), selection: $panel) {
+                ForEach(Panel.allCases) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden().padding(16)
+            Divider()
+            VStack(alignment: .leading, spacing: 16) {
+                controlContents
+            }.padding(20)
+            Divider()
+            VStack(spacing: 12) {
+                recordingStatus
+                if model.captureIssue != nil, panel != .inputs {
+                    Button { panel = .inputs } label: {
+                        Label(String(localized: "Check capture inputs"), systemImage: "exclamationmark.triangle")
+                    }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                }
+                Button(String(localized: "Stop live outputs"), role: .destructive) { model.stopAllPublishing() }
+                    .disabled(!model.destinations.contains { $0.state == .open })
+                Text(String(localized: "Each output encodes independently. More outputs increase CPU, GPU, and network use."))
+                    .font(.callout).foregroundStyle(.secondary)
+            }.padding(20)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+@ViewBuilder private var controlContents: some View {
     switch panel {
     case .broadcast:
         ForEach(Array(model.destinations.enumerated()), id: \.element.id) { index, destination in

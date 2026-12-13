@@ -1,6 +1,56 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Switch scene now?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンを切り替えますか？"
+          }
+        }
+      }
+    },
+    "Switch scene": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンを切り替える"
+          }
+        }
+      }
+    },
+    "This changes the mixer output immediately, including any live streams.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中の映像を含め、ミキサー出力がすぐに切り替わります。"
+          }
+        }
+      }
+    },
+    "Expand scene": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンを展開"
+          }
+        }
+      }
+    },
+    "Collapse scene": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンを折りたたむ"
+          }
+        }
+      }
+    },
     "8-bit Cat": {
       "localizations": {
         "ja": {

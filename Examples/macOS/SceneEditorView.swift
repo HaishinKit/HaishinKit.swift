@@ -43,6 +43,8 @@ struct StudioEditingPreview: View {
 struct SceneEditorView: View {
 
     @ObservedObject var model: SceneEditorModel
+    var confirmLiveSwitch = false
+    @State private var pendingSceneID: String?
     @State private var importKind: StudioLayer.Kind = .image
     @State private var importing = false
     #if canImport(PAGHaishinKit)
@@ -88,7 +90,7 @@ struct SceneEditorView: View {
                     VStack(spacing: 4) {
                         ForEach(model.scenes) { scene in
                             Button {
-                                model.selectScene(scene.id)
+                                if confirmLiveSwitch && scene.id != model.selectedSceneID { pendingSceneID = scene.id } else { model.selectScene(scene.id) }
                             } label: {
                                 HStack {
                                     Image(
@@ -215,6 +217,9 @@ struct SceneEditorView: View {
         .padding(12)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
         .disabled(model.busy)
+        .confirmationDialog("Switch scene now?", isPresented: Binding(get: { pendingSceneID != nil }, set: { if !$0 { pendingSceneID = nil } })) {
+            Button("Switch scene", role: .destructive) { if let id = pendingSceneID { model.selectScene(id) }; pendingSceneID = nil }
+        } message: { Text("This changes the mixer output immediately, including any live streams.") }
         .onAppear { sceneName = model.scene.name }
         .onChange(of: model.selectedSceneID) { _, _ in sceneName = model.scene.name }
         #if canImport(PAGHaishinKit)
@@ -457,5 +462,103 @@ private struct SceneWebPageEditor: View {
                     .keyboardShortcut(.defaultAction).disabled(validationMessage != nil)
             }
         }.padding(24).frame(minWidth: 520, idealWidth: 620, minHeight: 340)
+    }
+}
+
+
+/// Scene selection stays separate from disclosure and object selection, as in Studio.
+struct PublishSceneSidebar: View {
+    @ObservedObject var model: SceneEditorModel
+    let live: Bool
+    @State private var expanded = Set<String>()
+    @State private var pendingSceneID: String?
+    @State private var editing = false
+    @State private var adding = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(String(localized: "Scenes"), systemImage: "square.stack").font(.headline)
+                Spacer()
+                Button { editing = true } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
+                    .buttonStyle(.borderless)
+                    .help(String(localized: "Scene actions"))
+                    .accessibilityLabel(String(localized: "Scene actions"))
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(model.scenes) { scene in
+                        let current = scene.id == model.selectedSceneID
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                Button {
+                                    if expanded.contains(scene.id) { expanded.remove(scene.id) } else { expanded.insert(scene.id) }
+                                } label: {
+                                    Image(systemName: expanded.contains(scene.id) ? "chevron.down" : "chevron.right")
+                                        .font(.caption.weight(.semibold)).frame(width: 28, height: 32)
+                                }.buttonStyle(.borderless)
+                                    .help(expanded.contains(scene.id) ? String(localized: "Collapse scene") : String(localized: "Expand scene"))
+                                    .accessibilityLabel(expanded.contains(scene.id) ? String(localized: "Collapse scene") : String(localized: "Expand scene"))
+                                Button {
+                                    guard !current else { return }
+                                    if live { pendingSceneID = scene.id } else { model.selectScene(scene.id) }
+                                } label: {
+                                    HStack {
+                                        Text(scene.name).lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Image(systemName: current ? "checkmark.circle.fill" : "circle")
+                                    }.frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
+                                }.buttonStyle(.plain).help(String(localized: "Switch scene"))
+                            }
+                            .padding(.horizontal, 4)
+                            .background(current ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            if expanded.contains(scene.id) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ForEach(scene.layers.reversed()) { layer in
+                                        HStack(spacing: 8) {
+                                            Button { model.selectedObjectID = layer.id } label: {
+                                                HStack(spacing: 8) {
+                                                    Image(systemName: layer.kind.symbol).frame(width: 16)
+                                                    Text(layer.name).lineLimit(1)
+                                                    Spacer(minLength: 0)
+                                                }.contentShape(Rectangle())
+                                            }.buttonStyle(.plain)
+                                            Button {
+                                                var updated = layer; updated.visible.toggle(); model.updateLayer(updated)
+                                            } label: { Image(systemName: layer.visible ? "eye" : "eye.slash").frame(width: 24, height: 24) }
+                                                .buttonStyle(.borderless)
+                                                .help(layer.visible ? String(localized: "Hide object") : String(localized: "Show object"))
+                                                .accessibilityLabel(layer.visible ? String(localized: "Hide object") : String(localized: "Show object"))
+                                        }
+                                        .padding(6)
+                                        .background(current && model.selectedObjectID == layer.id ? Color.accentColor.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 4))
+                                        .disabled(!current || layer.kind == .unsupported)
+                                    }
+                                }.padding(.leading, 24)
+                            }
+                        }
+                    }
+                }
+            }
+            Button {
+                if live { adding = true } else { model.addScene() }
+            } label: {
+                Label(String(localized: "New scene"), systemImage: "plus").frame(maxWidth: .infinity, minHeight: 30)
+            }.buttonStyle(.borderless)
+                .confirmationDialog("Switch scene now?", isPresented: $adding) {
+                    Button(String(localized: "New scene"), role: .destructive) { model.addScene() }
+                } message: { Text("This changes the mixer output immediately, including any live streams.") }
+        }
+        .padding(16)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .disabled(model.busy)
+        .onAppear { expanded.insert(model.selectedSceneID) }
+        .onChange(of: model.selectedSceneID) { _, id in expanded.insert(id) }
+        .confirmationDialog("Switch scene now?", isPresented: Binding(get: { pendingSceneID != nil }, set: { if !$0 { pendingSceneID = nil } })) {
+            Button("Switch scene", role: .destructive) { if let id = pendingSceneID { model.selectScene(id) }; pendingSceneID = nil }
+        } message: { Text("This changes the mixer output immediately, including any live streams.") }
+        .popover(isPresented: $editing) {
+            SceneEditorView(model: model, confirmLiveSwitch: live).frame(width: 620, height: 430).padding(12)
+        }
     }
 }
