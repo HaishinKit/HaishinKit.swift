@@ -51,23 +51,8 @@ struct PublishView: View {
     @ObservedObject private var recording: MacRecordingController
     @ObservedObject private var captureDevices: MacCaptureDevices
 
-    private enum Panel: String, CaseIterable, Identifiable {
-        case broadcast, inputs, edit, recording
-        var id: Self { self }
-        var title: String {
-            switch self {
-            case .broadcast: String(localized: "Publish")
-            case .inputs: String(localized: "Inputs")
-            case .edit: String(localized: "Edit")
-            case .recording: String(localized: "Record")
-            }
-        }
-    }
-    @State private var panel: Panel = .broadcast
-    @State private var advancedExpanded = false
-    @State private var captureExpanded = false
-    @State private var canvasExpanded = false
-    @State private var includeRecordingAudio = true
+    @State private var switchingSource = false
+    @State private var showingSettings = false
 
     private var locked: Bool { model.hasActiveDestinations || model.isChangingDynamicRange }
 
@@ -78,6 +63,7 @@ struct PublishView: View {
                 .frame(minWidth: 200, idealWidth: 240, maxWidth: 300)
             VSplitView {
                 VStack(alignment: .leading, spacing: 16) {
+                    mixerHeader
                     Group {
                         if model.source == .testSignal {
                             StudioPreviewSurface(controller: model.preview, renderer: model.preview.renderer)
@@ -91,14 +77,12 @@ struct PublishView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator.opacity(0.5)))
                     HStack {
-                        PreviewControls(controller: model.preview)
                         Spacer()
                         Group {
                             if model.source == .testSignal { Text(verbatim: "1280 × 720 · 30 fps · SDR") }
                             else { SceneCanvasCaption(editor: model.sceneEditor, frameRate: model.mixerFPS.rawValue) }
                         }.monospacedDigit()
                     }.font(.callout).foregroundStyle(.secondary)
-                    Text(String(localized: "Tinted area is outside the video canvas.")).font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.bottom, 8)
                 .frame(minHeight: 230)
@@ -106,18 +90,9 @@ struct PublishView: View {
                 GeometryReader { geometry in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            HStack {
-                                Picker("Source", selection: Binding(get: { model.source }, set: { source in
-                                    Task { try? await model.setSource(source, preference: preference) }
-                                })) {
-                                    Text("Capture inputs").tag(PublishViewModel.Source.camera)
-                                    Text("Test signal · L440 / R880").tag(PublishViewModel.Source.testSignal)
-                                }.disabled(locked || recording.isActive || model.captureIsStarting || model.isRecordingSignal)
-                                if model.isRecordingSignal {
-                                    Button(String(localized: "Stop signal recording")) { Task { try? await model.recordSignal(start: false) } }
-                                }
+                            if model.isRecordingSignal {
+                                Button(String(localized: "Stop signal recording")) { Task { try? await model.recordSignal(start: false) } }
                             }
-                            PublishMetricsPanel(model: model)
                             controlPanel
                         }
                         .frame(minHeight: max(0, geometry.size.height - 8), alignment: .top)
@@ -131,6 +106,12 @@ struct PublishView: View {
 
         }
         .navigationTitle(String(localized: "Publish") + " · " + SessionStatus(state: model.overallReadyState, publishing: true).title)
+        .sheet(isPresented: $showingSettings) {
+            NavigationStack {
+                MacSettingsView(publisher: model, appliesMixerSettings: false)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingSettings = false } } }
+            }.frame(minWidth: 760, minHeight: 620)
+        }
         .onAppear { model.startRunning(preference) }
         .onDisappear { model.stopRunning() }
         .task(id: sceneOpenRequest?.id) {
@@ -138,9 +119,6 @@ struct PublishView: View {
                 await model.openSceneFileWhenReady(request.url)
                 if !Task.isCancelled, sceneOpenRequest?.id == request.id { sceneOpenRequest = nil }
             }
-        }
-        .onReceive(model.sceneEditor.$selectedObjectID.dropFirst()) { id in
-            if id != nil, model.source != .testSignal { panel = .edit }
         }
         .onChange(of: captureDevices.revision) { _, _ in model.updateCaptureInputs(preference) }
         .onChange(of: captureDevices.monitorAudio) { _, _ in model.updateMonitoring() }
@@ -153,103 +131,42 @@ struct PublishView: View {
             Text(model.error?.localizedDescription ?? String(localized: "The connection was interrupted. Check your destination and try again."))
         }
     }
-    private var controlPanel: some View {
-        VStack(spacing: 0) {
-            Picker(String(localized: "Publish controls"), selection: $panel) {
-                ForEach(Panel.allCases) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().padding(16)
-            Divider()
-            VStack(alignment: .leading, spacing: 16) {
-                controlContents
-            }.padding(20)
-            Divider()
-            VStack(spacing: 12) {
-                recordingStatus
-                if model.captureIssue != nil, panel != .inputs {
-                    Button { panel = .inputs } label: {
-                        Label(String(localized: "Check capture inputs"), systemImage: "exclamationmark.triangle")
-                    }.buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
-                }
-                Button(String(localized: "Stop live outputs"), role: .destructive) { model.stopAllPublishing() }
-                    .disabled(!model.destinations.contains { $0.state == .open })
-                Text(String(localized: "Each output encodes independently. More outputs increase CPU, GPU, and network use."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }.padding(20)
+    private var mixerHeader: some View {
+        HStack(spacing: 8) {
+            Text("Mixer output").font(.headline)
+            Spacer(minLength: 8)
+            testModeToggle
+            PreviewWindowButton(controller: model.preview)
+            RecordingToolbarControl(model: model, recording: recording, devices: captureDevices)
+            Button { showingSettings = true } label: {
+                Label(String(localized: "Settings"), systemImage: "gearshape").labelStyle(.iconOnly).frame(minWidth: 32, minHeight: 32)
+            }.buttonStyle(.borderless).help(String(localized: "Settings"))
         }
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
-@ViewBuilder private var controlContents: some View {
-    switch panel {
-    case .broadcast:
-        ForEach(Array(model.destinations.enumerated()), id: \.element.id) { index, destination in
-            PublishDestinationCard(publisher: model, destination: destination, number: index + 1)
-        }
-        Button { model.addDestination() } label: {
-            Label(String(localized: "Add output"), systemImage: "plus")
-        }.frame(maxWidth: .infinity, alignment: .leading)
-        DisclosureGroup(String(localized: "Advanced validation"), isExpanded: $advancedExpanded) {
-            VQMetrixPanel(publisher: model).padding(.top, 8)
-        }.font(.callout)
-    case .inputs:
-        PublishCaptureControls(model: model, devices: captureDevices, recording: recording)
-        ScreenSourceControls(source: model.screenCapture) { track in
-            model.sceneEditor.addLayer(.input, inputTrack: track)
-        }.disabled(model.captureIsStarting || model.source == .testSignal || recording.isActive)
-        if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
-            Button(String(localized: "Request camera access")) { model.requestCameraAccess(preference) }
-                    .disabled(model.captureIsStarting || locked || recording.isActive)
-        }
-        DisclosureGroup(String(localized: "Capture settings"), isExpanded: $captureExpanded) { captureSettings.padding(.top, 8) }
-            .font(.callout)
-        if let issue = model.captureIssue {
-            Label(issue, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
-        }
-    case .edit:
-        SceneObjectInspector(model: model.sceneEditor).disabled(model.source == .testSignal)
-        DisclosureGroup(String(localized: "Canvas and mixer"), isExpanded: $canvasExpanded) {
-            MixerSettingsView(model: model, editor: model.sceneEditor)
-                .disabled(recording.isActive || model.source == .testSignal || model.isBusy || model.isChangingDynamicRange || model.captureIsStarting)
-                .padding(.top, 8)
-        }.font(.callout)
-    case .recording:
-        PublishRecordingControls(model: model, recording: recording, devices: captureDevices, includeAudio: $includeRecordingAudio)
-    }
-}
-
-@ViewBuilder private var recordingStatus: some View {
-    if recording.isActive || recording.issue != nil {
-        Button { panel = .recording } label: {
-            HStack {
-                Label(recording.issue != nil ? String(localized: "Recording needs attention") : String(localized: "Recording active"), systemImage: recording.issue != nil ? "exclamationmark.triangle" : "record.circle.fill")
-                Spacer()
-                if let start = recording.startedAt {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let seconds = Int(max(0, context.date.timeIntervalSince(start)))
-                        Text(verbatim: String(format: "%02d:%02d", seconds / 60, seconds % 60)).monospacedDigit()
-                    }
-                }
-                Image(systemName: "chevron.right")
-            }.font(.callout)
-        }.buttonStyle(.bordered).tint(.red)
-    }
-}
-
-    private var captureSettings: some View {
-        StudioSection(title: String(localized: "Capture"), subtitle: String(localized: "Input frame rate and effects")) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "Frame rate")).font(.callout.weight(.medium))
-                Picker(String(localized: "Frame rate"), selection: $model.currentFPS) {
-                    ForEach(FPS.allCases) { Text("\($0.rawValue) fps").tag($0) }
-                }.pickerStyle(.segmented).labelsHidden()
+    private var testModeToggle: some View {
+        Toggle(isOn: Binding(get: { model.source == .testSignal }, set: { enabled in
+            guard !switchingSource else { return }
+            switchingSource = true
+            Task { @MainActor in
+                defer { switchingSource = false }
+                try? await model.setSource(enabled ? .testSignal : .camera, preference: preference)
             }
-            Picker(String(localized: "Effect"), selection: $model.visualEffectItem) {
-                Text(String(localized: "Original")).tag(VideoEffectItem.none)
-                Text(String(localized: "Monochrome")).tag(VideoEffectItem.monochrome)
-            }
-        }.disabled(model.source == .testSignal)
+        })) {
+            Label("Test mode", systemImage: "testtube.2").labelStyle(.iconOnly).frame(minWidth: 32, minHeight: 32)
+        }
+        .toggleStyle(.button).buttonStyle(.borderless)
+        .background(model.source == .testSignal ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .help(model.source == .testSignal ? String(localized: "Turn off test mode and return to capture inputs.") : String(localized: "Enable test video and stereo tones in mixer output."))
+        .accessibilityLabel(String(localized: "Test mode"))
+        .disabled(switchingSource || locked || recording.isActive || model.captureIsStarting || model.isRecordingSignal)
     }
 
+    @ViewBuilder private var controlPanel: some View {
+        if let destination = model.destinations.first {
+            PublishDestinationCard(publisher: model, destination: destination, number: 1)
+        }
+    }
 }
 
 private struct PublishDestinationCard: View {

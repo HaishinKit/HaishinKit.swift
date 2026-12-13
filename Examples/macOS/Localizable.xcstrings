@@ -4580,6 +4580,86 @@
           }
         }
       }
+    },
+    "Mixer output": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミキサー出力"
+          }
+        }
+      }
+    },
+    "Test mode": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テストモード"
+          }
+        }
+      }
+    },
+    "Turn off test mode and return to capture inputs.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テストモードをオフにしてキャプチャー入力へ戻します。"
+          }
+        }
+      }
+    },
+    "Enable test video and stereo tones in mixer output.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミキサー出力をテスト映像とステレオテスト音に切り替えます。"
+          }
+        }
+      }
+    },
+    "Close floating video preview": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像プレビューの小窓を閉じる"
+          }
+        }
+      }
+    },
+    "Open floating video preview": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "映像プレビューを小窓で開く"
+          }
+        }
+      }
+    },
+    "Recording controls and saved files": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "録画の操作と保存したファイル"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

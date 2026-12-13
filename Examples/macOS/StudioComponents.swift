@@ -99,12 +99,19 @@ struct StudioEmptyState: View {
 }
 
 struct MacSettingsView: View {
+    @ObservedObject var publisher: PublishViewModel
+    var appliesMixerSettings = true
     @AppStorage("macos.capture.microphoneEnabled") private var microphoneEnabled = false
     @State private var microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
     @EnvironmentObject private var preference: PreferenceViewModel
 
     var body: some View {
         Form {
+            Section(String(localized: "Inputs")) { PublishInputSettings(model: publisher, devices: publisher.captureDevices, recording: publisher.recording) }
+            Section(String(localized: "Canvas and mixer")) {
+                MixerSettingsView(model: publisher, editor: publisher.sceneEditor)
+                    .disabled(publisher.recording.isActive || publisher.source == .testSignal || publisher.isBusy || publisher.isChangingDynamicRange || publisher.captureIsStarting)
+            }
             Section(String(localized: "Connection")) {
                 ConnectionFields()
             }
@@ -161,5 +168,8 @@ struct MacSettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(String(localized: "Settings"))
+        .onChange(of: publisher.mixerFPS) { _, value in if appliesMixerSettings { publisher.setMixerFrameRate(value.frameRate) } }
+        .onChange(of: publisher.currentFPS) { _, value in if appliesMixerSettings { publisher.setFrameRate(value.frameRate) } }
+        .onChange(of: publisher.visualEffectItem) { _, value in if appliesMixerSettings { publisher.setVisualEffet(value) } }
     }
 }

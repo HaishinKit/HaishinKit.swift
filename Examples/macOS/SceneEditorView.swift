@@ -473,6 +473,7 @@ struct PublishSceneSidebar: View {
     @State private var expanded = Set<String>()
     @State private var pendingSceneID: String?
     @State private var editing = false
+    @State private var editingObject = false
     @State private var adding = false
 
     var body: some View {
@@ -516,7 +517,7 @@ struct PublishSceneSidebar: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ForEach(scene.layers.reversed()) { layer in
                                         HStack(spacing: 8) {
-                                            Button { model.selectedObjectID = layer.id } label: {
+                                            Button { model.selectedObjectID = layer.id; editingObject = true } label: {
                                                 HStack(spacing: 8) {
                                                     Image(systemName: layer.kind.symbol).frame(width: 16)
                                                     Text(layer.name).lineLimit(1)
@@ -557,6 +558,12 @@ struct PublishSceneSidebar: View {
         .confirmationDialog("Switch scene now?", isPresented: Binding(get: { pendingSceneID != nil }, set: { if !$0 { pendingSceneID = nil } })) {
             Button("Switch scene", role: .destructive) { if let id = pendingSceneID { model.selectScene(id) }; pendingSceneID = nil }
         } message: { Text("This changes the mixer output immediately, including any live streams.") }
+        .sheet(isPresented: $editingObject) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack { Spacer(); Button("Done") { editingObject = false }.keyboardShortcut(.cancelAction) }
+                ScrollView { SceneObjectInspector(model: model) }
+            }.padding(20).frame(width: 520, height: 600)
+        }
         .popover(isPresented: $editing) {
             SceneEditorView(model: model, confirmLiveSwitch: live).frame(width: 620, height: 430).padding(12)
         }

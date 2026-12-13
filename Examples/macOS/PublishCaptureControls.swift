@@ -121,3 +121,87 @@ struct PublishRecordingControls: View {
         }
     }
 }
+
+struct RecordingToolbarControl: View {
+    @ObservedObject var model: PublishViewModel
+    @ObservedObject var recording: MacRecordingController
+    @ObservedObject var devices: MacCaptureDevices
+    @State private var includesAudio = true
+    @State private var showsDetails = false
+
+    var body: some View {
+        Group {
+            if recording.state == .recording, let start = recording.startedAt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    control(elapsed: elapsedTime(from: start, to: context.date))
+                }
+            } else {
+                control(elapsed: nil)
+            }
+        }
+        .popover(isPresented: $showsDetails, arrowEdge: .top) {
+            PublishRecordingControls(model: model, recording: recording, devices: devices, includeAudio: $includesAudio)
+                .frame(width: 320).padding(16)
+        }
+        .onChange(of: recording.state) { old, state in
+            if state == .starting { showsDetails = false }
+            // Don't activate a background app when recording finishes.
+            if state == .idle, old != .idle, NSApp.isActive { showsDetails = true }
+        }
+    }
+
+    private func control(elapsed: String?) -> some View {
+        Button {
+            if recording.state == .recording { Task { await recording.finish() } }
+            else { showsDetails.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                if recording.isTransitioning {
+                    ProgressView().controlSize(.small).frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: recording.state == .recording ? "record.circle.fill" : (recording.issue != nil ? "exclamationmark.circle" : (recording.latestFile != nil ? "folder" : "record.circle")))
+                        .foregroundStyle(recording.state == .recording ? Color.red : Color.primary)
+                        .accessibilityHidden(true)
+                }
+                if let elapsed { Text(verbatim: elapsed).monospacedDigit() }
+            }.frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(recording.isTransitioning)
+        .help(recording.state == .recording ? String(localized: "Stop recording") : String(localized: "Recording controls and saved files"))
+        .accessibilityLabel(recording.state == .recording ? String(localized: "Stop recording") : String(localized: "Recording controls and saved files"))
+    }
+
+    private func elapsedTime(from start: Date, to now: Date) -> String {
+        let seconds = Int(max(0, now.timeIntervalSince(start)))
+        return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    }
+}
+
+struct PublishInputSettings: View {
+    @ObservedObject var model: PublishViewModel
+    @ObservedObject var devices: MacCaptureDevices
+    @ObservedObject var recording: MacRecordingController
+    @EnvironmentObject private var preference: PreferenceViewModel
+    @State private var advanced = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            PublishCaptureControls(model: model, devices: devices, recording: recording)
+            ScreenSourceControls(source: model.screenCapture) { track in model.sceneEditor.addLayer(.input, inputTrack: track) }
+                .disabled(model.captureIsStarting || model.source == .testSignal || recording.isActive)
+            if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
+                Button(String(localized: "Request camera access")) { model.requestCameraAccess(preference) }
+                    .disabled(model.captureIsStarting || model.hasActiveDestinations || recording.isActive)
+            }
+            Picker(String(localized: "Frame rate"), selection: $model.currentFPS) {
+                ForEach(FPS.allCases) { Text("\($0.rawValue) fps").tag($0) }
+            }.pickerStyle(.segmented).disabled(recording.isActive || model.source == .testSignal)
+            Picker(String(localized: "Effect"), selection: $model.visualEffectItem) {
+                ForEach(VideoEffectItem.allCases) { effect in Text(effect == .none ? String(localized: "None") : String(localized: "Monochrome")).tag(effect) }
+            }.disabled(model.source == .testSignal)
+            if let issue = model.captureIssue { Text(issue).foregroundStyle(.secondary) }
+            DisclosureGroup(String(localized: "Advanced validation"), isExpanded: $advanced) { VQMetrixPanel(publisher: model) }
+        }
+    }
+}

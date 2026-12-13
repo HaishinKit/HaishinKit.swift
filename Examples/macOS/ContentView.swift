@@ -100,7 +100,7 @@ struct ContentView: View {
         switch selection {
         case .playback: PlaybackView(model: mcp.playback)
         case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
-        case .settings: MacSettingsView()
+        case .settings: MacSettingsView(publisher: mcp.publish)
         case .debug: DebugView(mcp: mcp, appearance: $appearance)
         case .codecs:
             CodecSupportView(showsDismissButton: false)
