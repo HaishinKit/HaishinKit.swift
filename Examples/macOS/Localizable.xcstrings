@@ -5120,6 +5120,26 @@
           }
         }
       }
+    },
+    "Active encoder": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用中のエンコーダー"
+          }
+        }
+      }
+    },
+    "Connection and encoder fields show saved settings. Active encoder details are shown in statistics.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続とエンコーダーの項目は保存済みの設定です。実際に使用中のエンコーダーは統計情報に表示します。"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

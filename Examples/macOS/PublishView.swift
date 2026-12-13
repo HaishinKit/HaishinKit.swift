@@ -37,6 +37,23 @@ enum VideoEffectItem: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// A confirmation applies only to the live attempt that the user saw.
+@MainActor
+struct PublishStopTarget {
+    let destination: PublishDestination
+    let generation: UUID
+
+    init(_ destination: PublishDestination) {
+        self.destination = destination
+        generation = destination.telemetryGeneration
+    }
+
+    func stop(using publisher: PublishViewModel) {
+        guard destination.state == .open, destination.telemetryGeneration == generation else { return }
+        publisher.stopPublishing(destination)
+    }
+}
+
 struct PublishView: View {
     @Binding var sceneOpenRequest: SceneOpenRequest?
 
@@ -53,7 +70,7 @@ struct PublishView: View {
 
     @State private var switchingSource = false
     @State private var showingSettings = false
-    @State private var stopTargets: [PublishDestination] = []
+    @State private var stopTargets: [PublishStopTarget] = []
     @State private var confirmingStop = false
 
     private var locked: Bool { model.hasActiveDestinations || model.isChangingDynamicRange }
@@ -109,7 +126,7 @@ struct PublishView: View {
         }
         .navigationTitle(String(localized: "Publish") + " · " + SessionStatus(state: model.overallReadyState, publishing: true).title)
         .confirmationDialog("Stop live outputs?", isPresented: $confirmingStop) {
-            Button("Stop \(stopTargets.count) outputs", role: .destructive) { stopTargets.forEach { model.stopPublishing($0) }; stopTargets = [] }
+            Button("Stop \(stopTargets.count) outputs", role: .destructive) { stopTargets.forEach { $0.stop(using: model) }; stopTargets = [] }
             Button("Keep streaming", role: .cancel) { stopTargets = [] }
         } message: { Text("Only the live outputs selected when this dialog opened will stop. Connecting outputs are not canceled.") }
         .sheet(isPresented: $showingSettings) {
@@ -174,7 +191,7 @@ struct PublishView: View {
             Spacer()
             Text("\(model.destinations.count)").monospacedDigit().foregroundStyle(.secondary)
             Button("Stop live outputs…", role: .destructive) {
-                stopTargets = model.destinations.filter { $0.state == .open }
+                stopTargets = model.destinations.filter { $0.state == .open }.map(PublishStopTarget.init)
                 confirmingStop = true
             }.controlSize(.small).disabled(!model.destinations.contains { $0.state == .open })
         }
@@ -200,6 +217,7 @@ struct PublishDestinationRow: View {
     @EnvironmentObject private var preference: PreferenceViewModel
     @State private var showsSettings = false
     @State private var confirmingStop = false
+    @State private var stopTarget: PublishStopTarget?
 
     private var serviceName: String {
         let name = destination.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -232,7 +250,7 @@ struct PublishDestinationRow: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Button {
-                    if destination.state == .open { confirmingStop = true }
+                    if destination.state == .open { stopTarget = PublishStopTarget(destination); confirmingStop = true }
                     else { publisher.startPublishing(destination) }
                 } label: {
                     Group {
@@ -269,8 +287,8 @@ struct PublishDestinationRow: View {
         }
         .sheet(isPresented: $showsSettings) { settings }
         .confirmationDialog("Stop output \(number)?", isPresented: $confirmingStop) {
-            Button("Stop this output", role: .destructive) { publisher.stopPublishing(destination) }
-            Button("Keep streaming", role: .cancel) {}
+            Button("Stop this output", role: .destructive) { stopTarget?.stop(using: publisher); stopTarget = nil }
+            Button("Keep streaming", role: .cancel) { stopTarget = nil }
         } message: { Text("Other outputs will keep streaming.") }
     }
 
@@ -295,7 +313,10 @@ struct PublishDestinationRow: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 if destination.isActive {
-                    Section { Text("Stop this output before changing connection or encoder settings.").foregroundStyle(.secondary) }
+                    Section {
+                        Text("Stop this output before changing connection or encoder settings.")
+                        Text("Connection and encoder fields show saved settings. Active encoder details are shown in statistics.")
+                    }.foregroundStyle(.secondary)
                 }
                 Section {
                     TextField(String(localized: "Server URL"), text: $destination.server, prompt: Text(verbatim: "rtmp:// · srt:// · https://"))
@@ -313,6 +334,7 @@ struct PublishDestinationRow: View {
                 Section("Audio") { audioEncoder }.disabled(destination.isActive)
                 if destination.state == .open {
                     Section("Connection statistics") {
+                        if let encoding = destination.activeEncodingDescription { LabeledContent("Active encoder", value: encoding) }
                         LabeledContent("Measured TX", value: freshReport.map { "\($0.currentBytesOutPerSecond * 8 / 1000) kbps" } ?? "—")
                         LabeledContent("Output FPS", value: destination.measuredFPS.map(String.init) ?? "—")
                         LabeledContent("Send queue", value: freshReport.map { "\($0.currentQueueBytesOut / 1024) KB" } ?? "—")

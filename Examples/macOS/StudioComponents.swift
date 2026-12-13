@@ -115,8 +115,8 @@ struct MacSettingsView: View {
                         .disabled(publisher.recording.isActive || publisher.source == .testSignal || publisher.isBusy || publisher.isChangingDynamicRange || publisher.captureIsStarting)
                 }
             }
-            Section(String(localized: "Capture")) {
-                if !showsPublisherControls {
+            if !showsPublisherControls {
+                Section(String(localized: "Capture")) {
                     Toggle(String(localized: "Enable primary audio input (track 0)"), isOn: $microphoneEnabled)
                     Text(String(localized: "Additional audio inputs are controlled in Publish → Inputs."))
                         .foregroundStyle(.secondary)
@@ -130,16 +130,16 @@ struct MacSettingsView: View {
                         Text(String(localized: "If access was denied, enable this app in System Settings → Privacy & Security → Microphone."))
                             .foregroundStyle(.secondary)
                     }
+                    Picker(String(localized: "Audio input capture"), selection: Binding(
+                        get: { preference.audioCaptureMode == .audioEngine },
+                        set: { preference.audioCaptureMode = $0 ? .audioEngine : .audioSource }
+                    )) {
+                        Text(String(localized: "Audio Engine (recommended)")).tag(true)
+                        Text("AVCaptureSession").tag(false)
+                    }
+                    Text(String(localized: "Applied when the publisher opens. Audio Engine keeps audio input separate from camera capture."))
+                        .foregroundStyle(.secondary)
                 }
-                Picker(String(localized: "Audio input capture"), selection: Binding(
-                    get: { preference.audioCaptureMode == .audioEngine },
-                    set: { preference.audioCaptureMode = $0 ? .audioEngine : .audioSource }
-                )) {
-                    Text(String(localized: "Audio Engine (recommended)")).tag(true)
-                    Text("AVCaptureSession").tag(false)
-                }
-                Text(String(localized: "Applied when the publisher opens. Audio Engine keeps audio input separate from camera capture."))
-                    .foregroundStyle(.secondary)
             }
             Section { UpdateSettingsView() }
             Section(String(localized: "About")) {

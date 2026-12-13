@@ -64,6 +64,23 @@ actor DelayedOutputCloseSession: StreamSession {
 }
 
 @Suite(.serialized) @MainActor struct MacMcpModelTests {
+    @Test func oldStopConfirmationCannotStopRestartedOutput() async throws {
+        let model = PublishViewModel()
+        let destination = model.destinations[0]
+        let url = URL(string: "http://localhost/fast")!
+        await model.installTestSession(DelayedOutputCloseSession(uri: url, mode: .publish, configuration: nil), in: destination)
+        let oldConfirmation = PublishStopTarget(destination)
+        model.stopPublishing(destination)
+        try await SampleMcpModelHooks.wait { destination.state == .closed }
+        await model.installTestSession(DelayedOutputCloseSession(uri: url, mode: .publish, configuration: nil), in: destination)
+        oldConfirmation.stop(using: model)
+        #expect(destination.state == .open)
+        PublishStopTarget(destination).stop(using: model)
+        try await SampleMcpModelHooks.wait { destination.state == .closed }
+        model.stopRunning()
+        await model.awaitTestedShutdown()
+    }
+
     @Test func outputProtocolUsesActiveOverrideAndTrimsSavedSettings() async throws {
         let model = PublishViewModel(), preference = PreferenceViewModel()
         try await model.setSource(.testSignal, preference: preference)
