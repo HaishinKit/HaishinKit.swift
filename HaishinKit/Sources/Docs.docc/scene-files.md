@@ -1,24 +1,37 @@
 # Portable scene files
 
-Save a ScreenObjectSnapshot and its media in one portable file.
+Save an ordered set of scenes, per-scene rights and shared media in one portable file.
 
 ## File format
 
-A `.scene` file is a regular ZIP containing:
+New `.scene` ZIP output uses `manifest.json` with `{"format":"haishinkit.scene","version":"0.2.0"}`
+and `scene.json` containing a real `{"selectedIndex":0,"scenes":[...]}` object. Each scene entry
+is its camelCase ``ScreenObjectSnapshot`` directly, plus required `resources` and `rights` fields.
+`rights` is that entry's ``SceneRights`` object, including `assets: []` when empty.
+There is no root `rights.json` in new output. Optional `CREDITS.txt` is generated attribution.
 
-- `scene.json`: a camelCase ``ScreenObjectSnapshot`` object, without an envelope.
-- `manifest.json`: `{"format":"haishinkit.scene","version":"0.2.0"}`.
-- `rights.json`: the public ``SceneRights`` ledger, required even when `assets` is empty.
-- Optional `CREDITS.txt`: generated from the ledger, never the rights source of truth.
-- `media/<filename>`: bundled images, video, or resources for future object types.
+Each scene's `resources` maps original logical filenames to shared physical files under
+`media/<sha256>.<ext>`. Logical references in snapshot elements and rights remain unchanged:
+`media/clock.png` means the scene-local logical name `clock.png`, not a physical ZIP filename.
+Equal bytes with the same ASCII-lowercase extension share a physical file; different bytes or
+extensions remain separate. Extensions use 1...16 ASCII alphanumeric characters, otherwise `bin`.
+All supplied logical resources, including opaque and unreferenced ones, remain in the map.
 
-Readers accept ZIP STORE and DEFLATE entries, including streamed ZIP data descriptors.
-They also accept standalone snapshot JSON when no external media is needed.
-Legacy integer `version: 1` is read as 0.1.0; writers always emit 0.2.0. Unsupported
-versions and unknown rights fields fail explicitly. Legacy scenes have unknown permissions.
-Resource names are flat filenames, unique under the shared conservative case key
-(NFC, lowercase, uppercase, lowercase, NFC; Unicode default/ROOT casing); absolute paths and traversal are rejected.
-The limits are 128 MiB of resources, 256 resources, and 4 MiB of snapshot JSON.
+Readers support STORE and DEFLATE/data descriptors. Legacy integer `version: 1` (0.1.0),
+manifestless single-scene ZIPs and resource-free standalone snapshot JSON remain readable.
+The earlier unreleased 0.2.0 single-snapshot ZIP with `rights.json` is also a read-only compatibility path.
+Studio's unreleased `haishinstudio.scenes` manifest is a separate format and is not accepted.
+Unknown versions, rights structures or collection metadata fail explicitly.
+
+A collection has 1...256 scenes, nonempty UTF-8-distinct scene IDs and a required zero-based
+selected index. Logical filenames are flat and unique within each scene under the conservative
+NFC/lowercase/uppercase/lowercase/NFC key. Same names in different scenes are independent.
+The logical media budget is 128 MiB, counted for every scene/name even when physical bytes are
+shared. There are at most 256 physical media files, 8 MiB of total scene JSON, 4 MiB per snapshot,
+rights object or generated credits, a 64 KiB manifest, 260 ZIP entries and a 136 MiB archive.
+The shared conservative STORE-size estimate also bounds metadata and ZIP overhead before writing.
+Archive metadata JSON rejects duplicate object keys (including canonically equivalent spellings)
+before decoding and allows at most 256 nested objects/arrays. Strings do not add nesting.
 
 The snapshot retains `type`, `id`, `size`, `isVisible`, `layoutMargin`, horizontal
 and vertical alignment, `elements`, `children`, and optional `cornerRadius`.
@@ -30,15 +43,21 @@ and `resizeAspectFill`; an omitted value means `resizeAspect`.
 ## Save and load
 
 ```swift
-// Participating objects provide their own bytes and asset declarations.
-let sceneFile = try SceneFile.capture(screenObject)
-try sceneFile.encoded().write(to: destination, options: .atomic)
-let restored = try SceneFile(data: Data(contentsOf: destination))
+// Each root's participating objects provide bytes and asset declarations.
+let first = try SceneFile.capture(firstRoot)
+let second = try SceneFile.capture(secondRoot)
+let collection = try SceneCollection(scenes: [first, second], selectedIndex: 1)
+try collection.encoded(includeCredits: true).write(to: destination, options: .atomic)
+let restored = try SceneCollection(data: Data(contentsOf: destination))
+let selected = restored.scenes[restored.selectedIndex]
 ```
 
-The low-level `SceneFile(snapshot:resources:rights:)` initializer remains available
-for callers that already have serialized data. When recapturing an imported tree,
-pass the loaded resources and rights to capture so unsupported media is retained.
+The low-level `SceneFile(snapshot:resources:rights:)` initializer and provider capture remain
+single-scene entry APIs. `SceneFile.encoded()` writes the same collection format with one entry.
+`SceneFile(data:)` unwraps a one-entry collection and rejects multiple entries with
+``SceneFile/Error/multipleScenes`` rather than choosing a scene and losing the others.
+Use ``SceneCollection`` to read or save all entries. Recapture each imported scene with its
+loaded resources and rights so unsupported media survives.
 
 Before saving, use relative media references, or supply resources named after the
 local file URL's last path component; the scene file converts matching image/asset
@@ -56,8 +75,8 @@ when editing or exporting. A saved `isVisible: true` remains true even when the
 current platform cannot draw the object. Readers without video-file support
 keep `asset` objects this way.
 
-The macOS example uses this format for Open/Export and keeps lightweight snapshot
-JSON plus scene-specific media caches for automatic local saves.
+Collection-aware application import/export and workspace persistence are application responsibilities.
+Existing single-scene editors must not silently select one entry from a collection.
 
 ## Scene authorship and license
 
@@ -69,7 +88,7 @@ Both scene and asset attribution survive saving; generated credits list the scen
 
 ## One portable save
 
-``SceneFile/encoded(includeCredits:)`` is the single save API. It retains every supplied
+``SceneCollection/encoded(includeCredits:)`` is the collection save API; the single-scene adapter writes the same format. It retains every supplied
 resource, the complete snapshot and all ledger entries, including unreferenced resources,
 unregistered media and assets declared denied, unknown or conditional. It never filters
 by permission or codec and never creates replacement nodes. PAG files, Lottie JSON and
@@ -90,14 +109,15 @@ let copyableCredits = restored.rights.credits
 ```
 
 Asset IDs identify ledger entries and need not equal node IDs. `mediaPath` references
-packaged media; retain those paths when passing the loaded ledger to a new SceneFile.
+scene-local logical media, resolved through that entry’s resources map; retain those paths when passing the loaded ledger to a new SceneFile.
 The library packages supplied bytes; it does not fetch external URLs, scan an animation
 for linked images/fonts, or recover resources an application did not supply.
 
 Rights are descriptive metadata. Saving or copying a scene is not a grant of permission;
 there is no DRM, tamper prevention, signature verification or redistribution enforcement.
-Detection of extracted/repacked media changes is deferred to a future version; ZIP CRC
-checks detect corrupt entries and do not establish an author-approved original. Applications decide
+Shared media addresses must match their SHA-256 content. This is consistency checking for
+deduplication, not author authentication: changing both media and its addresses is possible.
+Author-approved tamper detection/signatures remain deferred; ZIP CRC is only corruption detection. Applications decide
 how to present declarations and obtain any required confirmations. They must not infer
 permission from a license name alone. Keep credentials and private evidence outside
 portable archives. The save API preserves supplied metadata rather than sanitizing it.
@@ -110,10 +130,10 @@ are optional. Unknown keys/values are rejected instead of silently being dropped
 Custom license URLs/terms are preserved without an SPDX ID. Optional `CREDITS.txt`
 and copyable credits derive from the same ledger and retain license links/modifications.
 
-Snapshot JSON, rights JSON and generated credits each have a 4 MiB limit; the manifest
-has a 64 KiB limit. There are at most 256 assets, 256 media files and 260 ZIP entries.
-The ZIP limit is 136 MiB, including metadata. ZIP bytes need not match across SDKs;
-compare expanded entry names, decoded JSON and exact media bytes.
+See the aggregate limits above. Asset IDs are unique within each scene's ledger; they may
+repeat with different attribution in another scene. Credits group each scene separately and
+never merge the ledgers. ZIP compression bytes and credit formatting are not canonical; compare
+entry structure, decoded collection JSON and exact media bytes.
 
 The existing sample editors do not yet retain rights ledgers and explicitly reject
 imports with nonempty ledgers to prevent loss. Use the library APIs for 0.2.0 rights
@@ -156,7 +176,7 @@ are synchronous, must not mutate the hierarchy, and should return prepared bytes
 Equal filenames/bytes and equal asset IDs/declarations are deduplicated. Different bytes
 under one name, conflicting declarations under one ID, invalid paths, case/Unicode
 aliases, provider failures, cycles or exceeded limits abort capture without output.
-Filenames are archive-wide: providers choose stable nonconflicting names; capture does
+Filenames are scene-local: providers choose stable nonconflicting names within one capture; capture does
 not rename unknown custom references. No media type or permission filtering occurs.
 Composition authorship remains in the capture argument's SceneRights.scene.
 

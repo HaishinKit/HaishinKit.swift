@@ -49,7 +49,19 @@ import Testing
         }
     }
 
+    @Test func capturesMultipleRootsWithoutMergingTheirDeclarations() throws {
+        let first = Timer("first", contribution: contribution(try clock(), title: "First"))
+        let second = Timer("second", contribution: contribution(try clock(), title: "Second"))
+        let collection = try SceneCollection(scenes: [SceneFile.capture(first), SceneFile.capture(second)], selectedIndex: 1)
+        let data = try collection.encoded()
+        let restored = try SceneCollection(data: data)
+        #expect(restored.scenes.map { $0.rights.assets[0].title } == ["First", "Second"])
+        #expect(restored.scenes.map { $0.rights.assets[0].id } == ["clock-face", "clock-face"])
+        #expect(try SceneZIP.read(data).keys.filter { $0.hasPrefix("media/") }.count == 1)
+    }
+
     @Test func collectsNestedProvidersAndPreservesBaseContent() throws {
+
 
 
         let packet = contribution(try clock())
