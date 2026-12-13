@@ -41,18 +41,7 @@ struct ContentView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 8) {
-                ForEach([Tab.publish, .playback], id: \.self) { tab in
-                    navigationButton(tab)
-                }
-                Spacer(minLength: 0)
-                Divider()
-                ForEach([Tab.settings, .debug, .codecs, .licenses], id: \.self) { tab in
-                    navigationButton(tab)
-                }
-            }
-            .padding(8)
-            .background(.regularMaterial)
+            SampleNavigationSidebar(selection: $selection)
 
             Divider()
 
@@ -77,6 +66,39 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private var detail: some View {
+        switch selection {
+        case .playback: PlaybackView(model: mcp.playback)
+        case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
+        case .settings: MacSettingsView(publisher: mcp.publish)
+        case .debug: DebugView(mcp: mcp, appearance: $appearance)
+        case .codecs:
+            CodecSupportView(showsDismissButton: false)
+                .navigationTitle(Tab.codecs.title)
+        case .licenses: LicensesView()
+        }
+    }
+}
+
+/// A fixed-width rail: dividers and flexible content must not widen the app menu.
+struct SampleNavigationSidebar: View {
+    @Binding var selection: ContentView.Tab
+    typealias Tab = ContentView.Tab
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach([Tab.publish, .playback, .settings, .debug, .codecs, .licenses], id: \.self) { tab in
+                navigationButton(tab)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .frame(width: 56)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(.regularMaterial)
+    }
+
     private func navigationButton(_ tab: Tab) -> some View {
         let isSelected = selection == tab
         return Button {
@@ -95,17 +117,4 @@ struct ContentView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    @ViewBuilder
-    private var detail: some View {
-        switch selection {
-        case .playback: PlaybackView(model: mcp.playback)
-        case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
-        case .settings: MacSettingsView(publisher: mcp.publish)
-        case .debug: DebugView(mcp: mcp, appearance: $appearance)
-        case .codecs:
-            CodecSupportView(showsDismissButton: false)
-                .navigationTitle(Tab.codecs.title)
-        case .licenses: LicensesView()
-        }
-    }
 }

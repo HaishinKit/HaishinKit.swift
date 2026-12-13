@@ -487,7 +487,7 @@ struct PublishSceneSidebar: View {
                     .accessibilityLabel(String(localized: "Scene actions"))
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(model.scenes) { scene in
                         let current = scene.id == model.selectedSceneID
                         VStack(alignment: .leading, spacing: 4) {
@@ -496,8 +496,8 @@ struct PublishSceneSidebar: View {
                                     if expanded.contains(scene.id) { expanded.remove(scene.id) } else { expanded.insert(scene.id) }
                                 } label: {
                                     Image(systemName: expanded.contains(scene.id) ? "chevron.down" : "chevron.right")
-                                        .font(.caption.weight(.semibold)).frame(width: 28, height: 32)
-                                }.buttonStyle(.borderless)
+                                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 24, height: 32)
+                                }.buttonStyle(.plain)
                                     .help(expanded.contains(scene.id) ? String(localized: "Collapse scene") : String(localized: "Expand scene"))
                                     .accessibilityLabel(expanded.contains(scene.id) ? String(localized: "Collapse scene") : String(localized: "Expand scene"))
                                 Button {
@@ -505,13 +505,13 @@ struct PublishSceneSidebar: View {
                                     if live { pendingSceneID = scene.id } else { model.selectScene(scene.id) }
                                 } label: {
                                     HStack {
-                                        Text(scene.name).lineLimit(1)
+                                        Text(scene.name).fontWeight(current ? .medium : .regular).lineLimit(1)
                                         Spacer(minLength: 4)
                                         Image(systemName: current ? "checkmark.circle.fill" : "circle")
                                     }.frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
-                                }.buttonStyle(.plain).help(String(localized: "Switch scene"))
+                                }.buttonStyle(.plain).help(scene.name + " · " + String(localized: "Switch scene"))
                             }
-                            .padding(.horizontal, 4)
+                            .padding(.horizontal, 4).padding(.vertical, 2)
                             .background(current ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
                             if expanded.contains(scene.id) {
                                 VStack(alignment: .leading, spacing: 8) {
@@ -519,37 +519,33 @@ struct PublishSceneSidebar: View {
                                         HStack(spacing: 8) {
                                             Button { model.selectedObjectID = layer.id; editingObject = true } label: {
                                                 HStack(spacing: 8) {
-                                                    Image(systemName: layer.kind.symbol).frame(width: 16)
-                                                    Text(layer.name).lineLimit(1)
+                                                    Image(systemName: layer.kind.symbol).foregroundStyle(.secondary).frame(width: 16)
+                                                    Text(layer.name).lineLimit(1).help(layer.name)
                                                     Spacer(minLength: 0)
                                                 }.contentShape(Rectangle())
-                                            }.buttonStyle(.plain)
+                                            }.frame(maxWidth: .infinity, alignment: .leading).buttonStyle(.plain)
                                             Button {
                                                 var updated = layer; updated.visible.toggle(); model.updateLayer(updated)
-                                            } label: { Image(systemName: layer.visible ? "eye" : "eye.slash").frame(width: 24, height: 24) }
+                                            } label: { Image(systemName: layer.visible ? "eye" : "eye.slash").frame(width: 28, height: 28) }
                                                 .buttonStyle(.borderless)
                                                 .help(layer.visible ? String(localized: "Hide object") : String(localized: "Show object"))
                                                 .accessibilityLabel(layer.visible ? String(localized: "Hide object") : String(localized: "Show object"))
                                         }
-                                        .padding(6)
+                                        .padding(.horizontal, 6).padding(.vertical, 4)
                                         .background(current && model.selectedObjectID == layer.id ? Color.accentColor.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 4))
                                         .disabled(!current || layer.kind == .unsupported)
                                     }
-                                }.padding(.leading, 24)
+                                }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 28)
                             }
                         }
                     }
+                    addSceneButton
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .padding(2)
             }
-            Button {
-                if live { adding = true } else { model.addScene() }
-            } label: {
-                Label(String(localized: "New scene"), systemImage: "plus").frame(maxWidth: .infinity, minHeight: 30)
-            }.buttonStyle(.borderless)
-                .confirmationDialog("Switch scene now?", isPresented: $adding) {
-                    Button(String(localized: "New scene"), role: .destructive) { model.addScene() }
-                } message: { Text("This changes the mixer output immediately, including any live streams.") }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
         .background(Color(nsColor: .windowBackgroundColor))
         .disabled(model.busy)
@@ -567,5 +563,17 @@ struct PublishSceneSidebar: View {
         .popover(isPresented: $editing) {
             SceneEditorView(model: model, confirmLiveSwitch: live).frame(width: 620, height: 430).padding(12)
         }
+    }
+    private var addSceneButton: some View {
+        Button {
+            if live { adding = true } else { model.addScene() }
+        } label: {
+            Label(String(localized: "New scene"), systemImage: "plus")
+                .frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.borderless)
+        .confirmationDialog("Switch scene now?", isPresented: $adding) {
+            Button(String(localized: "New scene"), role: .destructive) { model.addScene() }
+        } message: { Text("This changes the mixer output immediately, including any live streams.") }
     }
 }
