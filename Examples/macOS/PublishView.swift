@@ -60,7 +60,7 @@ struct PublishView: View {
 
     var body: some View {
         HSplitView {
-            PublishSceneSidebar(model: model.sceneEditor, live: model.hasActiveDestinations)
+            PublishSceneSidebar(model: model.sceneEditor, live: model.hasActiveDestinations, canEdit: { model.source != .testSignal && !recording.isActive })
                 .disabled(model.source == .testSignal || recording.isActive)
                 .frame(minWidth: 200, idealWidth: 240, maxWidth: 300)
             VSplitView {

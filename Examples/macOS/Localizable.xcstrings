@@ -4970,6 +4970,116 @@
           }
         }
       }
+    },
+    "Rename scene": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーン名を変更"
+          }
+        }
+      }
+    },
+    "Add and switch to a new scene?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいシーンを追加して切り替えますか？"
+          }
+        }
+      }
+    },
+    "Add scene and switch": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンを追加して切り替える"
+          }
+        }
+      }
+    },
+    "The new scene will replace the current mixer output in live streams.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配信中のミキサー出力が新しいシーンに切り替わります。"
+          }
+        }
+      }
+    },
+    "Right-click here to add a source.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここを右クリックしてソースを追加"
+          }
+        }
+      }
+    },
+    "Edit object…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オブジェクトを編集…"
+          }
+        }
+      }
+    },
+    "Scenes and sources": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンとソース"
+          }
+        }
+      }
+    },
+    "Scene actions and files…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "シーンの操作・ファイル…"
+          }
+        }
+      }
+    },
+    "In mixer": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出力中"
+          }
+        }
+      }
+    },
+    "Switch to this scene": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このシーンを出力"
+          }
+        }
+      }
+    },
+    "Switch to this scene to edit its objects.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このシーンを出力するとソースを編集できます。"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

@@ -58,6 +58,7 @@ private struct PreviewSelection: Equatable, Sendable {
 
 private struct SelectionTask: Equatable {
     let id: String?
+    let hoveredID: String?
     let size: CGSize
 }
 
@@ -409,12 +410,14 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
     private let externalSelection: Binding<String?>?
     private let usesInspector: Bool
     private let locksImageAspectRatio: Bool
+    private let hoveredObjectID: String?
     @State private var localFocus: String?
     private var focus: String? {
         get { if let externalSelection { return externalSelection.wrappedValue }; return localFocus }
         nonmutating set { if let externalSelection { externalSelection.wrappedValue = newValue } else { localFocus = newValue } }
     }
     @State private var selection: PreviewSelection?
+    @State private var hoveredSelection: PreviewSelection?
     @State private var inputTask: Task<Void, Never>?
     @State private var insertionPoint: CGPoint?
     @State private var showAddMenu = false
@@ -438,6 +441,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         selection: Binding<String?>? = nil,
         usesInspector: Bool = false,
         locksImageAspectRatio: Bool = true,
+        hoveredObjectID: String? = nil,
         @ViewBuilder preview: () -> Preview
     ) {
         _editor = State(initialValue: PreviewSceneEditor(mixer: mixer, editAllObjects: usesInspector))
@@ -446,6 +450,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         self.externalSelection = selection
         self.usesInspector = usesInspector
         self.locksImageAspectRatio = locksImageAspectRatio
+        self.hoveredObjectID = hoveredObjectID
         self.preview = preview()
     }
 
@@ -471,6 +476,13 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
                             onSwipe(distance)
                         }
                     }
+                }
+                if let hoveredSelection, hoveredSelection.id == hoveredObjectID, hoveredSelection.id != focus {
+                    Rectangle()
+                        .strokeBorder(.white, lineWidth: 2)
+                        .frame(width: hoveredSelection.bounds.width, height: hoveredSelection.bounds.height)
+                        .offset(x: hoveredSelection.bounds.minX, y: hoveredSelection.bounds.minY)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
                 if let selection, selection.id == focus {
                     Rectangle()
@@ -510,16 +522,23 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
             }
             .coordinateSpace(name: "scenePreview")
             .clipped()
-            .task(id: SelectionTask(id: focus, size: geometry.size)) {
-                guard let focus else {
-                    selection = nil
-                    return
+            .task(id: SelectionTask(id: focus, hoveredID: hoveredObjectID, size: geometry.size)) {
+                let selectedID = focus
+                let hoverID = hoveredObjectID == selectedID ? nil : hoveredObjectID
+                guard selectedID != nil || hoverID != nil else {
+                    selection = nil; hoveredSelection = nil; return
                 }
                 while !Task.isCancelled {
-                    let updated = await editor.selection(id: focus, size: geometry.size, gravity: gravity)
+                    let nextSelection: PreviewSelection?
+                    let nextHover: PreviewSelection?
+                    if let selectedID { nextSelection = await editor.selection(id: selectedID, size: geometry.size, gravity: gravity) }
+                    else { nextSelection = nil }
+                    if let hoverID { nextHover = await editor.selection(id: hoverID, size: geometry.size, gravity: gravity) }
+                    else { nextHover = nil }
                     guard !Task.isCancelled else { return }
-                    selection = updated
-                    try? await Task.sleep(nanoseconds: 33_000_000)
+                    if selection != nextSelection { selection = nextSelection }
+                    if hoveredSelection != nextHover { hoveredSelection = nextHover }
+                    do { try await Task.sleep(nanoseconds: 33_000_000) } catch { return }
                 }
             }
         }
