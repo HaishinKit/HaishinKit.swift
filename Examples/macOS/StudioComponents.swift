@@ -112,28 +112,6 @@ struct MacSettingsView: View {
                 MixerSettingsView(model: publisher, editor: publisher.sceneEditor)
                     .disabled(publisher.recording.isActive || publisher.source == .testSignal || publisher.isBusy || publisher.isChangingDynamicRange || publisher.captureIsStarting)
             }
-            Section(String(localized: "Connection")) {
-                ConnectionFields()
-            }
-            Section {
-                Text(String(localized: "These defaults initialize the first output when Publish opens. Configure each output in Publish."))
-                    .font(.callout).foregroundStyle(.secondary)
-                Picker(String(localized: "Audio format"), selection: $preference.audioFormat) {
-                    ForEach(AudioCodecSettings.Format.allCases, id: \.self) { format in
-                        Text(String(describing: format).uppercased()).tag(format)
-                    }
-                }
-                Picker(String(localized: "Bitrate mode"), selection: $preference.bitRateMode) {
-                    ForEach(preference.bitRateModes, id: \.description) { mode in
-                        Text(mode.description).tag(mode)
-                    }
-                }
-                Toggle(String(localized: "Low latency"), isOn: $preference.isLowLatencyRateControlEnabled)
-            } header: {
-                Text(String(localized: "Publishing"))
-            } footer: {
-                Text(String(localized: "RTMP outputs use AAC or Opus. Other saved audio formats initialize as AAC."))
-            }
             Section(String(localized: "Capture")) {
                 Toggle(String(localized: "Enable primary audio input (track 0)"), isOn: $microphoneEnabled)
                 Text(String(localized: "Additional audio inputs are controlled in Publish → Inputs."))
