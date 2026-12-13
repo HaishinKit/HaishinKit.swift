@@ -6,20 +6,27 @@ struct SceneOpenRequest: Equatable {
 }
 
 struct ContentView: View {
-    enum Tab: String, CaseIterable, Identifiable {
-        case playback = "Playback"
-        case publish = "Publish"
-        case settings = "Settings"
-        case debug = "Debug"
-        case codecs = "Device codecs"
-        case licenses = "Licenses"
+    enum Tab: Hashable {
+        case playback, publish, settings, debug, codecs, licenses
 
-        var id: Self { self }
+        static let settingsPages: [Self] = [.debug, .codecs, .licenses]
+
+        var title: String {
+            switch self {
+            case .playback: return String(localized: "Playback")
+            case .publish: return String(localized: "Publish")
+            case .settings: return String(localized: "Settings")
+            case .debug: return String(localized: "Debug")
+            case .codecs: return String(localized: "Device codecs", table: "CodecSupport")
+            case .licenses: return String(localized: "Licenses")
+            }
+        }
+
         var icon: String {
             switch self {
             case .playback: return "play.rectangle"
             case .publish: return "dot.radiowaves.left.and.right"
-            case .settings: return "slider.horizontal.3"
+            case .settings: return "gearshape"
             case .debug: return "ladybug"
             case .codecs: return "cpu"
             case .licenses: return "doc.text"
@@ -31,48 +38,57 @@ struct ContentView: View {
     @EnvironmentObject private var preference: PreferenceViewModel
     @Binding var appearance: String
 
-    @State private var selection: Tab? = .playback
+    @State private var selection: Tab = .playback
     @State private var sceneOpenRequest: SceneOpenRequest?
 
+    private var showsSettingsPage: Bool {
+        Tab.settingsPages.contains(selection)
+    }
+
     var body: some View {
-        NavigationSplitView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "waveform.path")
-                        .font(.title2).foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("HaishinKit").font(.headline)
-                        Text(String(localized: "Development console")).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 0) {
+            VStack(spacing: 8) {
+                ForEach([Tab.publish, .playback, .settings], id: \.self) { tab in
+                    let isSelected = selection == tab || (tab == .settings && showsSettingsPage)
+                    Button {
+                        selection = tab
+                    } label: {
+                        Label(tab.title, systemImage: tab.icon)
+                            .labelStyle(.iconOnly)
+                            .font(.title3.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                            .frame(width: 40, height: 40)
+                            .background(isSelected ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                            .contentShape(Rectangle())
                     }
-                }.padding(20)
-                List(selection: $selection) {
-                    Section(String(localized: "Workspace")) {
-                        ForEach([Tab.playback, .publish]) { tab in
-                            Label(LocalizedStringKey(tab.rawValue), systemImage: tab.icon).tag(tab)
+                    .buttonStyle(.borderless)
+                    .help(tab.title)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+            .background(.regularMaterial)
+
+            Divider()
+
+            NavigationStack {
+                detail
+                    .toolbar {
+                        if showsSettingsPage {
+                            ToolbarItem(placement: .navigation) {
+                                Button {
+                                    selection = .settings
+                                } label: {
+                                    Label(Tab.settings.title, systemImage: "chevron.left")
+                                        .labelStyle(.iconOnly)
+                                }
+                                .help(Tab.settings.title)
+                            }
                         }
                     }
-                    Section(String(localized: "Configuration")) {
-                        Label(LocalizedStringKey(Tab.settings.rawValue), systemImage: Tab.settings.icon).tag(Tab.settings)
-                        Label(LocalizedStringKey(Tab.debug.rawValue), systemImage: Tab.debug.icon).tag(Tab.debug)
-                        Label(String(localized: "Device codecs", table: "CodecSupport"), systemImage: Tab.codecs.icon).tag(Tab.codecs)
-                        Label(LocalizedStringKey(Tab.licenses.rawValue), systemImage: Tab.licenses.icon).tag(Tab.licenses)
-                    }
-                }
-                .listStyle(.sidebar)
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 250)
-        } detail: {
-            switch selection ?? .playback {
-            case .playback: PlaybackView(model: mcp.playback)
-            case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
-            case .settings: MacSettingsView()
-            case .debug: DebugView(mcp: mcp, appearance: $appearance)
-            case .codecs:
-                CodecSupportView(showsDismissButton: false)
-                    .navigationTitle(String(localized: "Device codecs", table: "CodecSupport"))
-            case .licenses: LicensesView()
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 900, minHeight: 620)
         .tint(.accentColor)
@@ -81,12 +97,26 @@ struct ContentView: View {
             controller.navigate = { selection = $0; controller.selected = $0 }
             await controller.start(preference: preference)
         }
-        .onChange(of: selection) { value in mcp.selected = value ?? .playback }
+        .onChange(of: selection) { _, value in mcp.selected = value }
         .onDisappear { Task { await mcp.stop() } }
         .onOpenURL { url in
             guard url.isFileURL, ["scene", "json"].contains(url.pathExtension.lowercased()) else { return }
             sceneOpenRequest = SceneOpenRequest(url: url)
             selection = .publish
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch selection {
+        case .playback: PlaybackView(model: mcp.playback)
+        case .publish: PublishView(sceneOpenRequest: $sceneOpenRequest, model: mcp.publish)
+        case .settings: MacSettingsView { selection = $0 }
+        case .debug: DebugView(mcp: mcp, appearance: $appearance)
+        case .codecs:
+            CodecSupportView(showsDismissButton: false)
+                .navigationTitle(Tab.codecs.title)
+        case .licenses: LicensesView()
         }
     }
 }

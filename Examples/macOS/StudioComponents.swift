@@ -99,12 +99,23 @@ struct StudioEmptyState: View {
 }
 
 struct MacSettingsView: View {
+    let openPage: (ContentView.Tab) -> Void
+
     @AppStorage("macos.capture.microphoneEnabled") private var microphoneEnabled = false
     @State private var microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
     @EnvironmentObject private var preference: PreferenceViewModel
 
     var body: some View {
         Form {
+            Section {
+                ForEach(ContentView.Tab.settingsPages, id: \.self) { page in
+                    Button {
+                        openPage(page)
+                    } label: {
+                        Label(page.title, systemImage: page.icon)
+                    }
+                }
+            }
             Section(String(localized: "Connection")) {
                 ConnectionFields()
             }
