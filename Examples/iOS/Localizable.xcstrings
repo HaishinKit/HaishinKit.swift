@@ -749,6 +749,17 @@
         }
       }
     },
+    "Normal scaling": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通常表示"
+          }
+        }
+      }
+    },
     "OK": {
       "extractionState": "manual",
       "localizations": {
@@ -1009,6 +1020,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "配信設定"
+          }
+        }
+      }
+    },
+    "Super Resolution (2×)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超解像（2×）"
           }
         }
       }

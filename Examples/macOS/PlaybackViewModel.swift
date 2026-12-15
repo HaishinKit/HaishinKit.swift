@@ -35,6 +35,7 @@ final class PlaybackViewModel: ObservableObject {
 
     func start(_ preference: PreferenceViewModel, endpoint: URL? = nil, configuration: HTTPSessionConfiguration? = nil) {
         guard !isBusy, readyState == .closed else { return }
+        preview.resetSuperResolution()
         isBusy = true
         if metricsEnabled { mcpMetrics.start() }
         let previousStop = stopTask
@@ -63,6 +64,7 @@ final class PlaybackViewModel: ObservableObject {
 
     func listen(port: Int) {
         guard !isBusy, readyState == .closed, (1...65535).contains(port) else { return }
+        preview.resetSuperResolution()
         isBusy = true
         receiverFinished = false
         if metricsEnabled { mcpMetrics.start() }
@@ -107,6 +109,7 @@ final class PlaybackViewModel: ObservableObject {
                     while !Task.isCancelled {
                         guard let self else { return }
                         if !(await connection.connected) {
+                            self.preview.resetSuperResolution()
                             self.readyState = .closed
                             self.mcpMetrics.stop()
                             await stream.removeOutput(self.mcpFrames)
@@ -139,6 +142,7 @@ final class PlaybackViewModel: ObservableObject {
         mcpMetrics.stop()
         mcpFrames.clear()
         preview.closeFloatingPreview()
+        preview.resetSuperResolution()
 
         connectionTask?.cancel()
         let connection = connectionTask
@@ -201,6 +205,7 @@ final class PlaybackViewModel: ObservableObject {
                     guard !Task.isCancelled else { return }
                     self?.readyState = readyState
                     if readyState == .closed && attempted {
+                        self?.preview.resetSuperResolution()
                         self?.mcpMetrics.stop()
                         if let self {
                             await session.stream.removeOutput(self.mcpFrames)

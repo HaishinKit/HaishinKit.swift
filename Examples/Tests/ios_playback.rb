@@ -23,6 +23,12 @@ Dir.mktmpdir('haishinkit-ios-playback-') do |directory|
           var testedPiPLayer: AVSampleBufferDisplayLayer? { pictureInPictureController?.contentSource?.sampleBufferDisplayLayer }
           var testedPiPDelegate: (any AVPictureInPictureSampleBufferPlaybackDelegate)? { pictureInPictureController?.contentSource?.sampleBufferPlaybackDelegate }
           var testedPlaybackDelegate: PlaybackDelegate { playbackDelegate }
+          func testedOutput(for renderer: any StreamOutput) -> (any StreamOutput)? {
+              if let playbackVideoOutput {
+                  return playbackVideoOutput.renderer === renderer ? playbackVideoOutput : nil
+              }
+              return view === renderer ? view : nil
+          }
       }
     SWIFT
   end

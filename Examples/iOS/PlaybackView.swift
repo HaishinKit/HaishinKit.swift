@@ -62,6 +62,22 @@ struct PlaybackView: View {
                 Spacer()
 
                 HStack {
+                    #if os(iOS)
+                    if model.supportsSuperResolution {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle("Super Resolution (2×)", isOn: $model.superResolutionEnabled)
+                                .fixedSize()
+                            if model.superResolutionUnavailable {
+                                Text("Normal scaling")
+                                    .font(.caption)
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .padding(12)
+                        .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.leading, 16)
+                    }
+                    #endif
                     Spacer()
                     switch model.readyState {
                     case .connecting:

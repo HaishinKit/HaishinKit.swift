@@ -40,6 +40,7 @@ struct PlaybackView: View {
                         StudioSection(title: String(localized: "Source"), subtitle: String(localized: "Choose a stream to watch")) {
                             ConnectionFields().disabled(model.isBusy || model.readyState != .closed)
                         }
+                        PlaybackSuperResolutionControls(controller: model.preview)
                         SRTNetworkControls(discovery: model.discovery, receiving: model.readyState != .closed, busy: model.isBusy, connect: { model.start(preference, endpoint: $0) }, listen: { model.listen(port: $0) })
                     }.padding(20)
                 }
@@ -82,5 +83,23 @@ private struct PlaybackPreview: View {
     @ObservedObject var controller: PreviewController
     var body: some View {
         StudioPreviewSurface(controller: controller, renderer: controller.renderer).id(controller.renderer)
+    }
+}
+
+private struct PlaybackSuperResolutionControls: View {
+    @ObservedObject var controller: PreviewController
+    var body: some View {
+        StudioSection(title: "Playback enhancement", subtitle: "Compare scaling in the same preview") {
+            Toggle("超解像 / Super Resolution (2×)", isOn: $controller.superResolutionEnabled)
+                .disabled(!available)
+            Text(controller.superResolutionStatus)
+                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            Text("macOS 26 or later and supported hardware. Turn off to compare normal scaling. Processing time includes buffer conversion; skipped frames are display-only.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    private var available: Bool {
+        if #available(macOS 26.0, *) { return true }
+        return false
     }
 }
