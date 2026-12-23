@@ -46,6 +46,11 @@ final class TSWriter {
         }
     }
 
+    /// The program starts once every expected format is known, so video encoded before then would lose its first keyframe.
+    var isWaitingForAudio: Bool {
+        expectedMedias.contains(.audio) && audioFormat == nil
+    }
+
     private(set) var pat: TSProgramAssociation = {
         let PAT: TSProgramAssociation = .init()
         PAT.programs = [1: TSWriter.defaultPMTPID]
