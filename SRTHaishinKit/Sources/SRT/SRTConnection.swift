@@ -32,7 +32,7 @@ public actor SRTConnection: NetworkConnection {
         }
     }
 
-    private var socket: SRTSocket?
+    private(set) var socket: SRTSocket?
     private var streams: [SRTStream] = []
     private var listener: SRTSocket?
     private var networkMonitor: NetworkMonitor?
