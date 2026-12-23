@@ -50,6 +50,8 @@ public actor SRTStream {
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
     private weak var connection: SRTConnection?
+    // Changes at every publish and close: samples still queued from an earlier publish must not reach the writer.
+    private var publishID = 0
 
     /// Errors that can occur when configuring the stream.
     public enum Error: Swift.Error {
@@ -94,6 +96,8 @@ public actor SRTStream {
             return
         }
         readyState = .publishing
+        publishID += 1
+        let id = publishID
         outgoing.startRunning()
         if outgoing.videoInputFormat != nil {
             writer.expectedMedias.insert(.video)
@@ -106,11 +110,13 @@ public actor SRTStream {
         }
         Task {
             for await buffer in outgoing.videoOutputStream {
+                guard id == publishID else { return }
                 append(buffer)
             }
         }
         Task {
             for await buffer in outgoing.audioOutputStream {
+                guard id == publishID else { return }
                 append(buffer.0, when: buffer.1)
             }
         }
@@ -165,6 +171,7 @@ public actor SRTStream {
         guard readyState != .idle else {
             return
         }
+        publishID += 1
         writer.clear()
         reader.clear()
         outgoing.stopRunning()
