@@ -73,6 +73,8 @@ extension SRTSocketOption.Name: RawRepresentable {
             self = .peerlatency
         case  "peerversion":
             self = .peerversion
+        case "rcvbuf":
+            self = .rcvbuf
         case "rcvsyn":
             self = .rcvsyn
         case  "rcvtimeo":
@@ -147,7 +149,7 @@ extension SRTSocketOption.Name {
     /// The socket option corresponding to `SRTO_IPTOS`.
     public static let iptos = Self(rawValue: "iptos", symbol: SRTO_IPTOS, restriction: .preBind, type: .int32)
     /// The socket option corresponding to `SRTO_IPTTL`.
-    public static let ipttl = Self(rawValue: "ipttl", symbol: SRTO_IPTTL, restriction: .preBind, type: .int64)
+    public static let ipttl = Self(rawValue: "ipttl", symbol: SRTO_IPTTL, restriction: .preBind, type: .int32)
     /// The socket option corresponding to `SRTO_IPV6ONLY`.
     public static let ipv6only = Self(rawValue: "ipv6only", symbol: SRTO_IPV6ONLY, restriction: .preBind, type: .int32)
     /// The socket option corresponding to `SRTO_ISN`.
