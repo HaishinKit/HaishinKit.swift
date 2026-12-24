@@ -472,21 +472,46 @@ struct RTMPVideoMessage: RTMPMessage {
 
     // MARK: RTMPVideoMessage
     var isExHeader: Bool {
-        return (payload[0] & 0b10000000) != 0
+        return (payload.first ?? 0) & 0b10000000 != 0
     }
 
     var packetType: UInt8 {
+        guard payload.count >= 2 else { return 0xFF }
         return isExHeader ? payload[0] & 0b00001111 : payload[1]
     }
 
+    var videoFourCC: RTMPVideoFourCC? {
+        guard isExHeader, payload.count >= 5 else { return nil }
+        return RTMPVideoFourCC(rawValue: payload[1..<5].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) })
+    }
+
     var isSupported: Bool {
-        return isExHeader ?
-            payload[1] == 0x68 && payload[2] == 0x76 && payload[3] == 0x63 && payload[4] == 0x31 :
-            payload[0] & 0b01110000 >> 4 == RTMPVideoCodec.avc.rawValue
+        guard payload.count >= 5 else { return false }
+        if isExHeader {
+            guard videoFourCC?.isSupported == true else { return false }
+            if videoFourCC == .vp8 || videoFourCC == .vp9 {
+                return packetType == RTMPVideoPacketType.sequenceStart.rawValue ||
+                    packetType == RTMPVideoPacketType.codedFramesX.rawValue ||
+                    packetType == RTMPVideoPacketType.codedFrames.rawValue ||
+                    packetType == RTMPVideoPacketType.sequenceEnd.rawValue
+            }
+            if videoFourCC == .av1 {
+                return packetType == RTMPVideoPacketType.sequenceStart.rawValue ||
+                    packetType == RTMPVideoPacketType.codedFrames.rawValue ||
+                    packetType == RTMPVideoPacketType.codedFramesX.rawValue ||
+                    packetType == RTMPVideoPacketType.sequenceEnd.rawValue
+            }
+            return true
+        }
+        return payload[0] & 0b00001111 == RTMPVideoCodec.avc.rawValue
     }
 
     var compositionTime: Int32 {
+        if videoFourCC == .av1 || videoFourCC == .vp8 || videoFourCC == .vp9 || (isExHeader && packetType != RTMPVideoPacketType.codedFrames.rawValue) {
+            return 0
+        }
         let offset = self.offset
+        guard payload.count >= 5 + offset else { return 0 }
         var compositionTime = Int32(data: [0] + payload[2 + offset..<5 + offset]).bigEndian
         compositionTime <<= 8
         compositionTime /= 256
@@ -494,7 +519,7 @@ struct RTMPVideoMessage: RTMPMessage {
     }
 
     private var offset: Int {
-        return isExHeader ? packetType == RTMPVideoPacketType.codedFrames.rawValue ? 3 : 0 : 0
+        return videoFourCC == .hevc && packetType == RTMPVideoPacketType.codedFrames.rawValue ? 3 : 0
     }
 
     init(_ header: RTMPChunkMessageHeader) {
@@ -524,6 +549,12 @@ struct RTMPVideoMessage: RTMPMessage {
             var buffer = Data([0b10000000 | RTMPFrameType.key.rawValue << 4 | RTMPVideoPacketType.sequenceStart.rawValue, 0x68, 0x76, 0x63, 0x31])
             buffer.append(configurationBox)
             payload = buffer
+        case let type where type.rawValue == RTMPVideoFourCC.vp8.rawValue || type.rawValue == RTMPVideoFourCC.vp9.rawValue:
+            guard let configuration = formatDescription.configurationBox else { return nil }
+            payload = Data([0x90]) + type.rawValue.bigEndian.data + configuration
+        case let type where type.rawValue == kCMVideoCodecType_AV1:
+            guard let configuration = formatDescription.configurationBox else { return nil }
+            payload = Data([0x90, 0x61, 0x76, 0x30, 0x31]) + configuration
         default:
             return nil
         }
@@ -549,18 +580,40 @@ struct RTMPVideoMessage: RTMPMessage {
             buffer.append(contentsOf: compositionTime.bigEndian.data[1..<4])
             buffer.append(data)
             payload = buffer
+        case let type? where type.rawValue == RTMPVideoFourCC.vp8.rawValue || type.rawValue == RTMPVideoFourCC.vp9.rawValue:
+            guard sampleBuffer.formatDescription?.configurationBox != nil else { return nil }
+            payload = Data([0x80 | ((keyframe ? RTMPFrameType.key.rawValue : RTMPFrameType.inter.rawValue) << 4) |
+                RTMPVideoPacketType.codedFrames.rawValue]) + type.rawValue.bigEndian.data + data
+        case let type? where type.rawValue == kCMVideoCodecType_AV1:
+            guard sampleBuffer.formatDescription?.configurationBox != nil else { return nil }
+            payload = Data([0x80 | ((keyframe ? RTMPFrameType.key.rawValue : RTMPFrameType.inter.rawValue) << 4) |
+                RTMPVideoPacketType.codedFrames.rawValue, 0x61, 0x76, 0x30, 0x31]) + data
         default:
             return nil
         }
     }
 
     func makeSampleBuffer(_ presentationTimeStamp: CMTime, formatDesciption: CMFormatDescription?) -> CMSampleBuffer? {
+        guard isSupported, let formatDesciption, payload.count > RTMPTagType.video.headerSize + offset else {
+            return nil
+        }
+        if videoFourCC == .vp8 || videoFourCC == .vp9 {
+            guard (packetType == RTMPVideoPacketType.codedFrames.rawValue || packetType == RTMPVideoPacketType.codedFramesX.rawValue),
+                  formatDesciption.mediaSubType.rawValue == videoFourCC?.rawValue else { return nil }
+        } else if videoFourCC == .av1 {
+            guard (packetType == RTMPVideoPacketType.codedFrames.rawValue || packetType == RTMPVideoPacketType.codedFramesX.rawValue),
+                  formatDesciption.mediaSubType.rawValue == kCMVideoCodecType_AV1 else { return nil }
+        } else if isExHeader {
+            guard formatDesciption.mediaSubType == .hevc else { return nil }
+        } else {
+            guard formatDesciption.mediaSubType == .h264 else { return nil }
+        }
         var sampleBuffer: CMSampleBuffer?
         let blockBuffer = payload.makeBlockBuffer(advancedBy: RTMPTagType.video.headerSize + offset)
         var sampleSize = blockBuffer?.dataLength ?? 0
         var timing = CMSampleTimingInfo(
             duration: .invalid,
-            presentationTimeStamp: compositionTime == 0 ? presentationTimeStamp : CMTimeAdd(presentationTimeStamp, .init(value: CMTimeValue(compositionTime), timescale: 1000)),
+            presentationTimeStamp: compositionTime == 0 ? presentationTimeStamp : presentationTimeStamp + CMTime(value: CMTimeValue(compositionTime), timescale: 1000),
             decodeTimeStamp: compositionTime == 0 ? .invalid : presentationTimeStamp
         )
         guard CMSampleBufferCreate(
@@ -583,7 +636,11 @@ struct RTMPVideoMessage: RTMPMessage {
     }
 
     func makeFormatDescription() -> CMFormatDescription? {
+        guard isSupported else { return nil }
         if isExHeader {
+            if videoFourCC == .av1 {
+                return AV1DecoderConfigurationRecord(data: Data(payload.dropFirst(5)))?.makeFormatDescription()
+            }
             // hevc
             if payload[1] == 0x68 && payload[2] == 0x76 && payload[3] == 0x63 && payload[4] == 0x31 {
                 var config = HEVCDecoderConfigurationRecord()

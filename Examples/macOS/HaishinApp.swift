@@ -9,26 +9,39 @@ let logger = LBLogger.with("com.haishinkit.HaishinKit.HaishinApp")
 
 @main
 struct HaishinApp: App {
-    @State private var preference = PreferenceViewModel()
+    @NSApplicationDelegateAdaptor(MacRecordingAppDelegate.self) private var recordingDelegate
+    @State private var appearance = "system"
+    @StateObject private var preference = PreferenceViewModel()
+    @StateObject private var updater = AppUpdater()
 
     var body: some Scene {
-        WindowGroup {
-            ContentView().environmentObject(preference)
+        WindowGroup("HaishinKit") {
+            SampleCodecReadyView {
+                ContentView(appearance: $appearance).environmentObject(preference).environmentObject(updater)
+                    .preferredColorScheme(appearance == "light" ? .light : (appearance == "dark" ? .dark : nil))
+            }
         }
+        .commands {
+            CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater) }
+        }
+        .defaultSize(width: 1180, height: 760)
+        .windowResizability(.contentMinSize)
     }
 
     init() {
+        let verbose = UserDefaults.standard.object(forKey: "macos.debug.verboseLogging") as? Bool ?? true
         Task {
-            await SessionBuilderFactory.shared.register(RTMPSessionFactory())
-            await SessionBuilderFactory.shared.register(SRTSessionFactory())
-            await SessionBuilderFactory.shared.register(HTTPSessionFactory())
+            await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+            await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+            await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
 
-            await RTCLogger.shared.setLevel(.debug)
-            await SRTLogger.shared.setLevel(.debug)
+            await RTCLogger.shared.setLevel(verbose ? .debug : .warning)
+            await SRTLogger.shared.setLevel(verbose ? .debug : .warning)
         }
-        LBLogger(kHaishinKitIdentifier).level = .debug
-        LBLogger(kSRTHaishinKitIdentifier).level = .debug
-        LBLogger(kRTCHaishinKitIdentifier).level = .debug
-        LBLogger(kRTMPHaishinKitIdentifier).level = .debug
+        let level: LBLogger.Level = verbose ? .debug : .warn
+        LBLogger(kHaishinKitIdentifier).level = level
+        LBLogger(kSRTHaishinKitIdentifier).level = level
+        LBLogger(kRTCHaishinKitIdentifier).level = level
+        LBLogger(kRTMPHaishinKitIdentifier).level = level
     }
 }

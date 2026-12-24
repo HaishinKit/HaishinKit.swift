@@ -27,11 +27,11 @@ final class PreferenceViewModel: ObservableObject {
     private enum Keys {
         static let uri = "pref_stream_uri"
         static let streamName = "pref_stream_name"
+        static let softwareVideoCodec = "pref_software_video_codec"
         static let audioFormat = "pref_audio_format"
         static let bitRateMode = "pref_bitrate_mode"
         static let isLowLatencyEnabled = "pref_low_latency"
         static let viewType = "pref_view_type"
-        static let isGPURendererEnabled = "pref_gpu_renderer"
         static let audioCaptureMode = "pref_audio_capture_mode"
         static let isDualCameraEnabled = "pref_dual_camera"
         static let isHDREnabled = "pref_hdr_enabled"
@@ -59,6 +59,17 @@ final class PreferenceViewModel: ObservableObject {
         }
     }
 
+    @Published var softwareVideoCodec: SampleSoftwareVideoCodec = .system {
+        didSet {
+            UserDefaults.standard.set(softwareVideoCodec.rawValue, forKey: Keys.softwareVideoCodec)
+            if softwareVideoCodec != .system {
+                isHDREnabled = false
+                isLowLatencyRateControlEnabled = false
+                if bitRateMode != .average && bitRateMode != .constant { bitRateMode = .average }
+            }
+        }
+    }
+
     // MARK: - VideoCodecSettings.
     @Published var bitRateMode: VideoCodecSettings.BitRateMode = .average {
         didSet {
@@ -75,11 +86,6 @@ final class PreferenceViewModel: ObservableObject {
     @Published var viewType: ViewType = .metal {
         didSet {
             UserDefaults.standard.set(viewType.rawValue, forKey: Keys.viewType)
-        }
-    }
-    @Published var isGPURendererEnabled: Bool = true {
-        didSet {
-            UserDefaults.standard.set(isGPURendererEnabled, forKey: Keys.isGPURendererEnabled)
         }
     }
     @Published var audioCaptureMode: AudioSourceServiceMode = .audioEngine {
@@ -109,14 +115,6 @@ final class PreferenceViewModel: ObservableObject {
             self.audioFormat = format
         }
 
-        if let savedMode = defaults.string(forKey: Keys.bitRateMode) {
-            if savedMode == VideoCodecSettings.BitRateMode.average.description {
-                self.bitRateMode = .average
-            } else if #available(iOS 16.0, tvOS 16.0, *), savedMode == VideoCodecSettings.BitRateMode.constant.description {
-                self.bitRateMode = .constant
-            }
-        }
-
         if defaults.object(forKey: Keys.isLowLatencyEnabled) != nil {
             self.isLowLatencyRateControlEnabled = defaults.bool(forKey: Keys.isLowLatencyEnabled)
         }
@@ -124,10 +122,6 @@ final class PreferenceViewModel: ObservableObject {
         if let rawValue = defaults.string(forKey: Keys.viewType),
            let type = ViewType(rawValue: rawValue) {
             self.viewType = type
-        }
-
-        if defaults.object(forKey: Keys.isGPURendererEnabled) != nil {
-            self.isGPURendererEnabled = defaults.bool(forKey: Keys.isGPURendererEnabled)
         }
 
         if let rawValue = defaults.string(forKey: Keys.audioCaptureMode),
@@ -149,13 +143,29 @@ final class PreferenceViewModel: ObservableObject {
         if #available(iOS 26.0, tvOS 26.0, macOS 26.0, *) {
             bitRateModes.append(.variable)
         }
+        if let savedMode = defaults.string(forKey: Keys.bitRateMode),
+           let mode = bitRateModes.first(where: { $0.description == savedMode }) {
+            self.bitRateMode = mode
+        }
+        if let saved = defaults.string(forKey: Keys.softwareVideoCodec), let codec = SampleSoftwareVideoCodec(rawValue: saved) {
+            self.softwareVideoCodec = codec
+        }
     }
 
     func makeVideoCodecSettings(_ settings: VideoCodecSettings) -> VideoCodecSettings {
         var newSettings = settings
         newSettings.bitRateMode = bitRateMode
         newSettings.isLowLatencyRateControlEnabled = isLowLatencyRateControlEnabled
+        softwareVideoCodec.apply(to: &newSettings)
         return newSettings
+    }
+
+    /// Revalidate immediately before connect so rejected software settings cannot publish defaults.
+    func prepareSoftwareVideoForPublishing(_ stream: any StreamConvertible, dynamicRange: DynamicRangeMode) async throws {
+        let current = await stream.videoSettings
+        guard softwareVideoCodec != .system || current.codec != nil else { return }
+        try softwareVideoCodec.validatePublishing(stream: stream, dynamicRange: dynamicRange)
+        try await stream.setVideoSettings(makeVideoCodecSettings(current))
     }
 
     func makeAudioCodecSettings(_ settings: AudioCodecSettings) -> AudioCodecSettings {
@@ -164,10 +174,22 @@ final class PreferenceViewModel: ObservableObject {
         return newSettings
     }
 
-    func makeURL() -> URL? {
-        if uri.contains("rtmp://") {
-            return URL(string: uri + "/" + streamName)
+    func makeURL() -> URL? { Self.makeURL(uri: uri, streamName: streamName) }
+
+    /// Builds an ephemeral destination without saving it to user preferences.
+    static func makeURL(uri: String, streamName: String) -> URL? {
+        guard var components = URLComponents(string: uri),
+              components.scheme == "rtmp" || components.scheme == "rtmps" else {
+            return URL(string: uri)
         }
-        return URL(string: uri)
+        guard !streamName.isEmpty else { return components.url }
+        let name = streamName.drop(while: { $0 == "/" })
+        guard let suffix = URLComponents(string: "/" + name) else { return nil }
+        components.percentEncodedPath += suffix.percentEncodedPath
+        let query = [components.percentEncodedQuery, suffix.percentEncodedQuery]
+            .compactMap { $0 }.joined(separator: "&")
+        components.percentEncodedQuery = query.isEmpty ? nil : query
+        components.percentEncodedFragment = suffix.percentEncodedFragment ?? components.percentEncodedFragment
+        return components.url
     }
 }

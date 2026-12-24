@@ -113,7 +113,8 @@ final class AudioMixerByMultiTrack: AudioMixer {
         }
         sampleTime = Self.defaultSampleTime
         let mixerNode = try MixerNode(format: outputFormat)
-        try mixerNode.update(busCount: tracks.count, scope: .input)
+        // Track IDs address input buses directly, including gaps in the active tracks.
+        try mixerNode.update(busCount: tracks.keys.map(Int.init).max().map { $0 + 1 } ?? 0, scope: .input)
         let busCount = try mixerNode.busCount(scope: .input)
         for index in 0..<busCount {
             try mixerNode.enable(bus: UInt8(index), scope: .input, isEnabled: false)

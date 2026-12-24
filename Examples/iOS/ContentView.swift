@@ -23,6 +23,14 @@ struct ContentView: View {
                     }
             }
 
+            if #available(iOS 27.0, *) {
+                ScreenCaptureView()
+                    .tabItem {
+                        Image(systemName: "rectangle.on.rectangle")
+                        Text(String(localized: "Screen sharing", table: "ScreenCapture"))
+                    }
+            }
+
             PlaybackView()
                 .tabItem {
                     Image(systemName: "play.circle")

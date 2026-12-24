@@ -18,10 +18,28 @@ struct InfoRow: View {
 
 struct PreferenceView: View {
     @EnvironmentObject var model: PreferenceViewModel
+    #if os(iOS)
+    @Environment(\.openURL) private var openURL
+    #endif
     @State private var showingInfo = false
+    @State private var showingCodecs = false
 
     var body: some View {
         Form {
+            #if os(iOS)
+            Section {
+                Button {
+                    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                    openURL(url)
+                } label: {
+                    Label("App language", systemImage: "globe")
+                        .frame(minHeight: 44)
+                }
+            } footer: {
+                Text("Choose Japanese or English in this app’s iPhone or iPad Settings.")
+            }
+            #endif
+            Section { SampleLicenseButton() }
             Section {
                 HStack {
                     Text("URL")
@@ -58,15 +76,18 @@ struct PreferenceView: View {
                 Text("AAC is widely supported. Opus offers better quality at low bitrates.")
             }
             Section {
+                #if !os(tvOS)
+                SampleSoftwareCodecPicker(selection: $model.softwareVideoCodec)
+                #endif
                 Toggle(isOn: $model.isHDREnabled) {
                     Text("HDR Video")
-                }
+                }.disabled(model.softwareVideoCodec != .system)
                 Toggle(isOn: $model.isLowLatencyRateControlEnabled) {
                     Text("Low Latency Mode")
-                }
+                }.disabled(model.softwareVideoCodec != .system)
                 Picker("BitRate Mode", selection: $model.bitRateMode) {
-                    ForEach(model.bitRateModes, id: \.description) { index in
-                        Text(index.description).tag(index)
+                    ForEach(model.bitRateModes.filter { model.softwareVideoCodec == .system || $0 == .average || $0 == .constant }, id: \.description) { index in
+                        Text(LocalizedStringKey(index.description)).tag(index)
                     }
                 }
             } header: {
@@ -77,16 +98,13 @@ struct PreferenceView: View {
             Section {
                 Picker("Preview Type", selection: $model.viewType) {
                     ForEach(ViewType.allCases, id: \.self) { type in
-                        Text(type.displayName).tag(type)
+                        Text(LocalizedStringKey(type.displayName)).tag(type)
                     }
                 }
                 Picker("Audio Capture", selection: $model.audioCaptureMode) {
                     ForEach(AudioSourceServiceMode.allCases, id: \.self) { view in
-                        Text(String(describing: view)).tag(view)
+                        Text(LocalizedStringKey(view.rawValue)).tag(view)
                     }
-                }
-                Toggle(isOn: $model.isGPURendererEnabled) {
-                    Text("GPU Rendering")
                 }
             } header: {
                 Text("Capture Settings")
@@ -94,17 +112,25 @@ struct PreferenceView: View {
                 Text("Metal preview is faster. AudioEngine mode is recommended for stability.")
             }
             Section {
+                Button(String(localized: "Device codecs", table: "CodecSupport")) { showingCodecs = true }
+            }
+            Section {
                 Button(action: {
                     model.showPublishSheet.toggle()
                 }, label: {
                     Text("Memory release test for PublishView")
                 }).sheet(isPresented: $model.showPublishSheet, content: {
+                    #if os(macOS)
+                    StandalonePublishView()
+                    #else
                     PublishView()
+                    #endif
                 })
             } header: {
                 Text("Debug")
             }
         }
+        .sheet(isPresented: $showingCodecs) { CodecSupportView() }
         #if os(iOS)
         .sheet(isPresented: $showingInfo) {
             InfoGuideView(showingInfo: $showingInfo)

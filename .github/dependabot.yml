@@ -4,6 +4,20 @@
 # https://help.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
 version: 2
 updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "09:00"
+      timezone: "Asia/Tokyo"
+    groups:
+      # These build tools are shared with release workflows. Review the group manually.
+      shared-build-actions:
+        applies-to: version-updates
+        patterns:
+          - "actions/checkout"
+          - "ruby/setup-ruby"
   - package-ecosystem: "bundler" # See documentation for possible values
     directory: "/" # Location of package manifests
     schedule:
@@ -11,3 +25,11 @@ updates:
       day: "sunday"
       time: "09:00"
       timezone: "Asia/Tokyo"
+    groups:
+      # Keep Fastlane and release-related gems separate.
+      ci-ruby-tools:
+        applies-to: version-updates
+        patterns:
+          - "danger"
+          - "rubocop"
+          - "rubocop-*"

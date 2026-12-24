@@ -7,6 +7,12 @@ body:
       value: |
         * Please review the [support guidelines](https://github.com/HaishinKit/.github/blob/main/SUPPORT.md) first. If the report lacks sufficient details, it will be closed.
         * Development for version 1.x.x has ended. Issues are no longer accepted.
+  - type: markdown
+    attributes:
+      value: |
+        **Not sure how to write the report?** You can use AI to organize or translate your notes. Remove stream keys, tokens, and other private data before sharing. Paste the prompt below with your notes, then review the draft and fill in the form yourself.
+
+        > Help me draft a concise HaishinKit bug report with a short title and these fields: Observed behavior, Expected behavior, To Reproduce, Version, Device and OS, and Additional context. Ask me for missing details, especially how to reproduce the issue. If I don’t know, say so. Don’t invent steps, versions, logs, or causes.
   - type: textarea
     id: observed-behavior
     attributes:
@@ -37,14 +43,14 @@ body:
     id: version
     attributes:
       label: Version
-      description: What version of our software are you running?
+      description: Which HaishinKit version are you using? If you built from source, include the commit if known.
     validations:
       required: true
   - type: textarea
     id: smartphone-info
     attributes:
-      label: Smartphone info.
-      description: please complete the following information
+      label: Device and OS
+      description: Include the device model and OS version.
       placeholder: |
         - Device: [e.g. iPhone 15 Pro]
         - OS: [e.g. iOS 18.1]

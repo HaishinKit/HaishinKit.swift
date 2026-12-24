@@ -38,22 +38,7 @@ public final class Screen: ScreenObjectContainerConvertible {
                 return
             }
             renderer.bounds = .init(origin: .zero, size: size)
-            CVPixelBufferPoolCreate(nil, nil, dynamicRangeMode.makePixelBufferAttributes(size), &pixelBufferPool)
-        }
-    }
-
-    /// Specifies the gpu rendering enabled.
-    @available(*, deprecated)
-    public var isGPURendererEnabled = false {
-        didSet {
-            guard isGPURendererEnabled != oldValue else {
-                return
-            }
-            if isGPURendererEnabled {
-                renderer = ScreenRendererByGPU(dynamicRangeMode: dynamicRangeMode)
-            } else {
-                renderer = ScreenRendererByCPU(dynamicRangeMode: dynamicRangeMode)
-            }
+            updatePixelBufferPool()
         }
     }
 
@@ -92,37 +77,33 @@ public final class Screen: ScreenObjectContainerConvertible {
             guard dynamicRangeMode != oldValue else {
                 return
             }
-            if isGPURendererEnabled {
-                renderer = ScreenRendererByGPU(dynamicRangeMode: dynamicRangeMode)
-            } else {
-                renderer = ScreenRendererByCPU(dynamicRangeMode: dynamicRangeMode)
-            }
-            CVPixelBufferPoolCreate(nil, nil, dynamicRangeMode.makePixelBufferAttributes(size), &pixelBufferPool)
+            renderer = ScreenRendererByGPU(dynamicRangeMode: dynamicRangeMode)
+            updatePixelBufferPool()
         }
     }
-    private(set) var renderer: (any ScreenRenderer) = ScreenRendererByCPU(dynamicRangeMode: .sdr) {
+    private(set) var renderer: (any ScreenRenderer) = ScreenRendererByGPU(dynamicRangeMode: .sdr) {
         didSet {
             renderer.bounds = oldValue.bounds
             renderer.backgroundColor = oldValue.backgroundColor
             renderer.synchronizationClock = oldValue.synchronizationClock
+            // A new renderer has no cached images, including those in nested containers.
+            root.invalidateLayout()
+            let objects: [ScreenObject] = root.getScreenObjects()
+            objects.forEach { $0.invalidateLayout() }
         }
     }
     private(set) var targetTimestamp: TimeInterval = 0.0
-    private(set) var videoTrackScreenObject = VideoTrackScreenObject()
+    private(set) var videoTrackScreenObject = VideoScreenObject()
     private var videoCaptureLatency: TimeInterval = 0.0
-    private var root: ScreenObjectContainer = .init()
+    private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
-    private var pixelBufferPool: CVPixelBufferPool? {
-        didSet {
-            outputFormat = nil
-        }
-    }
+    private let pixelBufferPool = PixelBufferPool()
     private var presentationTimeStamp: CMTime = .zero
 
     /// Creates a screen object.
     public init() {
         try? addChild(videoTrackScreenObject)
-        CVPixelBufferPoolCreate(nil, nil, dynamicRangeMode.makePixelBufferAttributes(size), &pixelBufferPool)
+        updatePixelBufferPool()
     }
 
     /// Adds the specified screen object as a child of the current screen object container.
@@ -132,7 +113,9 @@ public final class Screen: ScreenObjectContainerConvertible {
 
     /// Removes the specified screen object as a child of the current screen object container.
     public func removeChild(_ child: ScreenObject?) {
+        guard let child, child.parent === root else { return }
         root.removeChild(child)
+        (renderer as? ScreenRendererByGPU)?.removeImages(for: child)
     }
 
     /// Registers a video effect.
@@ -145,22 +128,30 @@ public final class Screen: ScreenObjectContainerConvertible {
         return videoTrackScreenObject.unregisterVideoEffect(effect)
     }
 
+    public func findById(_ id: String) -> ScreenObject? {
+        return root.findById(id)
+    }
+
     func append(_ track: UInt8, buffer: CMSampleBuffer) {
-        let screens: [VideoTrackScreenObject] = root.getScreenObjects()
+        let screens: [VideoScreenObject] = root.getScreenObjects()
         for screen in screens where screen.track == track {
             screen.enqueue(buffer)
         }
+    }
+
+    private func updatePixelBufferPool() {
+        outputFormat = nil
+        try? pixelBufferPool.setAttributes(dynamicRangeMode.makePixelBufferAttributes(size))
     }
 
     func makeSampleBuffer(_ updateFrame: DisplayLinkTime) -> CMSampleBuffer? {
         defer {
             targetTimestamp = updateFrame.targetTimestamp
         }
-        var pixelBuffer: CVPixelBuffer?
-        pixelBufferPool?.createPixelBuffer(&pixelBuffer)
-        guard let pixelBuffer else {
+        guard let pixelBuffer = try? pixelBufferPool.makePixelBuffer() else {
             return nil
         }
+        dynamicRangeMode.attach(pixelBuffer)
         if outputFormat == nil {
             CMVideoFormatDescriptionCreateForImageBuffer(
                 allocator: kCFAllocatorDefault,
@@ -228,7 +219,7 @@ public final class Screen: ScreenObjectContainerConvertible {
     }
 
     func reset() {
-        let screens: [VideoTrackScreenObject] = root.getScreenObjects()
+        let screens: [VideoScreenObject] = root.getScreenObjects()
         for screen in screens {
             screen.reset()
         }

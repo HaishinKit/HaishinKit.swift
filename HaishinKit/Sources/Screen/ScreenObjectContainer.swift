@@ -5,10 +5,13 @@ import Foundation
 protocol ScreenObjectContainerConvertible: AnyObject {
     func addChild(_ child: ScreenObject?) throws
     func removeChild(_ child: ScreenObject?)
+    func findById(_ id: String) -> ScreenObject?
 }
 
 /// An object represents a collection of screen objects.
 public class ScreenObjectContainer: ScreenObject, ScreenObjectContainerConvertible {
+    override public class var type: String { "container" }
+
     /// The error domain codes.
     public enum Error: Swift.Error {
         /// An error the screen object registry throws when the app registers a screen object twice by the same instance.
@@ -20,7 +23,12 @@ public class ScreenObjectContainer: ScreenObject, ScreenObjectContainerConvertib
         children.count
     }
 
-    private var children: [ScreenObject] = .init()
+    override var shouldInvalidateLayout: Bool {
+        get { super.shouldInvalidateLayout || children.contains { $0.shouldInvalidateLayout } }
+        set { super.shouldInvalidateLayout = newValue }
+    }
+
+    internal private(set) var children: [ScreenObject] = .init()
 
     /// Adds the specified screen object as a child of the current screen object container.
     public func addChild(_ child: ScreenObject?) throws {
@@ -48,10 +56,25 @@ public class ScreenObjectContainer: ScreenObject, ScreenObjectContainerConvertib
         invalidateLayout()
     }
 
+    override public func findById(_ id: String) -> ScreenObject? {
+        if self.id == id {
+            return self
+        }
+        for child in children {
+            let result = child.findById(id)
+            if result != nil {
+                return result
+            }
+        }
+        return nil
+    }
+
     override func layout(_ renderer: some ScreenRenderer) {
+        let previousBounds = bounds
         bounds = makeBounds(size)
+        let invalidateChildren = super.shouldInvalidateLayout || bounds != previousBounds
         children.forEach { child in
-            if child.shouldInvalidateLayout || shouldInvalidateLayout {
+            if child.shouldInvalidateLayout || invalidateChildren {
                 child.layout(renderer)
             }
         }

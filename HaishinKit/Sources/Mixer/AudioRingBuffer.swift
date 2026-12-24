@@ -42,7 +42,7 @@ final class AudioRingBuffer {
     }
 
     func append(_ sampleBuffer: CMSampleBuffer) {
-        guard CMSampleBufferDataIsReady(sampleBuffer) else {
+        guard sampleBuffer.dataReadiness == .ready else {
             return
         }
         let targetSampleTime: CMTimeValue

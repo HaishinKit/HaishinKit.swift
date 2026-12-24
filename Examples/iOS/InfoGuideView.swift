@@ -14,7 +14,7 @@ struct InfoGuideView: View {
             VStack(spacing: 0) {
                 Picker("", selection: $selectedTab) {
                     ForEach(InfoTab.allCases, id: \.self) { tab in
-                        Text(tab.rawValue).tag(tab)
+                        Text(LocalizedStringKey(tab.rawValue)).tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -52,13 +52,12 @@ private struct PreferenceGuideList: View {
             }
             Section("Video Settings") {
                 GuideRow(title: "HDR Video", description: "Captures wider color/brightness range. Requires HDR-capable camera.")
-                GuideRow(title: "Low Latency", description: "Reduces stream delay to ~2-3 seconds. May slightly reduce quality.")
-                GuideRow(title: "BitRate Mode", description: "Average: Consistent file size\nConstant: Stable quality\nVariable: Best quality")
+                GuideRow(title: "Low Latency", description: "Requests lower encoding latency on supported encoders. Image quality may change.")
+                GuideRow(title: "BitRate Mode", description: "Average: Targets an average bitrate\nConstant: Targets a constant bitrate\nVariable: Allows bitrate to vary")
             }
             Section("Capture Settings") {
-                GuideRow(title: "Preview Type", description: "Metal: Fast GPU-based preview.\nSystem PiP: Enables background streaming. When you switch apps, receive a phone call, or go to home screen, your stream continues in a floating window instead of dying.")
-                GuideRow(title: "Audio Capture", description: "AudioEngine: Most stable\nAudioSource: Direct capture\nStereo: For external mics")
-                GuideRow(title: "GPU Rendering", description: "Uses GPU for video effects. Disable if experiencing issues.")
+                GuideRow(title: "Preview Type", description: "Metal: Fast GPU-based preview.\nSystem PiP: Picture-in-picture preview on supported devices.")
+                GuideRow(title: "Audio Capture", description: "AudioEngine: Audio engine capture\nAudioSource: Direct capture\nStereo: Requests stereo from a supported built-in microphone")
             }
             Section("Debug") {
                 GuideRow(title: "Memory Release Test", description: "Opens PublishView in a sheet to verify memory is properly released when dismissed to help detect memory leaks.")
@@ -101,8 +100,8 @@ private struct PublishGuideList: View {
 }
 
 private struct GuideRow: View {
-    let title: String
-    let description: String
+    let title: LocalizedStringKey
+    let description: LocalizedStringKey
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -118,8 +117,8 @@ private struct GuideRow: View {
 private struct GuideRowWithIcon: View {
     let icon: String
     var isText: Bool = false
-    let title: String
-    let description: String
+    let title: LocalizedStringKey
+    let description: LocalizedStringKey
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

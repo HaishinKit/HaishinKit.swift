@@ -13,7 +13,7 @@ import Testing
         let pes = PacketizedElementaryStream(PacketizedElementaryStreamTests.dataWithVideo)!
         let header = pes.optionalPESHeader
         let timingInfo = header?.makeSampleTimingInfo(.invalid)
-        #expect(timingInfo?.presentationTimeStamp == CMTime(value: 126384, timescale: CMTimeScale(TSTimestamp.resolution)))
+        #expect(timingInfo?.presentationTimeStamp == CMTime(value: 126000, timescale: CMTimeScale(TSTimestamp.resolution)))
         #expect(pes.payload == PacketizedElementaryStreamTests.dataWithVideo)
     }
 

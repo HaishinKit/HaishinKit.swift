@@ -1,0 +1,146 @@
+# ``AOMHaishinKit``
+
+Standalone software AV1 encoding and decoding.
+@Metadata {
+    @PageImage(purpose: icon, source: "aomhaishinkit-icon.png", alt: "AV1 video frame divided into coding blocks")
+    @PageImage(purpose: card, source: "aomhaishinkit-card.png", alt: "AV1 video frame divided into coding blocks")
+}
+
+This optional product retains its standalone encoder/decoder API and adds
+``AOMVideoCodecFactory`` for application-wide registration with the common `VideoCodecConvertible` interface.
+The optional product depends on HaishinKit; the core target does not depend on the native codec.
+Registering the factory enables AV1 selection for RTMP publishing. SRT and RTC do not support AV1.
+See [AV1 publishing](https://docs.haishinkit.com/swift/latest/documentation/rtmphaishinkit/av1-publishing).
+See [video codec registration](https://docs.haishinkit.com/swift/latest/documentation/haishinkit/video-codec-registration)
+for lifecycle, internal selection and input conversion.
+
+## Installation
+
+This product is available on main, but is not included in the released 2.3.0 package:
+
+```swift
+.package(url: "https://github.com/HaishinKit/HaishinKit.swift.git",
+         branch: "main")
+```
+
+Add `.product(name: "AOMHaishinKit", package: "HaishinKit.swift")` to your target.
+After publication, replace the main branch with a release containing this product.
+
+## Standalone conversion
+
+The following function needs no `import HaishinKit` or shared codec registration:
+
+```swift
+import CoreMedia
+import AOMHaishinKit
+
+func roundTrip(_ references: [CMSampleBuffer]) throws -> [CMSampleBuffer] {
+    let settings = AOMVideoCodecSettings(bitRate: 1_000_000)
+    let encoder = try AOMVideoEncoder(settings: settings)
+    let decoder = try AOMVideoDecoder()
+    defer { encoder.invalidate(); decoder.invalidate() }
+    var restored: [CMSampleBuffer] = []
+    for reference in references {
+        for packet in try encoder.encode(reference) {
+            restored += try decoder.decode(packet)
+        }
+    }
+    for packet in try encoder.finish() {
+        restored += try decoder.decode(packet)
+    }
+    return restored
+}
+```
+
+`encode` and `decode` synchronously return owned Core Media samples. Copying encoded
+bytes and decoded pixels before libaom reuses its buffers makes retained outputs safe.
+The classes are deliberately non-Sendable: create and use each instance on one actor
+or serial executor. Software compression runs on that caller; use a worker executor
+for UI applications. The APIs throw errors directly rather than dropping outputs
+through an asynchronous continuation.
+
+## Settings and lifecycle
+
+AV1 uses 8-bit SDR 4:2:0. The encoder accepts only video-range planar
+I420 (`kCVPixelFormatType_420YpCbCr8Planar`), with dimensions exactly matching
+`videoSize`. It passes the three planes and their row strides directly to libaom
+while the input pixel buffer is locked. The caller is responsible for color-space
+conversion, range normalization, and resizing before encoding. NV12, RGB, full-range,
+10-bit, and mismatched dimensions are rejected rather than converted implicitly.
+Encoded width/height must be positive even integers, within the codec limit, and
+their product must not exceed 16,777,216 pixels. AV1 high-bit-depth and 4:4:4 are not supported.
+
+PTS values must be numeric, epoch zero, and strictly increasing after conversion
+to a microsecond timebase. Numeric positive input durations are preserved to that
+precision; otherwise the frame-rate hint provides a duration. The hint must be finite
+and between 0.001 and 1,000,000 fps. Keyframe intervals are timestamp-based, between
+one microsecond and one hour, so skipped inputs do not extend the keyframe interval.
+
+Compression uses libaom realtime usage with CPU-used 8, two worker threads,
+and zero-lookahead operation with no intentional frame drops
+or frame reordering. Average and constant bitrate modes are available. Call `update`
+to change bitrate and frame-rate hints. Changing dimensions,
+bitrate mode, or keyframe interval requires a new encoder and is rejected by `update`.
+`finish` drains the encoder and rejects further input; repeated calls return no
+packets. `invalidate` releases resources and is safe to call repeatedly. Construct
+new encoder/decoder instances to restart.
+
+The decoder consumes raw compressed AV1 samples with a matching format description,
+and returns NV12 frames with the packet PTS/duration and decoded full/video range.
+The caller must demultiplex a container and supply packet timing; this module does not
+read/write MP4, IVF, or WebM files, nor add RTP/Enhanced RTMP/TS framing.
+Only decoded pixel range is signaled here; interpreting and attaching container colorimetry remains the caller’s responsibility.
+
+Encoding and decoding follow the package's platform minimums. Standalone encoders accept
+matching I420. Registered adapters use VideoToolbox for conversion and scaling where
+available, and automatically use vImage on iOS/tvOS 15 for even-sized 8-bit SDR input.
+To explicitly select vImage, register `AOMVideoCodecFactory(pixelTransferStrategy: .accelerate)`.
+
+The libaom 3.15.3 artifact supports arm64, including Apple silicon
+simulators; it does not include Intel slices. Preserve the libaom LICENSE and PATENTS
+notices from libaom-xcframework when distributing an app.
+
+## Encoder statistics
+
+Read ``AOMVideoEncoder/statistics`` on the encoder's actor or serial executor,
+then send the value snapshot to VQMetrix's UI, history store, or report:
+
+```swift
+let snapshot = encoder.statistics
+print(snapshot.submittedFrameCount, snapshot.outputPacketCount, snapshot.encodedByteCount)
+print(snapshot.lastEncodingDuration, snapshot.averageEncodingDuration,
+      snapshot.maximumEncodingDuration, snapshot.totalEncodingDuration)
+```
+
+Durations are monotonic wall-clock seconds inside successful native frame-encode calls,
+including scheduling delays. They exclude caller conversion, input validation, output
+copying, failed encode calls, and `finish()` flushing. They are not CPU utilization,
+thermal state, energy use, or end-to-end latency. Packet/byte counters include drained
+output. Counters live for the encoder's lifetime, survive invalidation, and are not
+reset by settings updates. Snapshots are Codable and Sendable.
+
+## Verification
+
+Run `swift test --filter AOMVideoCodecTests` for AV1 round trips, owned outputs,
+keyframe timing, settings updates, unsupported input/dimension rejection, malformed packets, and lifecycle checks.
+`swift run --package-path AOMHaishinKit/Tests/Consumer Consumer` exercises a separate
+SwiftPM consumer importing only the public AOM API, without linking the HaishinKit core.
+
+The published libaom 3.15.3 artifact includes embedded DWARF debug information in its static libraries. Retain the final app archive and matching app dSYM for symbolication.
+
+## Topics
+
+### Encoding and decoding
+
+- ``AOMVideoEncoder``
+- ``AOMVideoDecoder``
+
+### Configuration and failures
+
+- ``AOMVideoCodecSettings``
+- ``AOMVideoCodecSettings/BitRateMode``
+- ``AOMVideoCodecError``
+
+### Measurement
+
+- ``AOMVideoEncoderStatistics``

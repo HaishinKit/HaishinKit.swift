@@ -4,7 +4,29 @@ import CoreImage
 #if !os(visionOS)
 /// An object that manages offscreen rendering an asset resource.
 public final class AssetScreenObject: ScreenObject, ChromaKeyProcessable {
+    override public class var type: String { "asset" }
+
+    private var sourceURL: URL?
+
+    override public var elements: [String: String] {
+        get {
+            ["source": sourceURL?.absoluteString ?? "", "looping": String(isLooping), "videoGravity": videoGravity.snapshotValue]
+        }
+        set {
+            isLooping = newValue["looping"] == "true"
+            videoGravity = .init(snapshotValue: newValue["videoGravity"] ?? AVLayerVideoGravity.resizeAspect.snapshotValue)
+            guard let value = newValue["source"], let url = URL(string: value), !value.isEmpty else {
+                sourceURL = nil
+                cancelReading()
+                return
+            }
+            do { try startReading(AVURLAsset(url: url)) } catch { logger.warn(error) }
+        }
+    }
     public var chromaKeyColor: CGColor?
+
+    /// Restarts the asset when its video track reaches the end.
+    public var isLooping = false
 
     /// The reading incidies whether assets reading or not.
     public var isReading: Bool {
@@ -50,6 +72,7 @@ public final class AssetScreenObject: ScreenObject, ChromaKeyProcessable {
 
     /// Prepares the asset reader to start reading.
     public func startReading(_ asset: AVAsset) throws {
+        sourceURL = (asset as? AVURLAsset)?.url
         reader = try AVAssetReader(asset: asset)
         guard let reader else {
             return
@@ -90,13 +113,6 @@ public final class AssetScreenObject: ScreenObject, ChromaKeyProcessable {
         }
     }
 
-    override public func makeImage(_ renderer: some ScreenRenderer) -> CGImage? {
-        guard let image: CIImage = makeImage(renderer) else {
-            return nil
-        }
-        return renderer.context.createCGImage(image, from: videoGravity.region(bounds, image: image.extent))
-    }
-
     override public func makeImage(_ renderer: some ScreenRenderer) -> CIImage? {
         guard let sampleBuffer, let pixelBuffer = sampleBuffer.imageBuffer else {
             return nil
@@ -111,7 +127,17 @@ public final class AssetScreenObject: ScreenObject, ChromaKeyProcessable {
         super.draw(renderer)
         let duration = CMClock.hostTimeClock.time - startedAt
         if let sampleBuffer, sampleBuffer.presentationTimeStamp <= duration {
-            self.sampleBuffer = videoTrackOutput?.copyNextSampleBuffer()
+            if let next = videoTrackOutput?.copyNextSampleBuffer() {
+                self.sampleBuffer = next
+            } else if isLooping, let reader, reader.status == .completed {
+                do {
+                    try startReading(reader.asset)
+                } catch {
+                    cancelReading()
+                }
+            } else {
+                self.sampleBuffer = nil
+            }
         }
     }
 }

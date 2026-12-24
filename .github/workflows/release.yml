@@ -3,22 +3,136 @@ on:
   push:
     tags:
       - '*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag to build the macOS example and publish documentation for'
+        required: true
+        type: string
+      macos_only:
+        description: 'Rebuild only the macOS release assets'
+        default: false
+        type: boolean
+permissions:
+  contents: read
 jobs:
-  build:
-    runs-on: macos-15
+  macos-example:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: macos-example-${{ inputs.version || github.ref_name }}
+      cancel-in-progress: false
+    env:
+      RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Select Xcode version
-        run: sudo xcode-select -s '/Applications/Xcode_26.0.app'
-      - name: Setup SSH
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version || github.ref_name }}
+          persist-credentials: false
+      - name: Validate release tag
+        shell: bash
         run: |
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.-]+)?$ ]]; then
+            echo 'Invalid release version' >&2
+            exit 1
+          fi
+          git show-ref --verify "refs/tags/$RELEASE_VERSION"
+      - name: Select Xcode version
+        run: /usr/bin/ruby scripts/with_xcode.rb --github-env
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+      - name: Validate update feed checks
+        run: /usr/bin/ruby fastlane/tests/macos_update_feed_test.rb
+      - name: Build, verify and sign Apple Silicon macOS updates
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        # The license build phase uses /usr/bin/ruby, which must not inherit
+        # Bundler's Ruby-version-specific RUBYOPT, RUBYLIB, or gem paths.
+        run: >-
+          bundle exec ruby -rbundler -e
+          'Bundler.with_unbundled_env { load Gem.bin_path("fastlane", "fastlane") }'
+          -- macos_example "version:$RELEASE_VERSION" updates:true
+      - name: Upload macOS example to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          archive="build/macos-example/$RELEASE_VERSION/HaishinKit-macOS-$RELEASE_VERSION-arm64-adhoc.zip"
+          if [[ ! -f "$archive" ]]; then
+            echo 'Missing verified ad-hoc archive. The release tag must include the updated macos_example signing lane.' >&2
+            exit 1
+          fi
+          if ! gh release view "$RELEASE_VERSION" > /dev/null 2>&1; then
+            release_flags=()
+            if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then release_flags+=(--prerelease); fi
+            gh release create "$RELEASE_VERSION" --verify-tag --draft "${release_flags[@]}" \
+              --title "$RELEASE_VERSION" \
+              --notes 'The macOS example ZIP supports Apple Silicon Macs running macOS 15.5 or later. It is ad-hoc signed, without Developer ID signing or notarization; macOS may block it from opening. See .github/macos-release.md for details.'
+          fi
+          assets=("$archive")
+          if [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            feed="build/macos-example/$RELEASE_VERSION/appcast.xml"
+            test -f "$feed"
+            assets+=("$feed")
+          fi
+          gh release upload "$RELEASE_VERSION" "${assets[@]}" --clobber
+  build:
+    if: ${{ !inputs.macos_only }}
+    runs-on: xcode-27
+    env:
+      RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate documentation version
+        shell: bash
+        run: |
+          # Fastlane also interpolates this value into shell commands and paths.
+          if [[ ! "$RELEASE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9.+-]*$ ]]; then
+            echo 'Invalid documentation version' >&2
+            exit 1
+          fi
+      - name: Select Xcode version
+        run: /usr/bin/ruby scripts/with_xcode.rb --github-env
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+      - name: Documentation report checks
+        run: bundle exec ruby fastlane/tests/publish_documentation_results_test.rb
+      - name: Setup SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          umask 077
           mkdir -p ~/.ssh
-          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
           chmod 600 ~/.ssh/id_rsa
           ssh-keyscan github.com >> ~/.ssh/known_hosts
-      - name: bundle exec fastlane document
+      - name: fastlane
+        id: document
         env:
           DANGER_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          bundle install
-          bundle exec fastlane document version:${{ github.ref_name }}
+          mkdir -p documentation-results
+          set -o pipefail
+          bundle exec fastlane document "version:$RELEASE_VERSION" 2>&1 | tee documentation-results/document.log
+      - name: Annotate documentation failures and summarize results
+        if: always() && (steps.document.outcome == 'success' || steps.document.outcome == 'failure')
+        run: bundle exec fastlane run publish_documentation_results outcome:'${{ steps.document.outcome }}'
+      - name: Upload documentation logs
+        if: always() && (steps.document.outcome == 'success' || steps.document.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: documentation-logs
+          path: documentation-results/document.log
+          retention-days: 14
+          if-no-files-found: error

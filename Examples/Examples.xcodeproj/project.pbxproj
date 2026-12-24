@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D0A000012F00000000941209 /* ExampleTestSignal.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A000002F00000000941209 /* ExampleTestSignal.swift */; };
+		D0A000022F00000000941209 /* ExampleTestSignal.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A000002F00000000941209 /* ExampleTestSignal.swift */; };
+		D08000012F00000000941209 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = D08000022F00000000941209 /* Sparkle */; };
+
+		CA05F96E2E3D248A002BCC92 /* ScreenObjectEditingPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9129382D12EA820077EFF3 /* ScreenObjectEditingPreview.swift */; };
+		CAFE628F2E7710A100941209 /* ScreenObjectEditingPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9129382D12EA820077EFF3 /* ScreenObjectEditingPreview.swift */; };
+		CA05F96E2E3D248A002BCC93 /* AppIcon.png in Resources */ = {isa = PBXBuildFile; fileRef = CA9129382D12EA820077EFF4 /* AppIcon.png */; };
+		CA05F96E2E3D248A002BCC94 /* SampleVideo_360x240_5mb.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = CA9129382D12EA820077EFF5 /* SampleVideo_360x240_5mb.mp4 */; };
 		BC05F96E2E3D248A002BCC92 /* Preference.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC9129382D12EA820077EFF3 /* Preference.swift */; };
 		BC4B7DCD2E86D06700973BD7 /* ReplayKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BCD5C7F92E3F189700A69F16 /* ReplayKit.framework */; };
 		BC4B7DD42E86D06700973BD7 /* Screencast.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BC4B7DCC2E86D06700973BD7 /* Screencast.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -38,6 +46,59 @@
 		BCFE62A82E77179F00941209 /* RTCHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = BCFE62A72E77179F00941209 /* RTCHaishinKit */; };
 		BCFE62AA2E77179F00941209 /* RTMPHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = BCFE62A92E77179F00941209 /* RTMPHaishinKit */; };
 		BCFE62AC2E77179F00941209 /* SRTHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = BCFE62AB2E77179F00941209 /* SRTHaishinKit */; };
+		CA0000012F00000000000002 /* AOMHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000012F00000000000001 /* AOMHaishinKit */; };
+		CA0000022F00000000000002 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
+		D09100012F10000000941209 /* CodecSupportCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09000012F10000000941209 /* CodecSupportCatalog.swift */; };
+		D09100022F10000000941209 /* CodecSupportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09000022F10000000941209 /* CodecSupportView.swift */; };
+		D09100032F10000000941209 /* CodecSupport.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D09000032F10000000941209 /* CodecSupport.xcstrings */; };
+		D09100042F10000000941209 /* CodecSupportCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09000012F10000000941209 /* CodecSupportCatalog.swift */; };
+		D09100052F10000000941209 /* CodecSupportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09000022F10000000941209 /* CodecSupportView.swift */; };
+		D09100062F10000000941209 /* CodecSupport.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D09000032F10000000941209 /* CodecSupport.xcstrings */; };
+		D09100072F10000000941209 /* CodecSupportCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09000012F10000000941209 /* CodecSupportCatalog.swift */; };
+		D09100082F10000000941209 /* CodecSupportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09000022F10000000941209 /* CodecSupportView.swift */; };
+		D09100092F10000000941209 /* CodecSupport.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D09000032F10000000941209 /* CodecSupport.xcstrings */; };
+		D091000A2F10000000941209 /* CodecSupportCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09000012F10000000941209 /* CodecSupportCatalog.swift */; };
+		D091000B2F10000000941209 /* CodecSupportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09000022F10000000941209 /* CodecSupportView.swift */; };
+		D091000C2F10000000941209 /* CodecSupport.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D09000032F10000000941209 /* CodecSupport.xcstrings */; };
+		D0C000012F20000000941209 /* LottieHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0C000022F20000000941209 /* LottieHaishinKit */; };
+		D0C000032F20000000941209 /* 8-bit-cat.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C000042F20000000941209 /* 8-bit-cat.json */; };
+		D0C100012F20000000941209 /* SampleLottie.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C500002F20000000941209 /* SampleLottie.swift */; };
+		D0C100022F20000000941209 /* SampleLottie.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C500002F20000000941209 /* SampleLottie.swift */; };
+		D0C100032F20000000941209 /* SampleLottie.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C500002F20000000941209 /* SampleLottie.swift */; };
+		D0C100042F20000000941209 /* SampleLottie.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C500002F20000000941209 /* SampleLottie.swift */; };
+		D0C200012F20000000941209 /* LottieHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0C300012F20000000941209 /* LottieHaishinKit */; };
+		D0C400012F20000000941209 /* 8-bit-cat.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C000042F20000000941209 /* 8-bit-cat.json */; };
+		D0C200022F20000000941209 /* LottieHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0C300022F20000000941209 /* LottieHaishinKit */; };
+		D0C400022F20000000941209 /* 8-bit-cat.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C000042F20000000941209 /* 8-bit-cat.json */; };
+		D0C200032F20000000941209 /* LottieHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0C300032F20000000941209 /* LottieHaishinKit */; };
+		D0C400032F20000000941209 /* 8-bit-cat.json in Resources */ = {isa = PBXBuildFile; fileRef = D0C000042F20000000941209 /* 8-bit-cat.json */; };
+		D0C800012F20000000941209 /* SampleLicenseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C600002F20000000941209 /* SampleLicenseView.swift */; };
+		D0C800022F20000000941209 /* SampleLicenseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C600002F20000000941209 /* SampleLicenseView.swift */; };
+		D0C800032F20000000941209 /* SampleLicenseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C600002F20000000941209 /* SampleLicenseView.swift */; };
+		D0C800042F20000000941209 /* SampleLicenseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C600002F20000000941209 /* SampleLicenseView.swift */; };
+		D0C900012F20000000941209 /* LottieSampleLicense.txt in Resources */ = {isa = PBXBuildFile; fileRef = D0C700002F20000000941209 /* LottieSampleLicense.txt */; };
+		D0C900022F20000000941209 /* LottieSampleLicense.txt in Resources */ = {isa = PBXBuildFile; fileRef = D0C700002F20000000941209 /* LottieSampleLicense.txt */; };
+		D0C900032F20000000941209 /* LottieSampleLicense.txt in Resources */ = {isa = PBXBuildFile; fileRef = D0C700002F20000000941209 /* LottieSampleLicense.txt */; };
+		D0C900042F20000000941209 /* LottieSampleLicense.txt in Resources */ = {isa = PBXBuildFile; fileRef = D0C700002F20000000941209 /* LottieSampleLicense.txt */; };
+		D0CB00012F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
+		D0CB00022F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
+		D0CB00032F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
+		D0CB00042F20000000941209 /* SampleLicenses.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D0CA00002F20000000941209 /* SampleLicenses.xcstrings */; };
+		DA2800000000000000000010 /* SampleCodecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2800000000000000000001 /* SampleCodecs.swift */; };
+		DA2800000000000000000011 /* SampleCodecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2800000000000000000001 /* SampleCodecs.swift */; };
+		DA2800000000000000000012 /* SampleCodecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2800000000000000000001 /* SampleCodecs.swift */; };
+		DA2800000000000000000013 /* SampleCodecs.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2800000000000000000001 /* SampleCodecs.swift */; };
+		DA2800000000000000000200 /* AOMHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000012F00000000000001 /* AOMHaishinKit */; };
+		DA2800000000000000000201 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
+		DA2800000000000000000210 /* AOMHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000012F00000000000001 /* AOMHaishinKit */; };
+		DA2800000000000000000211 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
+		DA2800000000000000000220 /* AOMHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000012F00000000000001 /* AOMHaishinKit */; };
+		DA2800000000000000000221 /* VPXHaishinKit in Frameworks */ = {isa = PBXBuildFile; productRef = CA0000022F00000000000001 /* VPXHaishinKit */; };
+		DA3000000000000000000010 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
+		DA3000000000000000000011 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
+		DA3000000000000000000012 /* SoftwareCodecNotices.txt in Resources */ = {isa = PBXBuildFile; fileRef = DA3000000000000000000001 /* SoftwareCodecNotices.txt */; };
+		DAA000000000000000000001 = {isa = PBXBuildFile; productRef = DAA000000000000000000002; };
+		DAA000000000000000000003 = {isa = PBXBuildFile; fileRef = D0A000002F00000000941209; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -75,6 +136,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		D0A000002F00000000941209 /* ExampleTestSignal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExampleTestSignal.swift; sourceTree = "<group>"; };
+		CA9129382D12EA820077EFF3 /* ScreenObjectEditingPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenObjectEditingPreview.swift; sourceTree = "<group>"; };
+		CA9129382D12EA820077EFF4 /* AppIcon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = macOS/AppIcon.png; sourceTree = SOURCE_ROOT; };
+		CA9129382D12EA820077EFF5 /* SampleVideo_360x240_5mb.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = macOS/SampleVideo_360x240_5mb.mp4; sourceTree = SOURCE_ROOT; };
 		BC4B7DCC2E86D06700973BD7 /* Screencast.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Screencast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		BC6841622E3CFBE0008FBFEE /* Example iOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Example iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		BC7A0E3D2B088FA7005FB2F7 /* Example visionOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Example visionOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -86,10 +151,26 @@
 		BC912A802D12F0900077EFF3 /* libc++.1.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.1.tbd"; path = "Platforms/XROS.platform/Developer/SDKs/XROS2.1.sdk/usr/lib/libc++.1.tbd"; sourceTree = DEVELOPER_DIR; };
 		BCD5C7F92E3F189700A69F16 /* ReplayKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ReplayKit.framework; path = System/Library/Frameworks/ReplayKit.framework; sourceTree = SDKROOT; };
 		BCD916432D3A934400D30743 /* HaishinKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = HaishinKit; path = ../; sourceTree = SOURCE_ROOT; };
-		BCFE627E2E770A9900941209 /* Example macOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Example macOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		BCFE627E2E770A9900941209 /* HaishinKit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "HaishinKit.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		D09000012F10000000941209 /* CodecSupportCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodecSupportCatalog.swift; sourceTree = "<group>"; };
+		D09000022F10000000941209 /* CodecSupportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodecSupportView.swift; sourceTree = "<group>"; };
+		D09000032F10000000941209 /* CodecSupport.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = CodecSupport.xcstrings; sourceTree = "<group>"; };
+		D0C000042F20000000941209 /* 8-bit-cat.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = 8-bit-cat.json; sourceTree = SOURCE_ROOT; };
+		D0C500002F20000000941209 /* SampleLottie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLottie.swift; sourceTree = SOURCE_ROOT; };
+		D0C600002F20000000941209 /* SampleLicenseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLicenseView.swift; sourceTree = SOURCE_ROOT; };
+		D0C700002F20000000941209 /* LottieSampleLicense.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LottieSampleLicense.txt; sourceTree = SOURCE_ROOT; };
+		D0CA00002F20000000941209 /* SampleLicenses.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = SampleLicenses.xcstrings; sourceTree = SOURCE_ROOT; };
+		DA2800000000000000000001 /* SampleCodecs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleCodecs.swift; sourceTree = "<group>"; };
+		DA3000000000000000000001 /* SoftwareCodecNotices.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = macOS/SoftwareCodecNotices.txt; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		BCF000022E77100000941209 /* tvOS Info.plist */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, README.md,); target = BC82124B2EB8F8BE00419D06 /* Example tvOS */; };
+		BCF000012E77100000941209 /* macOS Info.plist */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (Info.plist,);
+			target = BCFE627D2E770A9900941209 /* Example macOS */;
+		};
 		BC36B4F82E77201200AADEC1 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -130,6 +211,9 @@
 			membershipExceptions = (
 				ContentView.swift,
 				HaishinApp.swift,
+				VisionStudioModel.swift,
+				VisionStudioEndpoint.swift,
+				VisionStudio.xcstrings,
 			);
 			target = BC7A0E3C2B088FA7005FB2F7 /* Example visionOS */;
 		};
@@ -145,9 +229,9 @@
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		BC6841632E3CFBE0008FBFEE /* iOS */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (BC4B7DDD2E86D06E00973BD7 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, BC36B4F82E77201200AADEC1 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, BCABAC0D2E65BBBC00B0E878 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, BC4B7DDE2E86D06E00973BD7 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, BC8212582EB8FA8A00419D06 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = iOS; sourceTree = "<group>"; };
-		BC82124D2EB8F8BE00419D06 /* tvOS */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = tvOS; sourceTree = "<group>"; };
+		BC82124D2EB8F8BE00419D06 /* tvOS */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (BCF000022E77100000941209 /* tvOS Info.plist */,); explicitFileTypes = {}; explicitFolders = (); path = tvOS; sourceTree = "<group>"; };
 		BC9129712D12EA930077EFF3 /* visionOS */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (BC912A722D12F0100077EFF3 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = visionOS; sourceTree = "<group>"; };
-		BCFE627F2E770A9900941209 /* macOS */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = macOS; sourceTree = "<group>"; };
+		BCFE627F2E770A9900941209 /* macOS */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (BCF000012E77100000941209 /* macOS Info.plist */,); explicitFileTypes = {}; explicitFolders = (); path = macOS; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -168,7 +252,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA2800000000000000000201 /* VPXHaishinKit in Frameworks */,
+				DA2800000000000000000200 /* AOMHaishinKit in Frameworks */,
 				BC6842B62E3D1294008FBFEE /* HaishinKit in Frameworks */,
+				D0C000012F20000000941209 /* LottieHaishinKit in Frameworks */,
 				BCD2478C2E54C04E00C64280 /* RTCHaishinKit in Frameworks */,
 				BC6842B82E3D1294008FBFEE /* MoQTHaishinKit in Frameworks */,
 				BC6842BC2E3D1294008FBFEE /* SRTHaishinKit in Frameworks */,
@@ -180,6 +267,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA2800000000000000000211 /* VPXHaishinKit in Frameworks */,
+				DA2800000000000000000210 /* AOMHaishinKit in Frameworks */,
+				D0C200032F20000000941209 /* LottieHaishinKit in Frameworks */,
 				BCD917092D3A94BC00D30743 /* MoQTHaishinKit in Frameworks */,
 				BCEC2BC02E104D9A00422F8F /* RTMPHaishinKit in Frameworks */,
 				BCD917072D3A94BC00D30743 /* HaishinKit in Frameworks */,
@@ -192,6 +282,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA2800000000000000000221 /* VPXHaishinKit in Frameworks */,
+				DA2800000000000000000220 /* AOMHaishinKit in Frameworks */,
+				D0C200022F20000000941209 /* LottieHaishinKit in Frameworks */,
 				BC82125F2EB8FB1C00419D06 /* RTCHaishinKit in Frameworks */,
 				BC82125D2EB8FB1500419D06 /* HaishinKit in Frameworks */,
 				BC8212632EB8FB2400419D06 /* SRTHaishinKit in Frameworks */,
@@ -204,10 +297,15 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C200012F20000000941209 /* LottieHaishinKit in Frameworks */,
+				D08000012F00000000941209 /* Sparkle in Frameworks */,
 				BCFE62912E7710D800941209 /* HaishinKit in Frameworks */,
 				BCFE62AC2E77179F00941209 /* SRTHaishinKit in Frameworks */,
+				CA0000022F00000000000002 /* VPXHaishinKit in Frameworks */,
+				CA0000012F00000000000002 /* AOMHaishinKit in Frameworks */,
 				BCFE62AA2E77179F00941209 /* RTMPHaishinKit in Frameworks */,
 				BCFE62A82E77179F00941209 /* RTCHaishinKit in Frameworks */,
+                DAA000000000000000000001,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -218,6 +316,18 @@
 			isa = PBXGroup;
 			children = (
 				BC9129382D12EA820077EFF3 /* Preference.swift */,
+				D09000012F10000000941209 /* CodecSupportCatalog.swift */,
+				DA2800000000000000000001 /* SampleCodecs.swift */,
+				D09000022F10000000941209 /* CodecSupportView.swift */,
+				D09000032F10000000941209 /* CodecSupport.xcstrings */,
+				D0A000002F00000000941209 /* ExampleTestSignal.swift */,
+				CA9129382D12EA820077EFF3 /* ScreenObjectEditingPreview.swift */,
+				D0C000042F20000000941209 /* 8-bit-cat.json */,
+				D0C500002F20000000941209 /* SampleLottie.swift */,
+				D0C600002F20000000941209 /* SampleLicenseView.swift */,
+				D0C700002F20000000941209 /* LottieSampleLicense.txt */,
+				DA3000000000000000000001 /* SoftwareCodecNotices.txt */,
+				D0CA00002F20000000941209 /* SampleLicenses.xcstrings */,
 				BC912A762D12F0600077EFF3 /* Frameworks */,
 				2945CBBE1B4BE66000104112 /* Products */,
 				BC6841632E3CFBE0008FBFEE /* iOS */,
@@ -233,7 +343,7 @@
 			children = (
 				BC7A0E3D2B088FA7005FB2F7 /* Example visionOS.app */,
 				BC6841622E3CFBE0008FBFEE /* Example iOS.app */,
-				BCFE627E2E770A9900941209 /* Example macOS.app */,
+				BCFE627E2E770A9900941209 /* HaishinKit.app */,
 				BC4B7DCC2E86D06700973BD7 /* Screencast.appex */,
 				BC82124C2EB8F8BE00419D06 /* Example tvOS.app */,
 			);
@@ -307,7 +417,10 @@
 			);
 			name = "Example iOS";
 			packageProductDependencies = (
+				CA0000012F00000000000001 /* AOMHaishinKit */,
+				CA0000022F00000000000001 /* VPXHaishinKit */,
 				BC6842B52E3D1294008FBFEE /* HaishinKit */,
+				D0C000022F20000000941209 /* LottieHaishinKit */,
 				BC6842B72E3D1294008FBFEE /* MoQTHaishinKit */,
 				BC6842B92E3D1294008FBFEE /* RTMPHaishinKit */,
 				BC6842BB2E3D1294008FBFEE /* SRTHaishinKit */,
@@ -332,6 +445,9 @@
 			);
 			name = "Example visionOS";
 			packageProductDependencies = (
+				CA0000012F00000000000001 /* AOMHaishinKit */,
+				CA0000022F00000000000001 /* VPXHaishinKit */,
+				D0C300032F20000000941209 /* LottieHaishinKit */,
 				BCD917062D3A94BC00D30743 /* HaishinKit */,
 				BCD917082D3A94BC00D30743 /* MoQTHaishinKit */,
 				BCD9170A2D3A94BC00D30743 /* SRTHaishinKit */,
@@ -358,6 +474,9 @@
 			);
 			name = "Example tvOS";
 			packageProductDependencies = (
+				CA0000012F00000000000001 /* AOMHaishinKit */,
+				CA0000022F00000000000001 /* VPXHaishinKit */,
+				D0C300022F20000000941209 /* LottieHaishinKit */,
 				BC82125C2EB8FB1500419D06 /* HaishinKit */,
 				BC82125E2EB8FB1C00419D06 /* RTCHaishinKit */,
 				BC8212602EB8FB2000419D06 /* RTMPHaishinKit */,
@@ -375,6 +494,7 @@
 				BCFE627A2E770A9900941209 /* Sources */,
 				BCFE627B2E770A9900941209 /* Frameworks */,
 				BCFE627C2E770A9900941209 /* Resources */,
+				D08000062F00000000941209 /* Bundle License Notices */,
 			);
 			buildRules = (
 			);
@@ -385,13 +505,18 @@
 			);
 			name = "Example macOS";
 			packageProductDependencies = (
+				D0C300012F20000000941209 /* LottieHaishinKit */,
+				D08000022F00000000941209 /* Sparkle */,
 				BCFE62902E7710D800941209 /* HaishinKit */,
 				BCFE62A72E77179F00941209 /* RTCHaishinKit */,
+                DAA000000000000000000002,
 				BCFE62A92E77179F00941209 /* RTMPHaishinKit */,
 				BCFE62AB2E77179F00941209 /* SRTHaishinKit */,
+				CA0000022F00000000000001 /* VPXHaishinKit */,
+				CA0000012F00000000000001 /* AOMHaishinKit */,
 			);
-			productName = "Example macOS";
-			productReference = BCFE627E2E770A9900941209 /* Example macOS.app */;
+			productName = HaishinKit;
+			productReference = BCFE627E2E770A9900941209 /* HaishinKit.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -429,10 +554,13 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				ja,
 				Base,
 			);
 			mainGroup = 2945CBB31B4BE66000104112;
 			packageReferences = (
+                DAA000000000000000000004 /* MCPHaishinKit */,
+				D08000052F00000000941209 /* Sparkle */,
 			);
 			productRefGroup = 2945CBBE1B4BE66000104112 /* Products */;
 			projectDirPath = "";
@@ -469,6 +597,13 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000010 /* SoftwareCodecNotices.txt in Resources */,
+				D0CB00012F20000000941209 /* SampleLicenses.xcstrings in Resources */,
+				D0C900012F20000000941209 /* LottieSampleLicense.txt in Resources */,
+				D09100032F10000000941209 /* CodecSupport.xcstrings in Resources */,
+				D0C000032F20000000941209 /* 8-bit-cat.json in Resources */,
+				CA05F96E2E3D248A002BCC93 /* AppIcon.png in Resources */,
+				CA05F96E2E3D248A002BCC94 /* SampleVideo_360x240_5mb.mp4 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -476,6 +611,11 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000011 /* SoftwareCodecNotices.txt in Resources */,
+				D0CB00042F20000000941209 /* SampleLicenses.xcstrings in Resources */,
+				D0C900042F20000000941209 /* LottieSampleLicense.txt in Resources */,
+				D0C400032F20000000941209 /* 8-bit-cat.json in Resources */,
+				D09100062F10000000941209 /* CodecSupport.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -483,6 +623,11 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DA3000000000000000000012 /* SoftwareCodecNotices.txt in Resources */,
+				D0CB00032F20000000941209 /* SampleLicenses.xcstrings in Resources */,
+				D0C900032F20000000941209 /* LottieSampleLicense.txt in Resources */,
+				D0C400022F20000000941209 /* 8-bit-cat.json in Resources */,
+				D09100092F10000000941209 /* CodecSupport.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -490,10 +635,27 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0CB00022F20000000941209 /* SampleLicenses.xcstrings in Resources */,
+				D0C900022F20000000941209 /* LottieSampleLicense.txt in Resources */,
+				D0C400012F20000000941209 /* 8-bit-cat.json in Resources */,
+				D091000C2F10000000941209 /* CodecSupport.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+        D08000062F00000000941209 /* Bundle License Notices */ = {
+            isa = PBXShellScriptBuildPhase;
+            buildActionMask = 2147483647;
+            inputPaths = ("$(SRCROOT)/scripts/generate-macos-licenses.rb", "$(SRCROOT)/../LICENSE.md", "$(SRCROOT)/LottieSampleLicense.txt", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/workspace-state.json", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/checkouts", "$(HAISHINKIT_SOURCE_PACKAGES_DIR)/artifacts",);
+            name = "Bundle License Notices";
+            outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ThirdPartyLicenses.json",);
+            runOnlyForDeploymentPostprocessing = 0;
+            shellPath = /bin/sh;
+            shellScript = "/usr/bin/ruby \"${SRCROOT}/scripts/generate-macos-licenses.rb\" \"${SRCROOT}/..\" \"${HAISHINKIT_SOURCE_PACKAGES_DIR}\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ThirdPartyLicenses.json\"";
+        };
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		BC4B7DC82E86D06700973BD7 /* Sources */ = {
@@ -508,7 +670,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C800012F20000000941209 /* SampleLicenseView.swift in Sources */,
+				D0C100012F20000000941209 /* SampleLottie.swift in Sources */,
+				D09100022F10000000941209 /* CodecSupportView.swift in Sources */,
+				D09100012F10000000941209 /* CodecSupportCatalog.swift in Sources */,
+				DA2800000000000000000010 /* SampleCodecs.swift in Sources */,
 				BC05F96E2E3D248A002BCC92 /* Preference.swift in Sources */,
+				CA05F96E2E3D248A002BCC92 /* ScreenObjectEditingPreview.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -516,6 +684,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C800042F20000000941209 /* SampleLicenseView.swift in Sources */,
+				D0C100042F20000000941209 /* SampleLottie.swift in Sources */,
+				D0A000012F00000000941209 /* ExampleTestSignal.swift in Sources */,
+				D09100052F10000000941209 /* CodecSupportView.swift in Sources */,
+				D09100042F10000000941209 /* CodecSupportCatalog.swift in Sources */,
+				DA2800000000000000000011 /* SampleCodecs.swift in Sources */,
 				BC91298C2D12EB5E0077EFF3 /* Preference.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -524,6 +698,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D0C800032F20000000941209 /* SampleLicenseView.swift in Sources */,
+				D0C100032F20000000941209 /* SampleLottie.swift in Sources */,
+				D0A000022F00000000941209 /* ExampleTestSignal.swift in Sources */,
+				D09100082F10000000941209 /* CodecSupportView.swift in Sources */,
+				D09100072F10000000941209 /* CodecSupportCatalog.swift in Sources */,
+				DA2800000000000000000012 /* SampleCodecs.swift in Sources */,
 				BC8212662EB8FB5200419D06 /* Preference.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -532,7 +712,14 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+                DAA000000000000000000003,
+				D0C800022F20000000941209 /* SampleLicenseView.swift in Sources */,
+				D0C100022F20000000941209 /* SampleLottie.swift in Sources */,
+				D091000B2F10000000941209 /* CodecSupportView.swift in Sources */,
+				D091000A2F10000000941209 /* CodecSupportCatalog.swift in Sources */,
+				DA2800000000000000000013 /* SampleCodecs.swift in Sources */,
 				BCFE628F2E7710A100941209 /* Preference.swift in Sources */,
+				CAFE628F2E7710A100941209 /* ScreenObjectEditingPreview.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -610,7 +797,7 @@
 				TVOS_DEPLOYMENT_TARGET = 13.0;
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
-				XROS_DEPLOYMENT_TARGET = 1.0;
+				XROS_DEPLOYMENT_TARGET = 1.3;
 			};
 			name = Debug;
 		};
@@ -670,7 +857,7 @@
 				VALIDATE_PRODUCT = YES;
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
-				XROS_DEPLOYMENT_TARGET = 1.0;
+				XROS_DEPLOYMENT_TARGET = 1.3;
 			};
 			name = Release;
 		};
@@ -805,11 +992,11 @@
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				XROS_DEPLOYMENT_TARGET = 1.0;
+				XROS_DEPLOYMENT_TARGET = 1.3;
 			};
 			name = Debug;
 		};
@@ -861,10 +1048,11 @@
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				XROS_DEPLOYMENT_TARGET = 1.0;
+				XROS_DEPLOYMENT_TARGET = 1.3;
 			};
 			name = Release;
 		};
@@ -902,13 +1090,13 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = xros;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2,7";
 				TVOS_DEPLOYMENT_TARGET = 13.0;
-				XROS_DEPLOYMENT_TARGET = 1.0;
+				XROS_DEPLOYMENT_TARGET = 1.3;
 			};
 			name = Debug;
 		};
@@ -944,12 +1132,13 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = xros;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2,7";
 				TVOS_DEPLOYMENT_TARGET = 13.0;
-				XROS_DEPLOYMENT_TARGET = 1.0;
+				XROS_DEPLOYMENT_TARGET = 1.3;
 			};
 			name = Release;
 		};
@@ -983,19 +1172,21 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.haishinkit.Example-tvOS";
+				INFOPLIST_FILE = tvOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = HaishinKit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
 				SUPPORTS_MACCATALYST = NO;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
-				TVOS_DEPLOYMENT_TARGET = 15.0;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
 			};
 			name = Debug;
 		};
@@ -1027,6 +1218,8 @@
 				MARKETING_VERSION = 1.0;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.haishinkit.Example-tvOS";
+				INFOPLIST_FILE = tvOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = HaishinKit;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1034,11 +1227,12 @@
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 3;
-				TVOS_DEPLOYMENT_TARGET = 15.0;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
 			};
 			name = Release;
 		};
@@ -1055,19 +1249,21 @@
 				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CODE_SIGN_ENTITLEMENTS = macOS/HaishinApp.entitlements;
-				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = macOS/Info.plist;
+				HAISHINKIT_SOURCE_PACKAGES_DIR = "$(INDEX_DATA_STORE_DIR:dir:standardizepath:dir:standardizepath)/SourcePackages";
+				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_ASSET_PATHS = macOS/SampleVideo_360x240_5mb.mp4;
-				DEVELOPMENT_TEAM = SUEQ2SZ2L5;
+
+				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access is requested for live streaming.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Microphone access is requested for live streaming.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -1078,10 +1274,13 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.haishinkit.Example-macOS";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_KEY_CFBundleDisplayName = HaishinKit;
+				PRODUCT_MODULE_NAME = HaishinKitExample;
+				PRODUCT_NAME = HaishinKit;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = macosx;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -1100,18 +1299,20 @@
 				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CODE_SIGN_ENTITLEMENTS = macOS/HaishinApp.entitlements;
-				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = macOS/Info.plist;
+				HAISHINKIT_SOURCE_PACKAGES_DIR = "$(INDEX_DATA_STORE_DIR:dir:standardizepath:dir:standardizepath)/SourcePackages";
+				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_ASSET_PATHS = macOS/SampleVideo_360x240_5mb.mp4;
-				DEVELOPMENT_TEAM = SUEQ2SZ2L5;
+
+				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Camera access is requested for live streaming.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Microphone access is requested for live streaming.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -1121,9 +1322,13 @@
 				MARKETING_VERSION = 1.0;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.haishinkit.Example-macOS";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_KEY_CFBundleDisplayName = HaishinKit;
+				PRODUCT_MODULE_NAME = HaishinKitExample;
+				PRODUCT_NAME = HaishinKit;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EXAMPLE_HAS_AOM EXAMPLE_HAS_VPX";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -1188,7 +1393,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		D08000052F00000000941209 /* Sparkle */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/sparkle-project/Sparkle"; requirement = {kind = exactVersion; version = 2.10.1; }; };
+        DAA000000000000000000004 /* MCPHaishinKit */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/HaishinKit/MCPHaishinKit.git"; requirement = {kind = revision; revision = cafe63474b2d01e35d418b3cf2deb0da900a19c7; }; };
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		D08000022F00000000941209 /* Sparkle */ = {isa = XCSwiftPackageProductDependency; package = D08000052F00000000941209 /* Sparkle */; productName = Sparkle; };
 		BC4B7DDF2E86D13C00973BD7 /* HaishinKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = HaishinKit;
@@ -1281,6 +1492,19 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = SRTHaishinKit;
 		};
+		CA0000012F00000000000001 /* AOMHaishinKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AOMHaishinKit;
+		};
+		CA0000022F00000000000001 /* VPXHaishinKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VPXHaishinKit;
+		};
+		D0C000022F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
+		D0C300012F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
+		D0C300022F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
+		D0C300032F20000000941209 /* LottieHaishinKit */ = {isa = XCSwiftPackageProductDependency; productName = LottieHaishinKit; };
+		DAA000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = DAA000000000000000000004 /* MCPHaishinKit */; productName = MCPHaishinKit; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 2945CBB41B4BE66000104112 /* Project object */;

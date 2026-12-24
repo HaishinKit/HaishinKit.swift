@@ -71,6 +71,9 @@ struct PESOptionalHeader {
     }
 
     func makeSampleTimingInfo(_ previousPresentationTimeStamp: CMTime) -> CMSampleTimingInfo? {
+        guard ptsDtsIndicator != PESPTSDTSIndicator.forbidden.rawValue,
+              ptsDtsIndicator & 0x02 == 0 || optionalFields.count >= TSTimestamp.dataSize,
+              ptsDtsIndicator & 0x01 == 0 || optionalFields.count >= TSTimestamp.dataSize * 2 else { return nil }
         var presentationTimeStamp: CMTime = .invalid
         var decodeTimeStamp: CMTime = .invalid
         if ptsDtsIndicator & 0x02 == 0x02 {

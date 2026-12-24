@@ -15,6 +15,29 @@ typealias View = NSView
 
 /// An object that provides the interface to control a one-way channel over an RTMPConnection.
 public actor RTMPStream {
+    /// The playback buffering duration, in seconds. The default is zero.
+    ///
+    /// Set this value with ``setBufferTime(_:)`` before playback. It does not affect publishing
+    /// or configure the server buffer. Video retains the existing bounded, PTS-sorted queue.
+    public private(set) var bufferTime: TimeInterval = 0
+
+    /// Sets the local playback buffering duration.
+    ///
+    /// Video frames remain queued for at least this duration; an attached audio player delays
+    /// its playback until this much decoded audio is queued. Without an audio player, video uses its own clock.
+    /// Buffering adds latency and cannot guarantee ordering when frames arrive later than the
+    /// configured window or when the bounded video queue overflows. Per-frame waiting can batch
+    /// multiple frames into one display tick, where a view may display only the latest frame.
+    /// Stop playback before changing it.
+    /// - Parameter seconds: A finite duration from 0 through 1 second; use `0.3` for 300 milliseconds.
+    /// - Throws: ``Error/invalidBufferTime`` for an invalid duration, or ``Error/invalidState``
+    ///   while a playback request or playback is active.
+    public func setBufferTime(_ seconds: TimeInterval) async throws {
+        guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
+        guard readyState != .play, readyState != .playing else { throw Error.invalidState }
+        bufferTime = seconds
+    }
+
     /// The error domain code.
     public enum Error: Swift.Error {
         /// An invalid internal stare.
@@ -23,6 +46,8 @@ public actor RTMPStream {
         case requestTimedOut
         /// A request fails.
         case requestFailed(response: RTMPResponse)
+        /// The playback buffer duration is outside 0...1 seconds or nonfinite.
+        case invalidBufferTime
         /// An unsupported codec.
         case unsupportedCodec
     }
@@ -252,6 +277,8 @@ public actor RTMPStream {
         }
     }
 
+    private var vpxConfiguration: (codec: RTMPVideoFourCC, record: VPDecoderConfigurationRecord)?
+    private var av1Configuration: AV1DecoderConfigurationRecord?
     private var videoFormat: CMFormatDescription? {
         didSet {
             guard videoFormat != oldValue else {
@@ -316,12 +343,17 @@ public actor RTMPStream {
         do {
             audioFormat = nil
             videoFormat = nil
+            av1Configuration = nil
+            vpxConfiguration = nil
+            audioTimestamp.clear()
+            videoTimestamp.clear()
+            let playbackBufferTime = bufferTime
             let response = try await withCheckedThrowingContinuation { continuation in
                 readyState = .play
                 expectedResponse = Code.playStart
                 self.continuation = continuation
                 Task {
-                    await incoming.startRunning()
+                    await incoming.startRunning(bufferTime: playbackBufferTime)
                     try? await Task.sleep(nanoseconds: requestTimeout * 1_000_000)
                     self.continuation.map {
                         $0.resume(throwing: Error.requestTimedOut)
@@ -364,8 +396,22 @@ public actor RTMPStream {
         ))
     }
 
-    /// Sends streaming audio, vidoe and data message from client.
+    /// Sends streaming audio, video and data messages using generated stream metadata.
     public func publish(_ name: String?, type: RTMPStream.HowToPublish = .live) async throws -> RTMPResponse {
+        try await publish(name, type: type, metadata: { $0 })
+    }
+
+    /// Sends streaming audio, video and data messages from the client.
+    ///
+    /// - Parameters:
+    ///   - name: The stream name, or nil to stop publishing.
+    ///   - type: The publishing mode.
+    ///   - metadata: A callback that receives generated stream metadata after publishing is accepted,
+    ///     immediately before the initial onMetaData message is sent. Return the fields to send,
+    ///     or nil to skip that message. An empty object sends an empty metadata message.
+    ///     The callback runs synchronously on the stream actor, once per successful publish call.
+    ///     It is not retained for later calls and is not invoked when name is nil or publishing fails.
+    public func publish(_ name: String?, type: RTMPStream.HowToPublish = .live, metadata: @Sendable (AMFObject) -> AMFObject?) async throws -> RTMPResponse {
         guard let name else {
             switch readyState {
             case .publishing:
@@ -374,9 +420,16 @@ public actor RTMPStream {
                 throw Error.invalidState
             }
         }
+        guard readyState != .publish else {
+            throw Error.invalidState
+        }
         do {
             audioFormat = nil
             videoFormat = nil
+            av1Configuration = nil
+            vpxConfiguration = nil
+            audioTimestamp.clear()
+            videoTimestamp.clear()
             let response = try await withCheckedThrowingContinuation { continuation in
                 readyState = .publish
                 expectedResponse = Code.publishStart
@@ -400,9 +453,12 @@ public actor RTMPStream {
             info.resourceName = name
             howToPublish = type
             startedAt = .init()
-            metadata = makeMetadata()
+            let metadata = metadata(makeMetadata()).map { AMFArray($0) }
+            self.metadata = metadata ?? .init(count: 0)
             readyState = .publishing
-            try? send("@setDataFrame", arguments: "onMetaData", metadata)
+            if let metadata {
+                try? send("@setDataFrame", arguments: "onMetaData", metadata)
+            }
             outgoing.startRunning()
             Task {
                 for await audio in outgoing.audioOutputStream {
@@ -432,6 +488,8 @@ public actor RTMPStream {
             throw Error.invalidState
         }
         outgoing.stopRunning()
+        av1Configuration = nil
+        vpxConfiguration = nil
         return try await withCheckedThrowingContinuation { continutation in
             self.continuation = continutation
             switch readyState {
@@ -651,7 +709,7 @@ public actor RTMPStream {
 
     private func append(_ message: RTMPAudioMessage, type: RTMPChunkType) {
         audioTimestamp.update(message, chunkType: type)
-        guard message.codec.isSupported else {
+        guard message.codec.isSupported, message.payload.count >= message.codec.headerSize else {
             return
         }
         switch message.payload[1] {
@@ -661,9 +719,13 @@ public actor RTMPStream {
             if audioFormat == nil {
                 audioFormat = message.makeAudioFormat()
             }
-            if let audioBuffer {
-                message.copyMemory(audioBuffer)
-                Task { await incoming.append(audioBuffer, when: audioTimestamp.value) }
+            if let audioBuffer, message.payload.count > message.codec.headerSize {
+                // Keep bytes and time stable until the asynchronous decoder consumes them.
+                let packet = AVAudioCompressedBuffer(format: audioBuffer.format, packetCapacity: 1,
+                    maximumPacketSize: message.payload.count - message.codec.headerSize)
+                message.copyMemory(packet)
+                let timestamp = audioTimestamp.value
+                Task { await incoming.append(packet, when: timestamp) }
             }
         default:
             break
@@ -672,27 +734,58 @@ public actor RTMPStream {
 
     private func append(_ message: RTMPVideoMessage, type: RTMPChunkType) {
         videoTimestamp.update(message, chunkType: type)
+        let timestamp = videoTimestamp.value
         guard RTMPTagType.video.headerSize <= message.payload.count && message.isSupported else {
+            return
+        }
+        if let codec = message.videoFourCC, [.av1, .vp8, .vp9].contains(codec),
+           !VideoCodecRegistry.shared.availableCapabilities.decoding.contains(VideoCodecType(rawValue: codec.rawValue)) {
+            // Keep supported audio running when no matching video decoder is available.
+            if message.packetType == RTMPVideoPacketType.sequenceStart.rawValue {
+                logger.info("Video is ignored because no decoder capability is available for the received codec.")
+            }
+            av1Configuration = nil
+            vpxConfiguration = nil
+            videoFormat = nil
             return
         }
         if message.isExHeader {
             // IsExHeader for Enhancing RTMP, FLV
             switch message.packetType {
             case RTMPVideoPacketType.sequenceStart.rawValue:
+                av1Configuration = message.videoFourCC == .av1 ? AV1DecoderConfigurationRecord(data: Data(message.payload.dropFirst(5))) : nil
+                if let codec = message.videoFourCC, codec == .vp8 || codec == .vp9,
+                   let record = VPDecoderConfigurationRecord(data: Data(message.payload.dropFirst(5))) {
+                    vpxConfiguration = (codec, record)
+                } else { vpxConfiguration = nil }
                 videoFormat = message.makeFormatDescription()
-            case RTMPVideoPacketType.codedFrames.rawValue:
-                Task { await incoming.append(message, presentationTimeStamp: videoTimestamp.value, formatDesciption: videoFormat) }
-            case RTMPVideoPacketType.codedFramesX.rawValue:
-                Task { await incoming.append(message, presentationTimeStamp: videoTimestamp.value, formatDesciption: videoFormat) }
+            case RTMPVideoPacketType.codedFrames.rawValue, RTMPVideoPacketType.codedFramesX.rawValue:
+                if message.videoFourCC == .av1, videoFormat == nil {
+                    videoFormat = av1Configuration?.makeFormatDescription(inBand: Data(message.payload.dropFirst(5)))
+                }
+                if let configuration = vpxConfiguration, configuration.codec == message.videoFourCC,
+                   message.payload[0] >> 4 & 7 == RTMPFrameType.key.rawValue {
+                    videoFormat = configuration.record.makeFormatDescription(codec: configuration.codec,
+                        inBand: Data(message.payload.dropFirst(5)))
+                }
+                let videoFormat = videoFormat
+                Task { await incoming.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat) }
+            case RTMPVideoPacketType.sequenceEnd.rawValue:
+                av1Configuration = nil
+                vpxConfiguration = nil
+                videoFormat = nil
             default:
                 break
             }
         } else {
             switch message.packetType {
             case RTMPAVCPacketType.seq.rawValue:
+                av1Configuration = nil
+                vpxConfiguration = nil
                 videoFormat = message.makeFormatDescription()
             case RTMPAVCPacketType.nal.rawValue:
-                Task { await incoming.append(message, presentationTimeStamp: videoTimestamp.value, formatDesciption: videoFormat) }
+                let videoFormat = videoFormat
+                Task { await incoming.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat) }
             default:
                 break
             }
@@ -700,20 +793,15 @@ public actor RTMPStream {
     }
 
     /// Creates flv metadata for a stream.
-    private func makeMetadata() -> AMFArray {
-        var metadata: AMFObject = [
-            "fileSize": 0,
-            "encoder": "LiveNow",
-            "publisherinfo": "osType=iOS&osVersion=\(osVersionString)&appVersion=\(appVersionString)",
-            "yt_project": "LiveNow \(appVersionString) iOS",
-            "timestamp": timestampMs
-        ]
-
-        // ===== Video =====
+    private func makeMetadata() -> AMFObject {
+        // https://github.com/shogo4405/HaishinKit.swift/issues/1410
+        var metadata: AMFObject = ["duration": 0]
         if outgoing.videoInputFormat != nil {
             metadata["width"] = outgoing.videoSettings.videoSize.width
             metadata["height"] = outgoing.videoSettings.videoSize.height
-            metadata["videocodecid"] = outgoing.videoSettings.format.codecid
+            if let codec = outgoing.videoSettings.codec, [.av1, .vp8, .vp9].contains(codec) {
+                metadata["videocodecid"] = Int(codec.rawValue)
+            } else { metadata["videocodecid"] = outgoing.videoSettings.format.codecid }
             metadata["videodatarate"] = outgoing.videoSettings.bitRate / 1000
             if let expectedFrameRate = outgoing.videoSettings.expectedFrameRate {
                 metadata["framerate"] = expectedFrameRate
@@ -727,7 +815,7 @@ public actor RTMPStream {
                 output: outgoing.audioSettings.sampleRate
             )
         }
-        return AMFArray(metadata)
+        return metadata
     }
 }
 
@@ -739,19 +827,38 @@ extension RTMPStream: _Stream {
         outgoing.audioSettings = audioSettings
     }
 
+    /// Applies video settings after validating RTMP's publishing formats and codec strategy setup.
+    /// - Parameter videoSettings: Replacement settings; RTMP publishing supports H.264, HEVC, and registered AV1/VP8/VP9 encoders.
+    /// - Throws: `Error.unsupportedCodec` for a transport-incompatible selection, or a registered factory's setup/update error.
+    /// Register optional factories before creating the connection so its default capabilities include their encoding and decoding support.
     public func setVideoSettings(_ videoSettings: VideoCodecSettings) throws {
+        if let codec = videoSettings.codec, !Set<VideoCodecType>([.h264, .hevc, .av1, .vp8, .vp9]).contains(codec) {
+            throw Error.unsupportedCodec
+        }
         guard Self.supportedVideoCodecs.contains(videoSettings.format) else {
             throw Error.unsupportedCodec
         }
-        outgoing.videoSettings = videoSettings
+        try outgoing.setVideoSettings(videoSettings)
     }
 
+    /// Appends captured video or externally compressed video for publishing.
+    /// AV1 requires `av1C`; VP8/VP9 require a version-1 `vpcC` format-description atom.
+    /// Optional AOM/VPX encoders supply these. These codecs use increasing presentation timestamps.
+    /// - Parameter sampleBuffer: Captured images or an owned compressed video sample.
     public func append(_ sampleBuffer: CMSampleBuffer) {
         switch sampleBuffer.formatDescription?.mediaType {
         case .video:
             if sampleBuffer.formatDescription?.isCompressed == true {
                 do {
-                    let decodeTimeStamp = sampleBuffer.decodeTimeStamp.isValid ? sampleBuffer.decodeTimeStamp : sampleBuffer.presentationTimeStamp
+                    let codec = sampleBuffer.formatDescription.map { VideoCodecType(rawValue: $0.mediaSubType.rawValue) }
+                    let usesPresentationTime = codec.map { [.av1, .vp8, .vp9].contains($0) } == true
+                    if usesPresentationTime {
+                        guard sampleBuffer.formatDescription?.configurationBox != nil else {
+                            logger.warn("Video sample is ignored because its codec configuration is missing or invalid.")
+                            return
+                        }
+                    }
+                    let decodeTimeStamp = !usesPresentationTime && sampleBuffer.decodeTimeStamp.isValid ? sampleBuffer.decodeTimeStamp : sampleBuffer.presentationTimeStamp
                     let timedelta = try videoTimestamp.update(decodeTimeStamp)
                     frameCount += 1
                     videoFormat = sampleBuffer.formatDescription

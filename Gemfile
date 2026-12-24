@@ -1,8 +1,12 @@
 source 'https://rubygems.org'
 
+ruby file: '.ruby-version'
+
 gem 'cocoapods'
-gem 'fastlane'
+gem 'fastlane', '~> 2.242'
 gem 'rubocop'
 gem 'danger'
 gem 'abbrev'
+gem 'minitest', '~> 6.1', group: :test
+gem 'rexml', '~> 3.4'
 gem 'danger-privacymanifest', git: 'https://github.com/shogo4405/danger-privacymanifest'

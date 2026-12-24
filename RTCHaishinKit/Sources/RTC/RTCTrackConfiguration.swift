@@ -38,36 +38,41 @@ extension RTCTrackConfiguration {
     }
 
     init(mid: String, streamId: String, videoCodecSettings: VideoCodecSettings) {
-        self.codec = videoCodecSettings.format.cValue
+        switch videoCodecSettings.codec {
+        case .vp8: self.codec = RTC_CODEC_VP8
+        case .vp9: self.codec = RTC_CODEC_VP9
+        default: self.codec = videoCodecSettings.format.cValue
+        }
         self.ssrc = Self.generateSSRC()
         self.pt = 98
         self.mid = mid
         self.name = Self.generateCName()
         self.msid = streamId
         self.trackId = UUID().uuidString
-        self.profile = nil
+        switch videoCodecSettings.codec {
+        case .vp8: self.profile = "max-fr=30;max-fs=65536"
+        case .vp9: self.profile = "max-fr=30;max-fs=65536;profile-id=0"
+        default: self.profile = nil
+        }
     }
 }
 
 extension RTCTrackConfiguration {
     func addTrack(_ connection: Int32, direction: RTCDirection) throws -> Int32 {
-        var rtcTrackInit = makeRtcTrackInit(direction)
-        let result = try RTCError.check(rtcAddTrackEx(connection, &rtcTrackInit))
-        return result
-    }
-
-    private func makeRtcTrackInit(_ direction: RTCDirection) -> rtcTrackInit {
-        // TODO: Fix memory leak
-        return rtcTrackInit(
-            direction: direction.cValue,
-            codec: codec,
-            payloadType: pt,
-            ssrc: ssrc,
-            mid: strdup(mid),
-            name: strdup(name),
-            msid: strdup(msid),
-            trackId: strdup(trackId),
-            profile: profile == nil ? nil : strdup(profile)
-        )
+        let strings = [mid, name, msid, trackId, profile ?? ""]
+        return try RTCError.check(strings.withCStrings { pointers in
+            var config = rtcTrackInit(
+                direction: direction.cValue,
+                codec: codec,
+                payloadType: pt,
+                ssrc: ssrc,
+                mid: pointers[0],
+                name: pointers[1],
+                msid: pointers[2],
+                trackId: pointers[3],
+                profile: profile == nil ? nil : pointers[4]
+            )
+            return rtcAddTrackEx(connection, &config)
+        })
     }
 }

@@ -33,10 +33,13 @@ package final class OutgoingStream {
         get {
             videoCodec.settings
         }
-        set {
-            videoCodec.settings = newValue
-        }
     }
+
+    /// Atomic compressed-output counters for the active common video encoding context.
+    /// Nil indicates no active measurement; counters stop before muxing and transport submission.
+    package var videoEncodingStatistics: VideoCodecOutputStatistics? { videoCodec.encodingStatistics }
+
+    package func setVideoSettings(_ settings: VideoCodecSettings) throws { try videoCodec.configure(settings) }
 
     /// Specifies the video buffering count.
     package var videoInputBufferCounts = -1

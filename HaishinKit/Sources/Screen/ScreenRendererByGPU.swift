@@ -30,7 +30,8 @@ final class ScreenRendererByGPU: ScreenRenderer {
     init(dynamicRangeMode: DynamicRangeMode) {
         self.dynamicRangeMode = dynamicRangeMode
         context = dynamicRangeMode.makeCIContext()
-        if let colorSpace = dynamicRangeMode.colorSpace {
+        // HDR scenes can contain SDR and HLG inputs; preserve each source's colorimetry.
+        if dynamicRangeMode == .sdr, let colorSpace = dynamicRangeMode.colorSpace {
             imageOptions = [.colorSpace: colorSpace]
         } else {
             imageOptions = nil
@@ -47,6 +48,10 @@ final class ScreenRendererByGPU: ScreenRenderer {
 
     func layout(_ screenObject: ScreenObject) {
         guard let image: CIImage = screenObject.makeImage(self) else {
+            // Video sources can return nil between frames and should keep their previous image.
+            if screenObject is ImageScreenObject {
+                images.removeValue(forKey: screenObject)
+            }
             return
         }
         if 0 < screenObject.cornerRadius {
@@ -67,13 +72,17 @@ final class ScreenRendererByGPU: ScreenRenderer {
             return
         }
         let origin = screenObject.bounds.origin
-        if origin.x == 0 && origin.y == 0 {
-            canvas = image
-                .composited(over: canvas)
-        } else {
-            canvas = image
-                .transformed(by: .init(translationX: origin.x, y: bounds.height - origin.y - screenObject.bounds.height))
-                .composited(over: canvas)
+        canvas = image
+            .transformed(by: .init(translationX: origin.x, y: bounds.maxY - origin.y - screenObject.bounds.height))
+            .composited(over: canvas)
+    }
+
+    func removeImages(for screenObject: ScreenObject) {
+        images.removeValue(forKey: screenObject)
+        if let container = screenObject as? ScreenObjectContainer {
+            for child in container.children {
+                removeImages(for: child)
+            }
         }
     }
 

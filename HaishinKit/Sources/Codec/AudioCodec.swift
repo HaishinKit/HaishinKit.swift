@@ -63,7 +63,7 @@ final class AudioCodec {
                 guard let buffer = makeInputBuffer() as? AVAudioCompressedBuffer else {
                     continue
                 }
-                let sampleSize = CMSampleBufferGetSampleSize(sampleBuffer, at: i)
+                let sampleSize = sampleBuffer.sampleSize(at: i)
                 let byteCount = sampleSize - ADTSHeader.size
                 buffer.packetDescriptions?.pointee = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(byteCount))
                 buffer.packetCount = 1
@@ -71,7 +71,7 @@ final class AudioCodec {
                 if let blockBuffer = sampleBuffer.dataBuffer {
                     CMBlockBufferCopyDataBytes(blockBuffer, atOffset: offset + ADTSHeader.size, dataLength: byteCount, destination: buffer.data)
                     append(buffer, when: presentationTimeStamp.makeAudioTime())
-                    presentationTimeStamp = CMTimeAdd(presentationTimeStamp, CMTime(value: CMTimeValue(1024), timescale: sampleBuffer.presentationTimeStamp.timescale))
+                    presentationTimeStamp = presentationTimeStamp + CMTime(value: CMTimeValue(1024), timescale: sampleBuffer.presentationTimeStamp.timescale)
                     offset += sampleSize
                 }
             }

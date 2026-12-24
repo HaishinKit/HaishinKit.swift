@@ -14,7 +14,7 @@ extension CVPixelBuffer {
 
     @inlinable @inline(__always)
     var size: CGSize {
-        return .init(width: CVPixelBufferGetWidth(self), height: CVPixelBufferGetHeight(self))
+        .init(width: width, height: height)
     }
 
     @inlinable @inline(__always)
@@ -23,38 +23,33 @@ extension CVPixelBuffer {
     }
 
     @inlinable @inline(__always)
-    var pixelFormatType: OSType {
+    package var pixelFormatType: OSType {
         CVPixelBufferGetPixelFormatType(self)
     }
 
     @inlinable @inline(__always)
-    var baseAddress: UnsafeMutableRawPointer? {
+    package var baseAddress: UnsafeMutableRawPointer? {
         CVPixelBufferGetBaseAddress(self)
     }
 
     @inlinable @inline(__always)
-    var planeCount: Int {
+    package var planeCount: Int {
         CVPixelBufferGetPlaneCount(self)
     }
 
     @inlinable @inline(__always)
-    var bytesPerRow: Int {
+    package var bytesPerRow: Int {
         CVPixelBufferGetBytesPerRow(self)
     }
 
     @inlinable @inline(__always)
-    var width: Int {
+    package var width: Int {
         CVPixelBufferGetWidth(self)
     }
 
     @inlinable @inline(__always)
-    var height: Int {
+    package var height: Int {
         CVPixelBufferGetHeight(self)
-    }
-
-    @inlinable @inline(__always)
-    var formatType: OSType {
-        CVPixelBufferGetPixelFormatType(self)
     }
 
     @inline(__always)
@@ -79,11 +74,11 @@ extension CVPixelBuffer {
                 }
             } else {
                 for plane in 0..<planeCount {
-                    let dst = baseAddressOfPlane(plane)
-                    let src = pixelBuffer.baseAddressOfPlane(plane)
-                    let height = getHeightOfPlane(plane)
-                    let bytesPerRowSrc = pixelBuffer.bytesPerRawOfPlane(plane)
-                    let bytesPerRowDst = bytesPerRawOfPlane(plane)
+                    let dst = baseAddress(ofPlane: plane)
+                    let src = pixelBuffer.baseAddress(ofPlane: plane)
+                    let height = height(ofPlane: plane)
+                    let bytesPerRowSrc = pixelBuffer.bytesPerRow(ofPlane: plane)
+                    let bytesPerRowDst = bytesPerRow(ofPlane: plane)
                     if bytesPerRowSrc == bytesPerRowDst {
                         memcpy(dst, src, height * bytesPerRowSrc)
                     } else {
@@ -137,19 +132,25 @@ extension CVPixelBuffer {
 
     @inlinable
     @inline(__always)
-    func baseAddressOfPlane(_ index: Int) -> UnsafeMutableRawPointer? {
+    package func baseAddress(ofPlane index: Int) -> UnsafeMutableRawPointer? {
         CVPixelBufferGetBaseAddressOfPlane(self, index)
     }
 
     @inlinable
     @inline(__always)
-    func getHeightOfPlane(_ index: Int) -> Int {
+    package func height(ofPlane index: Int) -> Int {
         CVPixelBufferGetHeightOfPlane(self, index)
     }
 
     @inlinable
     @inline(__always)
-    func bytesPerRawOfPlane(_ index: Int) -> Int {
+    package func bytesPerRow(ofPlane index: Int) -> Int {
         CVPixelBufferGetBytesPerRowOfPlane(self, index)
+    }
+
+    @inlinable
+    @inline(__always)
+    package func width(ofPlane index: Int) -> Int {
+        CVPixelBufferGetWidthOfPlane(self, index)
     }
 }

@@ -9,19 +9,22 @@ let logger = LBLogger.with("com.haishinkit.HaishinKit.HaishinApp")
 
 @main
 struct HaishinApp: App {
-    @State private var preference = PreferenceViewModel()
+    @StateObject private var preference = PreferenceViewModel()
+    @StateObject private var studio = TVStudioModel()
 
     var body: some Scene {
         WindowGroup {
-            ContentView().environmentObject(preference)
+            SampleCodecReadyView {
+                ContentView().environmentObject(preference).environmentObject(studio)
+            }
         }
     }
 
     init() {
         Task {
-            await SessionBuilderFactory.shared.register(RTMPSessionFactory())
-            await SessionBuilderFactory.shared.register(SRTSessionFactory())
-            await SessionBuilderFactory.shared.register(HTTPSessionFactory())
+            await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+            await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+            await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
 
             await RTCLogger.shared.setLevel(.debug)
             await SRTLogger.shared.setLevel(.debug)

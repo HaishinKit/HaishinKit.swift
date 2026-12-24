@@ -1,8 +1,13 @@
 # ``SRTHaishinKit``
 This module supports the SRT protocol.
 
+@Metadata {
+    @PageImage(purpose: icon, source: "srthaishinkit-icon.svg", alt: "Secure reliable transport")
+    @PageImage(purpose: card, source: "srthaishinkit-card.svg", alt: "Secure reliable transport")
+}
+
 ## 🔍 Overview
-SRTHaishinKit is SRT protocols stack in Swift. It internally uses a library that is built from [libsrt](https://github.com/Haivision/srt) and converted into an xcframework.
+SRTHaishinKit implements the SRT protocol. It internally uses a library that is built from [libsrt](https://github.com/Haivision/srt) and converted into an xcframework.
 
 ## 🎨 Features
 - Publish
@@ -16,7 +21,7 @@ SRTHaishinKit is SRT protocols stack in Swift. It internally uses a library that
 
 ## 📓 Usage
 ### Logging
-- Defining a Swift wrapper method for `srt_setloglevel`.
+- You can define a wrapper for `srt_setloglevel`.
 ```swift
 await SRTLogger.shared.setLevel(.debug)
 ```
@@ -66,7 +71,7 @@ Task {
 let connection = SRTConnection()
 let stream = SRTStream(connection: connection)
 let hkView = MTHKView(frame: view.bounds)
-let audioPlayer = AudioPlayer(AVAudioEngine())
+let audioPlayer = AudioPlayer(audioEngine: AVAudioEngine())
 
 Task { MainActor in
   await stream.addOutput(hkView)
@@ -79,6 +84,7 @@ Task {
   await stream.attachAudioPlayer(audioPlayer)
 
   do {
+    try await stream.setBufferTime(0.3) // 300 ms local playback buffering
     try await connection.connect("srt://host:port")
     await stream.play()
   } catch {
@@ -86,6 +92,27 @@ Task {
   }
 }
 ```
+
+### Playback buffering
+
+Set ``SRTStream/setBufferTime(_:)`` before playback. Values are seconds in `0...1`;
+the default is zero. Each video frame stays in the existing PTS-sorted queue for
+at least this duration. An attached audio player waits for that duration of decoded
+audio before starting playback. This is local media buffering, separate from the
+SRT socket latency option. Stop playback before changing it. Publishing is unaffected.
+
+The video queue is bounded to 90 frames. Late arrivals can still exceed the window,
+and per-frame waiting may batch several frames into one display tick. A view may
+show only its latest frame; ordered callbacks do not establish smooth display or
+perceptual A/V synchronization.
+
+A short macOS/MediaMTX 1.21.4 HEVC B-frame comparison on development source
+`0a52a2c9` produced 319 PTS backsteps across 855 frames without buffering, and
+zero backsteps across 845 and 837 frames with `0.3` seconds, including stop/republication.
+Decoded stereo PCM passed in all three trials. These are playback queue-output
+measurements, not physical display or perceptual A/V synchronization measurements.
+Recovery from mid-stream frame/packet loss and receiver bandwidth shortage is
+reserved for future changes and was not part of these trials.
 
 ### Specify socket options.
 - On the HaishinKit side, the default settings of libsrt are used.
@@ -99,7 +126,7 @@ try await connection.connect("srt://host:port?key=value")
 ```swift
 import SRTHaishinKit
 
-await SessionBuilderFactory.shared.register(SRTSessionFactory())
+await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
 ```
 
 ## 🔧 Test

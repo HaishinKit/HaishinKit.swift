@@ -3,7 +3,7 @@ import CoreImage
 
 /// Defines the dynamic range mode used for rendering or video processing.
 ///
-/// - Note: Live streaming is **not yet supported** when using HDR mode.
+/// - Note: HDR streaming requires HEVC Main10 encoding and a compatible server and player.
 public enum DynamicRangeMode: Sendable {
     private static let colorSpaceITUR709 = CGColorSpace(name: CGColorSpace.itur_709)
     private static let colorSpaceITUR2100 = CGColorSpace(name: CGColorSpace.itur_2100_HLG)
@@ -45,15 +45,6 @@ public enum DynamicRangeMode: Sendable {
         ]
     }
 
-    private var pixelFormat: OSType {
-        switch self {
-        case .sdr:
-            return kCVPixelFormatType_32ARGB
-        case .hdr:
-            return kCVPixelFormatType_64RGBAHalf
-        }
-    }
-
     func attach(_ pixelBuffer: CVPixelBuffer) {
         switch self {
         case .sdr:
@@ -88,21 +79,11 @@ public enum DynamicRangeMode: Sendable {
     }
 
     func makePixelBufferAttributes(_ size: CGSize) -> CFDictionary {
-        switch self {
-        case .sdr:
-            return [
-                kCVPixelBufferPixelFormatTypeKey: NSNumber(value: pixelFormat),
-                kCVPixelBufferMetalCompatibilityKey: kCFBooleanTrue,
-                kCVPixelBufferWidthKey: NSNumber(value: Int(size.width)),
-                kCVPixelBufferHeightKey: NSNumber(value: Int(size.height))
-            ] as CFDictionary
-        case .hdr:
-            return [
-                kCVPixelBufferPixelFormatTypeKey: NSNumber(value: videoFormat),
-                kCVPixelBufferMetalCompatibilityKey: kCFBooleanTrue,
-                kCVPixelBufferWidthKey: NSNumber(value: Int(size.width)),
-                kCVPixelBufferHeightKey: NSNumber(value: Int(size.height))
-            ] as CFDictionary
-        }
+        return [
+            kCVPixelBufferPixelFormatTypeKey: NSNumber(value: videoFormat),
+            kCVPixelBufferMetalCompatibilityKey: kCFBooleanTrue,
+            kCVPixelBufferWidthKey: NSNumber(value: Int(size.width)),
+            kCVPixelBufferHeightKey: NSNumber(value: Int(size.height))
+        ] as CFDictionary
     }
 }

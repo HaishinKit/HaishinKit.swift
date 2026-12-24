@@ -20,25 +20,27 @@ public final actor AudioPlayer {
             return
         }
         if let format {
-            audioEngine.connect(avPlayerNode, to: audioEngine.outputNode, format: format)
+            audioEngine.connect(avPlayerNode, to: audioEngine.mainMixerNode, format: format)
             if !audioEngine.isRunning {
                 try? audioEngine.start()
             }
             connected[playerNode] = true
         } else {
-            if audioEngine.isRunning {
+            connected[playerNode] = nil
+            if connected.isEmpty && audioEngine.isRunning {
                 audioEngine.stop()
             }
             audioEngine.disconnectNodeOutput(avPlayerNode)
-            connected[playerNode] = nil
         }
     }
 
     func detach(_ playerNode: AudioPlayerNode) {
         if let playerNode = playerNodes[playerNode] {
+            audioEngine?.disconnectNodeOutput(playerNode)
             audioEngine?.detach(playerNode)
         }
         playerNodes[playerNode] = nil
+        connected[playerNode] = nil
     }
 
     func makePlayerNode() -> AudioPlayerNode {

@@ -2,8 +2,16 @@ import CoreImage
 import CoreMedia
 
 extension CMVideoFormatDescription {
+    var isHDR: Bool {
+        guard let transferFunction = extensions[kCMFormatDescriptionExtension_TransferFunction] as? String else {
+            return false
+        }
+        return transferFunction == kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String ||
+            transferFunction == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String
+    }
+
     package var isCompressed: Bool {
-        switch CMFormatDescriptionGetMediaSubType(self) {
+        switch mediaSubType.rawValue {
         case kCVPixelFormatType_1Monochrome,
              kCVPixelFormatType_2Indexed,
              kCVPixelFormatType_8Indexed,
@@ -41,6 +49,8 @@ extension CMVideoFormatDescription {
              kCVPixelFormatType_422YpCbCr_4A_8BiPlanar,
              kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
              kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+             kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+             kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
              kCVPixelFormatType_422YpCbCr8_yuvs,
              kCVPixelFormatType_422YpCbCr8FullRange,
              kCVPixelFormatType_OneComponent8,
@@ -68,7 +78,7 @@ extension CMVideoFormatDescription {
     }
 
     var configurationBox: Data? {
-        guard let atoms = CMFormatDescriptionGetExtension(self, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? NSDictionary else {
+        guard let atoms = extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] as? NSDictionary else {
             return nil
         }
         switch mediaSubType {
