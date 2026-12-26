@@ -116,6 +116,8 @@ public actor SRTStream {
         }
         Task {
             for await buffer in outgoing.videoInputStream {
+                // The encoder's first frame is its only keyframe for a whole GOP: start it when the writer can take it.
+                guard !writer.isWaitingForAudio else { continue }
                 outgoing.append(video: buffer)
             }
         }
