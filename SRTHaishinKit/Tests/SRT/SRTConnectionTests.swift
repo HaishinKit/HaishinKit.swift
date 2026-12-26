@@ -31,6 +31,35 @@ import libsrt
         }
     }
 
+    @Test func slowLinkReportsItsBacklogAndCloses() async throws {
+        let listener = SRTConnection()
+        let connection = SRTConnection()
+        let accepting = Task { try await listener.connect(URL(string: "srt://:10006?tlpktdrop=0")) }
+        for _ in 0..<100 where await listener.uri == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await connection.connect(URL(string: "srt://127.0.0.1:10006?tlpktdrop=0&conntimeo=1000"))
+        try await accepting.value
+        let socket = try #require(await connection.socket)
+        // The listener never reads, so its buffer and then ours fill up and srt_sendmsg blocks.
+        let size = 40_000_000
+        try await socket.send(Data(count: size))
+        try await Task.sleep(for: .seconds(2))
+        // Ends the blocked send if the socket is stuck in it, so that a failure is not a hang.
+        let release = Task {
+            try await Task.sleep(for: .seconds(3))
+            await listener.close()
+        }
+        let started = ContinuousClock.now
+        let report = await socket.makeNetworkTransportReport()
+        await connection.close()
+        #expect(ContinuousClock.now - started < .seconds(1))
+        // Everything but what the listener's 8192-packet buffer took.
+        #expect(report.queueBytesOut > size - 8192 * SRTSocket.payloadSize - 1_000_000)
+        release.cancel()
+        await listener.close()
+    }
+
     @Test func rejectsMismatchedPassphrase() async throws {
         try await withListener("srt://:10001?passphrase=listener-password") { connection, _ in
             await #expect(throws: SRTConnection.Error.self) {

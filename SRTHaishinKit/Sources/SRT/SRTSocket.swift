@@ -86,6 +86,10 @@ final actor SRTSocket {
     private(set) var isRunning = false
     private var perf: CBytePerfMon = .init()
     private var socket: SRTSOCKET = SRT_INVALID_SOCK
+    // SRT's blocking calls: on the actor they would hold a cooperative thread, and close() would wait for them.
+    private let blockingQueue = DispatchQueue(label: "com.haishinkit.SRTHaishinKit.SRTSocket.blocking")
+    // Bytes in `outputs`, on top of SRT's own send buffer.
+    private var pendingBytes = 0
     private var outputs: AsyncStream<Data>.Continuation? {
         didSet {
             oldValue?.finish()
@@ -216,6 +220,7 @@ final actor SRTSocket {
             throw Error.notConnected
         }
         for data in data.chunk(Self.payloadSize) {
+            pendingBytes += data.count
             outputs?.yield(data)
         }
     }
@@ -256,12 +261,17 @@ final actor SRTSocket {
     }
 
     @inline(__always)
-    private func sendmsg(_ data: Data) -> Int32 {
-        return data.withUnsafeBytes { pointer in
-            guard let buffer = pointer.baseAddress?.assumingMemoryBound(to: CChar.self) else {
-                return SRT_ERROR
+    private func sendmsg(_ data: Data) async -> Int32 {
+        let socket = socket
+        return await withCheckedContinuation { continuation in
+            blockingQueue.async {
+                continuation.resume(returning: data.withUnsafeBytes { pointer in
+                    guard let buffer = pointer.baseAddress?.assumingMemoryBound(to: CChar.self) else {
+                        return SRT_ERROR
+                    }
+                    return srt_sendmsg(socket, buffer, Int32(data.count), -1, 0)
+                })
             }
-            return srt_sendmsg(socket, buffer, Int32(data.count), -1, 0)
         }
     }
 
@@ -287,9 +297,11 @@ extension SRTSocket: AsyncRunner {
         }
         Task {
             for await data in stream {
-                let result = sendmsg(data)
+                let result = await sendmsg(data)
+                pendingBytes -= data.count
                 if result == -1 {
                     await stopRunning()
+                    return
                 }
             }
         }
@@ -313,7 +325,7 @@ extension SRTSocket: NetworkTransportReporter {
         _ = bstats()
         let performanceData = self.performanceData
         return .init(
-            queueBytesOut: Int(performanceData.byteSndBuf),
+            queueBytesOut: Int(performanceData.byteSndBuf) + pendingBytes,
             totalBytesIn: Int(performanceData.byteRecvTotal),
             totalBytesOut: Int(performanceData.byteSentTotal)
         )
