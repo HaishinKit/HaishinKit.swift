@@ -162,9 +162,11 @@ public actor SRTConnection: NetworkConnection {
     }
 
     func send(_ data: Data) async {
+        guard !Task.isCancelled else { return }
         do {
             try await socket?.send(data)
         } catch {
+            guard !Task.isCancelled else { return }
             await close()
         }
     }
