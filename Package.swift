@@ -42,6 +42,12 @@ let package = Package(
         .package(url: "https://github.com/shogo4405/Logboard.git", "2.6.0"..<"2.7.0")
     ],
     targets: [
+        .executableTarget(
+            name: "PlaybackSuperResolutionProbe",
+            dependencies: ["HaishinKit"],
+            path: "scripts/PlaybackSuperResolutionProbe",
+            swiftSettings: swiftSettings
+        ),
         .target(
             name: "AOMBridge",
             dependencies: [.product(name: "libaom", package: "libaom-xcframework")],

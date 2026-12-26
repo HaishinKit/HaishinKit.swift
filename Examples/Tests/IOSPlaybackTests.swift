@@ -61,26 +61,38 @@ struct IOSPlaybackTests {
         let session = try #require(model.testedSession as? PlaybackTestSession)
         let first = PiPHKView(frame: .zero)
         model.connect(to: first)
-        try await waitUntil { await session.testStream.contains(first) }
+        try await waitUntil {
+            guard let output = model.testedOutput(for: first) else { return false }
+            return await session.testStream.contains(output)
+        }
+        let firstOutput = try #require(model.testedOutput(for: first))
         if AVPictureInPictureController.isPictureInPictureSupported() {
             #expect(model.testedPiPLayer === first.layer)
             #expect(model.testedPiPDelegate === model.testedPlaybackDelegate)
         }
         let metal = MTHKView(frame: .zero)
         model.connect(to: metal)
-        try await waitUntil { await session.testStream.contains(metal) }
-        #expect(await session.testStream.contains(first) == false)
+        try await waitUntil {
+            guard let output = model.testedOutput(for: metal) else { return false }
+            return await session.testStream.contains(output)
+        }
+        let metalOutput = try #require(model.testedOutput(for: metal))
+        #expect(await session.testStream.contains(firstOutput) == false)
         #expect(model.testedPiPLayer == nil)
         let second = PiPHKView(frame: .zero)
         model.connect(to: second)
-        try await waitUntil { await session.testStream.contains(second) }
-        #expect(await session.testStream.contains(metal) == false)
+        try await waitUntil {
+            guard let output = model.testedOutput(for: second) else { return false }
+            return await session.testStream.contains(output)
+        }
+        let secondOutput = try #require(model.testedOutput(for: second))
+        #expect(await session.testStream.contains(metalOutput) == false)
         if AVPictureInPictureController.isPictureInPictureSupported() {
             #expect(model.testedPiPLayer === second.layer)
             #expect(model.testedPiPDelegate === model.testedPlaybackDelegate)
         }
         await model.makeSession(nil)
-        #expect(await session.testStream.contains(second) == false)
+        #expect(await session.testStream.contains(secondOutput) == false)
     }
 
     @Test func rtmpsIncludesTheSeparateStreamName() {
