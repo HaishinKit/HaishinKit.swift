@@ -123,7 +123,7 @@ final actor SRTSocket {
         if socket == SRT_INVALID_SOCK {
             throw makeSocketError()
         }
-        guard configure(url.options, restriction: .pre) else {
+        guard configure(url.options, restriction: .preBind), configure(url.options, restriction: .pre) else {
             throw makeSocketError()
         }
         let status: Int32 = try {

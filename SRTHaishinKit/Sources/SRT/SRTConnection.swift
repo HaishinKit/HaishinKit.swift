@@ -59,9 +59,8 @@ public actor SRTConnection: NetworkConnection {
 
     /// Applies an option to the current socket.
     ///
-    /// Before connecting, this method accepts only `.pre` options. After connecting,
-    /// it accepts only `.post` options. Supply options that require `.preBind` through
-    /// the connection URL.
+    /// Before connecting, this method accepts `.preBind` and `.pre` options. After connecting,
+    /// it accepts only `.post` options.
     ///
     /// - Parameter option: The option and value to apply.
     /// - Throws: `Error.invalidState` if the option is not allowed in the current state,
@@ -73,7 +72,7 @@ public actor SRTConnection: NetworkConnection {
             }
             try await socket?.setSocketOption(option)
         } else {
-            guard option.name.restriction == .pre else {
+            guard option.name.restriction == .pre || option.name.restriction == .preBind else {
                 throw Error.invalidState
             }
             try await socket?.setSocketOption(option)

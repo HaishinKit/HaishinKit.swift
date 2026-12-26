@@ -31,6 +31,22 @@ import libsrt
         }
     }
 
+    @Test func appliesPreBindOptions() async throws {
+        let connection = SRTConnection()
+        try await connection.setSocketOption(.init(name: .sndbuf, value: "3000000"))
+        let set = try await connection.getSocketOption(.sndbuf)?.intValue ?? 0
+        #expect(abs(set - 3_000_000) < 1500)
+        try await withListener("srt://:10003") { connection, accepting in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10003?sndbuf=3000000&rcvbuf=3000000&ipttl=32&conntimeo=1000"))
+            try await accepting.value
+            let sent = try await connection.getSocketOption(.sndbuf)?.intValue ?? 0
+            #expect(abs(sent - 3_000_000) < 1500)
+            let received = try await connection.getSocketOption(.rcvbuf)?.intValue ?? 0
+            #expect(abs(received - 3_000_000) < 1500)
+            #expect(try await connection.getSocketOption(.ipttl)?.intValue == 32)
+        }
+    }
+
     @Test func rejectsMismatchedPassphrase() async throws {
         try await withListener("srt://:10001?passphrase=listener-password") { connection, _ in
             await #expect(throws: SRTConnection.Error.self) {
