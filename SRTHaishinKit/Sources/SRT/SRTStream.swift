@@ -50,6 +50,7 @@ public actor SRTStream {
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
     private weak var connection: SRTConnection?
+    private var publishingTasks: [Task<Void, Never>] = []
 
     /// Errors that can occur when configuring the stream.
     public enum Error: Swift.Error {
@@ -104,26 +105,38 @@ public actor SRTStream {
         if writer.expectedMedias.isEmpty {
             logger.error("Please set expected media.")
         }
-        Task {
-            for await buffer in outgoing.videoOutputStream {
-                append(buffer)
+        guard publishingTasks.isEmpty else { return }
+        // Bind each consumer to this publish before a later publish can replace its continuation.
+        let videoOutput = outgoing.videoOutputStream
+        let audioOutput = outgoing.audioOutputStream
+        let videoInput = outgoing.videoInputStream
+        let transportOutput = writer.output
+        publishingTasks = [
+            Task {
+                for await buffer in videoOutput {
+                    guard !Task.isCancelled else { break }
+                    append(buffer)
+                }
+            },
+            Task {
+                for await buffer in audioOutput {
+                    guard !Task.isCancelled else { break }
+                    append(buffer.0, when: buffer.1)
+                }
+            },
+            Task {
+                for await buffer in videoInput {
+                    guard !Task.isCancelled else { break }
+                    outgoing.append(video: buffer)
+                }
+            },
+            Task {
+                for await data in transportOutput {
+                    guard !Task.isCancelled else { break }
+                    await connection.send(data)
+                }
             }
-        }
-        Task {
-            for await buffer in outgoing.audioOutputStream {
-                append(buffer.0, when: buffer.1)
-            }
-        }
-        Task {
-            for await buffer in outgoing.videoInputStream {
-                outgoing.append(video: buffer)
-            }
-        }
-        Task {
-            for await data in writer.output {
-                await connection.send(data)
-            }
-        }
+        ]
     }
 
     /// Starts receiving and playing media from the connection.
@@ -165,9 +178,11 @@ public actor SRTStream {
         guard readyState != .idle else {
             return
         }
+        publishingTasks.forEach { $0.cancel() }
+        publishingTasks.removeAll()
+        outgoing.stopRunning()
         writer.clear()
         reader.clear()
-        outgoing.stopRunning()
         Task { await incoming.stopRunning() }
         readyState = .idle
     }
