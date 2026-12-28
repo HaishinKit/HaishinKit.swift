@@ -5,6 +5,7 @@ import Logboard
 
 final actor SRTSocket {
     static let payloadSize: Int = 1316
+    static let maxPendingBytes = 64 * 1024 * 1024
 
     enum Error: Swift.Error {
         case notConnected
@@ -58,21 +59,10 @@ final actor SRTSocket {
         }
     }
 
-    var inputs: AsyncStream<Data> {
-        AsyncStream<Data> { continuation in
-            // If Task.detached is not used, closing will result in a deadlock.
-            Task.detached {
-                while await self.connected {
-                    let result = await self.recvmsg()
-                    if 0 <= result {
-                        continuation.yield(await self.incomingBuffer.subdata(in: 0..<Data.Index(result)))
-                    } else {
-                        await self.stopRunning()
-                        continuation.finish()
-                    }
-                }
-            }
-        }
+    nonisolated var inputs: AsyncStream<Data> {
+        AsyncStream(unfolding: { [weak self] in
+            await self?.receive()
+        })
     }
 
     var performanceData: SRTPerformanceData {
@@ -86,15 +76,18 @@ final actor SRTSocket {
     private(set) var isRunning = false
     private var perf: CBytePerfMon = .init()
     private var socket: SRTSOCKET = SRT_INVALID_SOCK
-    private var outputs: AsyncStream<Data>.Continuation? {
-        didSet {
-            oldValue?.finish()
-        }
-    }
+    private weak var connection: SRTConnection?
+    private var registration: SRTEventLoop.Registration?
+    private var outputs: AsyncStream<Data>.Continuation?
+    private var sender: Task<Void, Never>?
+    private var pendingBytes = 0
+    private var reading = false
+    private var sendTimeout = -1
+    private var receiveTimeout = -1
     private var connected: Bool {
         status == .connected
     }
-    private var windowSizeC: Int32 = 1024 * 4
+    private let windowSizeC: Int32 = 1024 * 4
     private lazy var incomingBuffer: Data = .init(count: Int(windowSizeC))
 
     init() {
@@ -103,12 +96,24 @@ final actor SRTSocket {
 
     init(socket: SRTSOCKET, options: [SRTSocketOption]) async throws {
         self.socket = socket
-        guard configure(options, restriction: .post) else {
-            throw makeSocketError()
+        try startIO(options)
+    }
+
+    deinit {
+        if let registration {
+            SRTEventLoop.shared.remove(registration)
         }
-        if incomingBuffer.count < windowSizeC {
-            incomingBuffer = .init(count: Int(windowSizeC))
+        sender?.cancel()
+        outputs?.finish()
+        if socket != SRT_INVALID_SOCK {
+            srt_close(socket)
         }
+    }
+
+    func attach(_ connection: SRTConnection) -> Bool {
+        guard isRunning, connected else { return false }
+        self.connection = connection
+        return true
     }
 
     func getSocketOption(_ name: SRTSocketOption.Name) throws -> SRTSocketOption {
@@ -116,7 +121,23 @@ final actor SRTSocket {
     }
 
     func setSocketOption(_ option: SRTSocketOption) throws {
+        switch option.name.symbol {
+        case SRTO_SNDSYN, SRTO_RCVSYN:
+            guard case .bool = option.name.type, !option.boolValue else {
+                throw SRTSocketOption.Error.invalidOption("SRT I/O requires nonblocking sockets")
+            }
+        default:
+            break
+        }
         try option.setSockflag(socket)
+        switch option.name.symbol {
+        case SRTO_SNDTIMEO:
+            sendTimeout = option.intValue
+        case SRTO_RCVTIMEO:
+            receiveTimeout = option.intValue
+        default:
+            break
+        }
     }
 
     func open(_ url: SRTSocketURL) async throws {
@@ -173,16 +194,10 @@ final actor SRTSocket {
         }
         switch url.mode {
         case .listener:
-            break
+            isRunning = true
         default:
-            guard configure(url.options, restriction: .post) else {
-                throw makeSocketError()
-            }
-            if incomingBuffer.count < windowSizeC {
-                incomingBuffer = .init(count: Int(windowSizeC))
-            }
+            try startIO(url.options)
         }
-        await startRunning()
     }
 
     func accept(_ options: [SRTSocketOption]) async throws -> SRTSocket {
@@ -203,20 +218,43 @@ final actor SRTSocket {
                 }
             }
         } catch {
-            await stopRunning()
+            stopRunning()
             throw error
         }
-        let socket = try await SRTSocket(socket: acceptedSocket, options: options)
-        await socket.startRunning()
-        return socket
+        return try await SRTSocket(socket: acceptedSocket, options: options)
     }
 
     func send(_ data: Data) throws {
-        guard connected else {
+        guard isRunning, connected, let outputs else {
             throw Error.notConnected
         }
-        for data in data.chunk(Self.payloadSize) {
-            outputs?.yield(data)
+        guard !data.isEmpty else { return }
+        guard data.count <= Self.maxPendingBytes - pendingBytes else {
+            throw Error.illegalState("SRT send queue limit exceeded")
+        }
+        pendingBytes += data.count
+        outputs.yield(data)
+    }
+
+    private func startIO(_ options: [SRTSocketOption]) throws {
+        guard configure(options, restriction: .post) else {
+            throw makeSocketError()
+        }
+        // Configure only established sockets. RCVSYN also changes connect and accept semantics.
+        try setSocketOption(.init(name: .sndsyn, value: 0))
+        try setSocketOption(.init(name: .rcvsyn, value: 0))
+        sendTimeout = try getSocketOption(.sndtimeo).intValue
+        receiveTimeout = try getSocketOption(.rcvtimeo).intValue
+        registration = try SRTEventLoop.shared.register(socket) { [weak self] in
+            Task { await self?.failed() }
+        }
+        let (stream, continuation) = AsyncStream.makeStream(of: Data.self)
+        outputs = continuation
+        isRunning = true
+        sender = Task { [weak self] in
+            for await data in stream {
+                guard !Task.isCancelled, let self, await self.write(data) else { return }
+            }
         }
     }
 
@@ -255,67 +293,110 @@ final actor SRTSocket {
         return .illegalState(error_message)
     }
 
-    @inline(__always)
-    private func sendmsg(_ data: Data) -> Int32 {
-        return data.withUnsafeBytes { pointer in
-            guard let buffer = pointer.baseAddress?.assumingMemoryBound(to: CChar.self) else {
-                return SRT_ERROR
-            }
-            return srt_sendmsg(socket, buffer, Int32(data.count), -1, 0)
-        }
-    }
-
-    @inline(__always)
-    private func recvmsg() -> Int32 {
-        return incomingBuffer.withUnsafeMutableBytes { pointer in
-            guard let buffer = pointer.baseAddress?.assumingMemoryBound(to: CChar.self) else {
-                return SRT_ERROR
-            }
-            return srt_recvmsg(socket, buffer, windowSizeC)
-        }
-    }
-}
-
-extension SRTSocket: AsyncRunner {
-    // MARK: AsyncRunner
-    func startRunning() async {
-        guard !isRunning else {
-            return
-        }
-        let stream = AsyncStream<Data> { continuation in
-            self.outputs = continuation
-        }
-        Task {
-            for await data in stream {
-                let result = sendmsg(data)
-                if result == -1 {
-                    await stopRunning()
+    private func write(_ data: Data) async -> Bool {
+        guard let registration else { return false }
+        var offset = 0
+        var deadline: DispatchTime?
+        var burst = 0
+        while offset < data.count, isRunning, !Task.isCancelled {
+            let length = min(Self.payloadSize, data.count - offset)
+            let result = data.withUnsafeBytes { bytes in
+                guard let pointer = bytes.baseAddress?.advanced(by: offset).assumingMemoryBound(to: CChar.self) else {
+                    return SRT_ERROR
                 }
+                return srt_sendmsg(socket, pointer, Int32(length), -1, 0)
+            }
+            if result > 0 {
+                offset += Int(result)
+                pendingBytes -= Int(result)
+                deadline = nil
+                burst += 1
+                if burst == 32 {
+                    // Share the actor with close, statistics and the receive side even on a fast link.
+                    burst = 0
+                    await Task.yield()
+                }
+                continue
+            }
+            // Last errors are thread local. Inspect them before yielding to another executor.
+            guard result == SRT_ERROR, srt_getlasterror(nil) == SRT_EASYNCSND.rawValue else {
+                failed()
+                return false
+            }
+            if deadline == nil, sendTimeout >= 0 {
+                deadline = .now() + .milliseconds(sendTimeout)
+            }
+            guard await SRTEventLoop.shared.wait(.write, on: registration, until: deadline) else {
+                failed()
+                return false
             }
         }
-        isRunning = true
+        return isRunning
     }
 
-    func stopRunning() async {
-        guard isRunning else {
-            return
+    private func receive() async -> Data? {
+        guard let registration, !reading else { return nil }
+        reading = true
+        defer { reading = false }
+        let deadline: DispatchTime? = receiveTimeout < 0 ? nil : .now() + .milliseconds(receiveTimeout)
+        while isRunning, !Task.isCancelled {
+            let result = incomingBuffer.withUnsafeMutableBytes { bytes in
+                guard let pointer = bytes.baseAddress?.assumingMemoryBound(to: CChar.self) else {
+                    return SRT_ERROR
+                }
+                return srt_recvmsg(socket, pointer, windowSizeC)
+            }
+            if result > 0 {
+                return incomingBuffer.subdata(in: 0..<Int(result))
+            }
+            guard result == SRT_ERROR, srt_getlasterror(nil) == SRT_EASYNCRCV.rawValue,
+                  await SRTEventLoop.shared.wait(.read, on: registration, until: deadline) else {
+                if !Task.isCancelled { failed() }
+                return nil
+            }
         }
+        return nil
+    }
+
+    private func failed() {
+        guard isRunning else { return }
+        stopRunning()
+        if let connection {
+            Task { await connection.socketDidClose(self) }
+        }
+    }
+
+    func stopRunning() {
+        guard socket != SRT_INVALID_SOCK else { return }
+        isRunning = false
+        if let registration {
+            SRTEventLoop.shared.remove(registration)
+            self.registration = nil
+        }
+        sender?.cancel()
+        sender = nil
+        outputs?.finish()
+        outputs = nil
+        pendingBytes = 0
         srt_close(socket)
         socket = SRT_INVALID_SOCK
-        outputs = nil
-        isRunning = false
     }
 }
 
 extension SRTSocket: NetworkTransportReporter {
     // MARK: NetworkTransportReporter
     func makeNetworkTransportReport() -> NetworkTransportReport {
-        _ = bstats()
-        let performanceData = self.performanceData
+        var bytes = 0
+        if isRunning, bstats() != SRT_ERROR {
+            // byteSndBuf is averaged. Use the current payload count alongside queued Swift bytes.
+            if srt_getsndbuffer(socket, nil, &bytes) == SRT_ERROR {
+                bytes = Int(perf.byteSndBuf)
+            }
+        }
         return .init(
-            queueBytesOut: Int(performanceData.byteSndBuf),
-            totalBytesIn: Int(performanceData.byteRecvTotal),
-            totalBytesOut: Int(performanceData.byteSentTotal)
+            queueBytesOut: bytes + pendingBytes,
+            totalBytesIn: Int(perf.byteRecvTotal),
+            totalBytesOut: Int(perf.byteSentTotal)
         )
     }
 

@@ -58,7 +58,7 @@ Task { MainActor in
 Task {
   stream.attachAudioPlayer(audioPlayer)
   do {
-    try await connection.connect("srt://host:port")
+    try await connection.connect(URL(string: "srt://example.com:9000"))
     await stream.publish()
   } catch {
     print(error)
@@ -85,7 +85,7 @@ Task {
 
   do {
     try await stream.setBufferTime(0.3) // 300 ms local playback buffering
-    try await connection.connect("srt://host:port")
+    try await connection.connect(URL(string: "srt://example.com:9000"))
     await stream.play()
   } catch {
     print(error)
@@ -114,13 +114,26 @@ measurements, not physical display or perceptual A/V synchronization measurement
 Recovery from mid-stream frame/packet loss and receiver bandwidth shortage is
 reserved for future changes and was not part of these trials.
 
-### Specify socket options.
-- On the HaishinKit side, the default settings of libsrt are used.
-  - Please check [the following code](https://github.com/shogo4405/HaishinKit.swift/blob/main/SRTHaishinKit/Sources/SRT/SRTSocketOption.swift) for the support status.
-- Many SRT options can be defined as query parameters in the connection URL as follows.
+### Socket options and event-driven I/O
+
+Pass supported socket options as query parameters to ``SRTConnection/connect(_:)``.
+
 ```swift
-try await connection.connect("srt://host:port?key=value")
+try await connection.connect(URL(string: "srt://example.com:9000?latency=120&sndtimeo=5000"))
 ```
+
+After connection setup, a shared libsrt epoll worker waits for readable and writable
+sockets. Both `sndsyn` and `rcvsyn` are always off, even if the URL requests synchronous
+I/O. Enabling either option through ``SRTConnection/setSocketOption(_:)`` throws an error.
+
+Use `sndtimeo` and `rcvtimeo` to limit the wait for a send or receive in milliseconds.
+The default of `-1` permits an indefinite wait. Changes apply to subsequent waits.
+A timeout closes the connection. Stopping playback cancels its pending read and
+leaves the connection open.
+
+Network monitoring includes unsent payload bytes queued in Swift and in libsrt.
+Each connection can queue up to 64 MiB of unsent payload in Swift. If a new write
+would exceed this limit, the connection closes to prevent unbounded queue growth.
 
 ### Session
 ```swift

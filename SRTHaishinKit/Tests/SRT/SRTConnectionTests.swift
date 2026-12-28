@@ -22,7 +22,7 @@ import libsrt
     }
 
     @Test func streamid_success() async throws {
-        try await withListener("srt://:10000?streamid=test") { connection, accepting in
+        try await withListener("srt://:10000?streamid=test") { connection, accepting, _ in
             try await connection.connect(URL(string: "srt://127.0.0.1:10000?streamid=test&conntimeo=1000"))
             try await accepting.value
             #expect(await connection.connected)
@@ -36,7 +36,7 @@ import libsrt
         try await connection.setSocketOption(.init(name: .sndbuf, value: "3000000"))
         let set = try await connection.getSocketOption(.sndbuf)?.intValue ?? 0
         #expect(abs(set - 3_000_000) < 1500)
-        try await withListener("srt://:10003") { connection, accepting in
+        try await withListener("srt://:10003") { connection, accepting, _ in
             try await connection.connect(URL(string: "srt://127.0.0.1:10003?sndbuf=3000000&rcvbuf=3000000&ipttl=32&conntimeo=1000"))
             try await accepting.value
             let sent = try await connection.getSocketOption(.sndbuf)?.intValue ?? 0
@@ -48,7 +48,7 @@ import libsrt
     }
 
     @Test func rejectsMismatchedPassphrase() async throws {
-        try await withListener("srt://:10001?passphrase=listener-password") { connection, _ in
+        try await withListener("srt://:10001?passphrase=listener-password") { connection, _, _ in
             await #expect(throws: SRTConnection.Error.self) {
                 try await connection.connect(URL(string: "srt://127.0.0.1:10001?passphrase=different-password&conntimeo=1000"))
             }
@@ -56,12 +56,66 @@ import libsrt
         }
     }
 
+    @Test func idlePeerDisconnectAndReconnect() async throws {
+        let connection = SRTConnection()
+        try await withListener("srt://:10014?mode=listener&adapter=127.0.0.1&rcvtimeo=1000", connection: connection) { connection, accepting, listener in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10014?conntimeo=1000"))
+            try await accepting.value
+            try #require(await connection.connected)
+            try await Self.transferPacket(from: connection, to: listener)
+            // No read or write is pending. Only EPOLL_ERR can signal this disconnect.
+            await listener.close()
+            for _ in 0..<200 where await connection.connected {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(await !connection.connected)
+            #expect(await connection.uri == nil)
+        }
+        try await withListener("srt://:10015?mode=listener&adapter=127.0.0.1&rcvtimeo=1000", connection: connection) { connection, accepting, listener in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10015?conntimeo=1000&rcvtimeo=1000"))
+            try await accepting.value
+            try await Self.transferPacket(from: connection, to: listener)
+            try await Self.transferPacket(from: listener, to: connection)
+            #expect(await connection.connected)
+        }
+    }
+
+    @Test func stoppingPlaybackCancelsOnlyThePendingRead() async throws {
+        try await withListener("srt://:10016") { connection, accepting, _ in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10016?conntimeo=1000&rcvtimeo=500"))
+            try await accepting.value
+            let stream = SRTStream(connection: connection)
+            await stream.play()
+            try await Task.sleep(for: .milliseconds(50))
+            async let first: Void = stream.close()
+            async let second: Void = stream.close()
+            _ = await (first, second)
+            #expect(await stream.readyState == .idle)
+            // A read left on the socket would now time out and disconnect.
+            try await Task.sleep(for: .milliseconds(550))
+            try #require(await connection.connected)
+            await stream.play()
+            #expect(await stream.readyState == .playing)
+            await connection.close()
+            #expect(await stream.readyState == .idle)
+        }
+    }
+
+    private static func transferPacket(from sender: SRTConnection, to receiver: SRTConnection) async throws {
+        let inputs = try #require(await receiver.inputs)
+        var iterator = inputs.makeAsyncIterator()
+        let packet = Data([1, 2, 3])
+        await sender.send(packet)
+        let received = await iterator.next()
+        try #require(received == packet)
+    }
+
     private func withListener(
         _ uri: String,
-        operation: (SRTConnection, Task<Void, any Error>) async throws -> Void
+        connection: SRTConnection = SRTConnection(),
+        operation: (SRTConnection, Task<Void, any Error>, SRTConnection) async throws -> Void
     ) async throws {
         let listener = SRTConnection()
-        let connection = SRTConnection()
         let accepting = Task { try await listener.connect(URL(string: uri)) }
         do {
             // Wait for bind/listen before starting the caller, without blocking an executor thread.
@@ -69,7 +123,7 @@ import libsrt
                 try await Task.sleep(for: .milliseconds(10))
             }
             try #require(await listener.uri != nil)
-            try await operation(connection, accepting)
+            try await operation(connection, accepting, listener)
         } catch {
             await connection.close()
             await listener.close()

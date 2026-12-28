@@ -28,13 +28,14 @@ public actor SRTConnection: NetworkConnection {
     /// Reading this property returns the cached snapshot; it does not request a new measurement.
     public var performanceData: SRTPerformanceData? {
         get async {
-            return await socket?.performanceData
+            return await socket.performanceData
         }
     }
 
-    private var socket: SRTSocket?
+    private var socket: SRTSocket
     private var streams: [SRTStream] = []
-    private var listener: SRTSocket?
+    private var connecting = false
+    private var closeTask: Task<Void, Never>?
     private var networkMonitor: NetworkMonitor?
 
     /// Creates a connection and initializes the SRT library.
@@ -44,8 +45,16 @@ public actor SRTConnection: NetworkConnection {
     }
 
     deinit {
-        streams.removeAll()
-        srt_cleanup()
+        // Keep the runtime alive until epoll and any suspended I/O have been retired.
+        Task { [networkMonitor, streams, socket] in
+            await networkMonitor?.stopRunning()
+            for stream in streams {
+                await stream.close()
+            }
+            await socket.stopRunning()
+            // The final cleanup joins libsrt's garbage collector.
+            DispatchQueue.global().async { srt_cleanup() }
+        }
     }
 
     /// Reads an option from the current socket.
@@ -54,28 +63,30 @@ public actor SRTConnection: NetworkConnection {
     /// - Returns: The option value, or `nil` if no socket exists.
     /// - Throws: `SRTSocketOption.Error.invalidOption` if the library cannot read the option.
     public func getSocketOption(_ name: SRTSocketOption.Name) async throws -> SRTSocketOption? {
-        try await socket?.getSocketOption(name)
+        try await socket.getSocketOption(name)
     }
 
     /// Applies an option to the current socket.
     ///
     /// Before connecting, this method accepts `.preBind` and `.pre` options. After connecting,
-    /// it accepts only `.post` options.
+    /// it accepts only `.post` options. Synchronous sending and receiving cannot be enabled.
+    /// Changes to `.sndtimeo` or `.rcvtimeo` apply to subsequent waits.
     ///
     /// - Parameter option: The option and value to apply.
     /// - Throws: `Error.invalidState` if the option is not allowed in the current state,
-    ///   or `SRTSocketOption.Error.invalidOption` if the library rejects the option.
+    ///   or `SRTSocketOption.Error.invalidOption` if the option enables synchronous I/O or the library rejects it.
     public func setSocketOption(_ option: SRTSocketOption) async throws {
+        guard !connecting, closeTask == nil else { throw Error.invalidState }
         if connected {
             guard option.name.restriction == .post else {
                 throw Error.invalidState
             }
-            try await socket?.setSocketOption(option)
+            try await socket.setSocketOption(option)
         } else {
             guard option.name.restriction == .pre || option.name.restriction == .preBind else {
                 throw Error.invalidState
             }
-            try await socket?.setSocketOption(option)
+            try await socket.setSocketOption(option)
         }
     }
 
@@ -85,6 +96,10 @@ public actor SRTConnection: NetworkConnection {
     /// - `srt://192.168.1.1:9000?mode=caller` connects to the specified peer.
     /// - `srt://:9000?mode=listener` waits for a peer on the specified port.
     ///
+    /// Connected sockets use nonblocking I/O, overriding `sndsyn` and `rcvsyn` in the URL.
+    /// A send or receive timeout closes the connection, as does exceeding the 64 MiB
+    /// queue limit for unsent payload in Swift.
+    ///
     /// - Parameter uri: The SRT endpoint URL.
     /// - Throws: `Error.unsupportedUri` for an invalid URL, `Error.failedToConnect`
     ///   for an SRT rejection, or `Error.invalidState` for other setup failures.
@@ -92,93 +107,111 @@ public actor SRTConnection: NetworkConnection {
         guard let url = SRTSocketURL(uri) else {
             throw Error.unsupportedUri(uri)
         }
+        guard !connecting, closeTask == nil, self.uri == nil else {
+            throw Error.invalidState
+        }
+        let initial = socket
+        connecting = true
+        defer { connecting = false }
         do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Swift.Error>) in
-                Task {
-                    do {
-                        try await socket?.open(url)
-                        self.uri = uri
-                        switch url.mode {
-                        case .caller:
-                            break
-                        case .listener:
-                            listener = socket
-                            socket = try await listener?.accept(url.options)
-                            await listener?.stopRunning()
-                            listener = nil
-                        case .rendezvous:
-                            break
-                        }
-                        connected = await socket?.status == .connected
-                        continuation.resume()
-                    } catch {
-                        socket = SRTSocket()
-                        continuation.resume(throwing: error)
-                    }
+            try await initial.open(url)
+            guard socket === initial, closeTask == nil else { throw Error.invalidState }
+            self.uri = uri
+            if url.mode == .listener {
+                let accepted = try await initial.accept(url.options)
+                guard closeTask == nil, socket === initial else {
+                    await accepted.stopRunning()
+                    throw Error.invalidState
+                }
+                socket = accepted
+                await initial.stopRunning()
+            }
+            let active = socket
+            guard await active.attach(self), socket === active, closeTask == nil else {
+                throw Error.invalidState
+            }
+            let monitor = NetworkMonitor(active)
+            let events = await monitor.event
+            await monitor.startRunning()
+            guard socket === active, closeTask == nil else {
+                await monitor.stopRunning()
+                throw Error.invalidState
+            }
+            networkMonitor = monitor
+            connected = true
+            Task { [weak self] in
+                for await event in events {
+                    await self?.dispatch(event, from: active)
                 }
             }
-            Task {
-                guard let socket else {
-                    return
-                }
-                let networkMonitor = await socket.makeNetworkMonitor()
-                self.networkMonitor = networkMonitor
-                await networkMonitor.startRunning()
-                for await event in await networkMonitor.event {
-                    for stream in streams {
-                        await stream.dispatch(event)
-                    }
-                }
+        } catch {
+            if closeTask == nil, self.uri != nil || socket === initial {
+                self.uri = nil
+                let failed = socket
+                socket = SRTSocket()
+                await failed.stopRunning()
             }
-        } catch let error as SRTSocket.Error {
+            guard let error = error as? SRTSocket.Error else {
+                throw Error.invalidState
+            }
             switch error {
             case .rejected(let reason):
                 throw Error.failedToConnect(reason)
             default:
                 throw Error.invalidState
             }
-        } catch {
-            throw Error.invalidState
         }
     }
 
     /// Closes the connection and its streams, stops network monitoring, and resets the socket.
     public func close() async {
-        guard uri != nil else {
+        if let closeTask {
+            await closeTask.value
             return
         }
+        guard uri != nil || connecting else { return }
+        let task = Task { await finishClosing() }
+        closeTask = task
+        await task.value
+    }
+
+    private func finishClosing() async {
+        defer { closeTask = nil }
         await networkMonitor?.stopRunning()
         networkMonitor = nil
         for stream in streams {
             await stream.close()
         }
-        await socket?.stopRunning()
-        socket = nil
-        await listener?.stopRunning()
-        listener = nil
+        await socket.stopRunning()
         uri = nil
         connected = false
         socket = SRTSocket()
     }
 
-    func send(_ data: Data) async {
-        do {
-            try await socket?.send(data)
-        } catch {
-            await close()
+    private func dispatch(_ event: NetworkMonitorEvent, from source: SRTSocket) async {
+        for stream in streams {
+            guard socket === source, closeTask == nil else { return }
+            await stream.dispatch(event)
         }
     }
 
-    func recv() {
-        Task {
-            guard let socket else {
-                return
-            }
-            for await data in await socket.inputs {
-                await streams.first?.doInput(data)
-            }
-            await close()
+    func socketDidClose(_ source: SRTSocket) async {
+        guard socket === source, closeTask == nil else { return }
+        await close()
+    }
+
+    func send(_ data: Data) async {
+        guard connected, closeTask == nil, !Task.isCancelled else { return }
+        let active = socket
+        do {
+            try await active.send(data)
+        } catch {
+            await socketDidClose(active)
         }
+    }
+
+    var inputs: AsyncStream<Data>? {
+        connected && closeTask == nil ? socket.inputs : nil
     }
 
     func addStream(_ stream: SRTStream) {

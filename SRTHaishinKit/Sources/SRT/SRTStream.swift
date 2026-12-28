@@ -25,7 +25,7 @@ public actor SRTStream {
     ///   while a playback request or playback is active.
     public func setBufferTime(_ seconds: TimeInterval) async throws {
         guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
-        guard readyState != .play, readyState != .playing else { throw Error.invalidState }
+        guard playRequest == nil, readyState != .play, readyState != .playing else { throw Error.invalidState }
         bufferTime = seconds
     }
 
@@ -50,6 +50,10 @@ public actor SRTStream {
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
     private weak var connection: SRTConnection?
+    private var sendTask: Task<Void, Never>?
+    private var playRequest: UUID?
+    private var stoppingPlayback: Task<Void, Never>?
+    private var playbackTasks: [Task<Void, Never>] = []
 
     /// Errors that can occur when configuring the stream.
     public enum Error: Swift.Error {
@@ -81,9 +85,6 @@ public actor SRTStream {
     /// - Parameter name: Pass `nil` to stop active publishing. A non-`nil` value starts
     ///   publishing; the string itself is not used as a stream name.
     public func publish(_ name: String? = "") async {
-        guard let connection, await connection.connected else {
-            return
-        }
         guard name != nil else {
             switch readyState {
             case .publishing:
@@ -93,6 +94,7 @@ public actor SRTStream {
             }
             return
         }
+        guard let connection, await connection.connected, readyState == .idle, playRequest == nil else { return }
         readyState = .publishing
         outgoing.startRunning()
         if outgoing.videoInputFormat != nil {
@@ -119,8 +121,10 @@ public actor SRTStream {
                 outgoing.append(video: buffer)
             }
         }
-        Task {
-            for await data in writer.output {
+        let output = writer.output
+        sendTask = Task { [weak connection] in
+            for await data in output {
+                guard !Task.isCancelled, let connection else { break }
                 await connection.send(data)
             }
         }
@@ -133,43 +137,68 @@ public actor SRTStream {
     /// - Parameter name: Pass `nil` to stop active playback. A non-`nil` value starts
     ///   playback; the string itself is not used as a stream name.
     public func play(_ name: String? = "") async {
-        guard let connection, await connection.connected else {
-            return
-        }
         guard name != nil else {
-            switch readyState {
-            case .playing:
-                await close()
-            default:
-                break
-            }
+            playRequest = nil
+            if readyState == .playing { await close() }
             return
         }
+        guard let connection, readyState == .idle, playRequest == nil else { return }
+        let request = UUID()
+        playRequest = request
+        let inputs = await connection.inputs
+        guard playRequest == request else { return }
+        playRequest = nil
+        guard let inputs else { return }
         let playbackBufferTime = bufferTime
         readyState = .playing
-        await connection.recv()
-        guard readyState == .playing else { return }
-        Task { [playbackBufferTime] in
-            guard readyState == .playing else { return }
-            await incoming.startRunning(bufferTime: playbackBufferTime)
-            for await buffer in reader.output {
-                await incoming.append(buffer.1)
+        let output = reader.output
+        playbackTasks = [
+            Task {
+                for await data in inputs {
+                    guard !Task.isCancelled else { break }
+                    _ = reader.read(data)
+                }
+            },
+            Task {
+                guard !Task.isCancelled else { return }
+                await incoming.startRunning(bufferTime: playbackBufferTime)
+                for await buffer in output {
+                    guard !Task.isCancelled else { break }
+                    await incoming.append(buffer.1)
+                }
             }
-        }
+        ]
     }
 
     /// Stops publishing or playback, clears media buffers, and returns to the idle state.
     ///
     /// The associated SRT connection remains open.
     public func close() async {
-        guard readyState != .idle else {
+        playRequest = nil
+        if let stoppingPlayback {
+            await stoppingPlayback.value
             return
         }
+        guard readyState != .idle else { return }
+        sendTask?.cancel()
+        sendTask = nil
+        playbackTasks.forEach { $0.cancel() }
         writer.clear()
         reader.clear()
         outgoing.stopRunning()
-        Task { await incoming.stopRunning() }
-        readyState = .idle
+        guard !playbackTasks.isEmpty else {
+            readyState = .idle
+            return
+        }
+        let stop = Task {
+            for task in playbackTasks { await task.value }
+            playbackTasks.removeAll()
+            await incoming.stopRunning()
+            readyState = .idle
+            stoppingPlayback = nil
+        }
+        stoppingPlayback = stop
+        await stop.value
     }
 
     /// Sets the media types included in the outgoing transport stream.
@@ -181,10 +210,6 @@ public actor SRTStream {
     /// - Parameter expectedMedias: The media types the transport stream should contain.
     public func setExpectedMedias(_ expectedMedias: Set<AVMediaType>) {
         writer.expectedMedias = expectedMedias
-    }
-
-    func doInput(_ data: Data) {
-        _ = reader.read(data)
     }
 }
 
