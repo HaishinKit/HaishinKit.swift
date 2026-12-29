@@ -153,12 +153,13 @@ import VideoToolbox
     // Hosted runners may advertise AV1 hardware support without exposing a usable decoder.
     // Keep parsing/capability tests in CI; exercise real decoding on a physical host.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] != "true" && VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1), "Requires a physical host with an AV1 hardware decoder"), arguments: [false, true], [false, true])
-    func decodesRealFramesWithVideoToolbox(tenBit: Bool, inBandConfiguration: Bool) async throws {
+    func decodesRealFramesWithVideoToolbox(tenBit: Bool, inBandConfiguration: Bool) throws {
         let configuration = Data((tenBit ? sequence10 : sequence).dropFirst(5))
         let record = try #require(AV1DecoderConfigurationRecord(data: inBandConfiguration ? Data(configuration.prefix(4)) : configuration))
         let format = try #require(record.makeFormatDescription(inBand: Data((tenBit ? keyframe10 : keyframe).dropFirst(5))))
         let codec = VideoToolboxCodec()
-        let output = codec.outputStream
+        let output = RTMPVideoToolboxTestOutput()
+        codec.setOutput { output.append($0) }
         codec.startRunning()
         defer { codec.stopRunning() }
         let packets = tenBit ? [keyframe10] : [keyframe, interframe]
@@ -169,9 +170,7 @@ import VideoToolbox
         let session = try #require(codec.session) as! VTDecompressionSession
         #expect(VTDecompressionSessionFinishDelayedFrames(session) == noErr)
         #expect(VTDecompressionSessionWaitForAsynchronousFrames(session) == noErr)
-        codec.stopRunning()
-        var frames: [CMSampleBuffer] = []
-        for await frame in output { frames.append(frame) }
+        let frames = output.snapshot
         #expect(frames.count == packets.count)
         let image = try #require(frames.first?.imageBuffer)
         #expect(image.width == 64)

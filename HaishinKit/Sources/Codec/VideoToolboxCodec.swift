@@ -29,15 +29,9 @@ final class VideoToolboxCodec {
         }
     }
     var passthrough = true
-    var outputStream: AsyncStream<CMSampleBuffer> {
-        AsyncStream { continuation in
-            self.continuation = continuation
-        }
-    }
     var frameInterval = VideoToolboxCodec.frameInterval
     private var startedAt: CMTime = .zero
-    private var externalOutput: VideoCodecOutputHandler?
-    private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
+    private var currentOutput: VideoCodecOutputHandler?
     private var invalidateSession = true
     private var presentationTimeStamp: CMTime = .zero
     private(set) var isRunning = false
@@ -58,7 +52,7 @@ final class VideoToolboxCodec {
     }
     private(set) var outputFormat: CMFormatDescription?
 
-    func setOutput(_ output: @escaping VideoCodecOutputHandler) { externalOutput = output }
+    func setOutput(_ output: @escaping VideoCodecOutputHandler) { currentOutput = output }
 
     func append(_ sampleBuffer: CMSampleBuffer) {
         guard isRunning else {
@@ -87,12 +81,6 @@ final class VideoToolboxCodec {
         } catch {
             logger.warn(error)
         }
-    }
-
-    private var currentOutput: VideoCodecOutputHandler? {
-        if let externalOutput { return externalOutput }
-        guard let continuation else { return nil }
-        return { continuation.yield($0) }
     }
 
     func makeImageBufferAttributes(_ mode: VTSessionMode) -> [NSString: AnyObject]? {
@@ -213,8 +201,7 @@ extension VideoToolboxCodec: Runner {
         inputFormat = nil
         outputFormat = nil
         presentationTimeStamp = .zero
-        externalOutput = nil
-        continuation?.finish()
+        currentOutput = nil
         startedAt = .zero
         #if os(iOS) || os(tvOS) || os(visionOS)
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)

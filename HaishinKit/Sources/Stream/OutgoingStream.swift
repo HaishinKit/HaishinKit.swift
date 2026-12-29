@@ -7,7 +7,7 @@ package final class OutgoingStream {
 
     /// The asynchronous sequence for audio output.
     package var audioOutputStream: AsyncStream<(AVAudioBuffer, AVAudioTime)> {
-        return audioCodec.outputStream
+        return outputs.audioStream(for: audioCodec)
     }
 
     /// Specifies the audio compression properties.
@@ -25,7 +25,7 @@ package final class OutgoingStream {
 
     /// The asynchronous sequence for video output.
     package var videoOutputStream: AsyncStream<CMSampleBuffer> {
-        return videoCodec.outputStream
+        return outputs.videoStream(for: videoCodec)
     }
 
     /// Specifies the video compression properties.
@@ -62,6 +62,7 @@ package final class OutgoingStream {
 
     private var audioCodec = AudioCodec()
     private var videoCodec = VideoCodec()
+    private var outputs = CodecOutputStreams()
     private var videoInputContinuation: AsyncStream<CMSampleBuffer>.Continuation? {
         didSet {
             oldValue?.finish()
@@ -116,6 +117,7 @@ extension OutgoingStream: Runner {
         isRunning = false
         videoCodec.stopRunning()
         audioCodec.stopRunning()
+        outputs.finish()
         videoInputContinuation = nil
     }
 }

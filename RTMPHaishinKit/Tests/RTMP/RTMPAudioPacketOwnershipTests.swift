@@ -4,8 +4,21 @@ import Testing
 @testable import RTMPHaishinKit
 
 @Suite struct RTMPAudioPacketOwnershipTests {
+    private final class EncoderOutput: AudioCodecDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        private var messages: [RTMPAudioMessage] = []
+
+        var snapshot: [RTMPAudioMessage] { lock.withLock { messages } }
+
+        func audioCodec(didOutput buffer: AVAudioBuffer, when: AVAudioTime) {
+            guard let buffer = buffer as? AVAudioCompressedBuffer,
+                  let message = RTMPAudioMessage(streamId: 0, timestamp: 21, audioBuffer: buffer) else { return }
+            lock.withLock { messages.append(message) }
+        }
+    }
+
     @Test func queuedAudioPacketsDecodeLikeSequentialDelivery() async throws {
-        let encoded = try await encodeAudio()
+        let encoded = try encodeAudio()
         let format = try #require(encoded.0)
         let messages = encoded.1
         try #require(messages.count > 8)
@@ -41,20 +54,13 @@ import Testing
         try await stop(batch)
     }
 
-    private func encodeAudio() async throws -> (CMFormatDescription?, [RTMPAudioMessage]) {
+    private func encodeAudio() throws -> (CMFormatDescription?, [RTMPAudioMessage]) {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
         let encoder = AudioCodec()
         encoder.settings = AudioCodecSettings(bitRate: 128_000, sampleRate: 48_000, format: .aac)
+        let output = EncoderOutput()
+        encoder.delegate = output
         encoder.startRunning()
-        let output = encoder.outputStream
-        let reader = Task { () -> [RTMPAudioMessage] in
-            var messages: [RTMPAudioMessage] = []
-            for await (buffer, _) in output {
-                if let buffer = buffer as? AVAudioCompressedBuffer,
-                   let message = RTMPAudioMessage(streamId: 0, timestamp: 21, audioBuffer: buffer) { messages.append(message) }
-            }
-            return messages
-        }
         for frame in 0..<32 {
             let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
             buffer.frameLength = 1024
@@ -68,7 +74,7 @@ import Testing
         }
         let description = encoder.outputFormat?.formatDescription
         encoder.stopRunning()
-        return (description, await reader.value)
+        return (description, output.snapshot)
     }
 
     private func start(_ stream: RTMPStream, output: RTMPAudioPacketTestOutput) async throws {

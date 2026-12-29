@@ -1,25 +1,46 @@
 import CoreMedia
 import Foundation
 
-/// Callback-safe output lifetime and optional encoder counters owned by VideoCodec. A new context captures a new counter,
-/// so late callbacks retain the old, invalidated storage instead of touching current totals.
+/// Serializes native callbacks across codec replacements without holding a lock
+/// during delegate calls. Each handler belongs to exactly one generation.
 final class VideoCodecOutputContext: @unchecked Sendable {
-    private let lock = NSLock()
-    private var active = true
-    private let operation: VideoCodecOperation
-    private var statistics: VideoCodecOutputStatistics?
-
-    init(generation: Int64, operation: VideoCodecOperation) {
-        self.operation = operation
-        statistics = operation == .encode ? .init(generation: generation, totalBytes: 0, totalOutputBuffers: 0) : nil
+    private struct Pending {
+        let generation: Int64
+        let sample: CMSampleBuffer
+        weak var delegate: (any VideoCodecDelegate)?
     }
 
-    var snapshot: VideoCodecOutputStatistics? { lock.withLock { active ? statistics : nil } }
-    func invalidate() { lock.withLock { active = false } }
+    private let lock = NSLock()
+    private var generation: Int64?
+    private var statistics: VideoCodecOutputStatistics?
+    private var delivering = false
+    private var pending: [Pending] = []
 
-    // Only the manager-owned continuation is invoked under the lock, never a user callback.
-    // Reset and enqueue are ordered so an invalidated context cannot enqueue into its replacement.
-    func emit(_ sample: CMSampleBuffer, to output: AsyncStream<CMSampleBuffer>.Continuation) {
+    var snapshot: VideoCodecOutputStatistics? { lock.withLock { statistics } }
+
+    func makeHandler(generation: Int64, operation: VideoCodecOperation, delegate: any VideoCodecDelegate) -> VideoCodecOutputHandler {
+        lock.withLock {
+            self.generation = generation
+            statistics = operation == .encode ? .init(generation: generation, totalBytes: 0, totalOutputBuffers: 0) : nil
+        }
+        return { [weak delegate] sample in
+            guard let delegate else { return }
+            self.emit(sample, generation: generation, operation: operation, to: delegate)
+        }
+    }
+
+    func invalidate() {
+        // Releasing a sample may invoke a custom block buffer deallocator.
+        var discarded: [Pending] = []
+        lock.withLock {
+            generation = nil
+            statistics = nil
+            swap(&pending, &discarded)
+        }
+        withExtendedLifetime(discarded) {}
+    }
+
+    private func emit(_ sample: CMSampleBuffer, generation: Int64, operation: VideoCodecOperation, to delegate: any VideoCodecDelegate) {
         guard let format = sample.formatDescription, format.mediaType == .video else { return }
         let bytes: Int
         if operation == .encode {
@@ -30,11 +51,38 @@ final class VideoCodecOutputContext: @unchecked Sendable {
             guard sample.imageBuffer != nil else { return }
             bytes = 0
         }
-        lock.withLock {
-            guard active else { return }
+
+        // Only overlapping or reentrant callbacks need buffering. A replacement
+        // waits behind an in-flight delivery, even after the old handler is invalid.
+        let shouldDeliver = lock.withLock {
+            guard self.generation == generation else { return false }
             statistics?.totalBytes += Int64(bytes)
             statistics?.totalOutputBuffers += 1
-            output.yield(sample)
+            guard !delivering else {
+                pending.append(Pending(generation: generation, sample: sample, delegate: delegate))
+                return false
+            }
+            delivering = true
+            return true
+        }
+        guard shouldDeliver else { return }
+        delegate.videoCodec(didOutput: sample)
+        while let batch = takePending() {
+            for next in batch {
+                guard lock.withLock({ self.generation == next.generation }) else { continue }
+                next.delegate?.videoCodec(didOutput: next.sample)
+            }
+        }
+    }
+
+    private func takePending() -> [Pending]? {
+        lock.withLock {
+            guard !pending.isEmpty else {
+                delivering = false
+                return nil
+            }
+            defer { pending = [] }
+            return pending
         }
     }
 }

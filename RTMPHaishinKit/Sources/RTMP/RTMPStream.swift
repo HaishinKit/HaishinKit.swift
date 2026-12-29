@@ -444,18 +444,18 @@ public actor RTMPStream {
                 try? send("@setDataFrame", arguments: "onMetaData", metadata)
             }
             outgoing.startRunning()
-            Task {
-                for await audio in outgoing.audioOutputStream {
+            Task { [audioOutput = outgoing.audioOutputStream] in
+                for await audio in audioOutput {
                     append(audio.0, when: audio.1)
                 }
             }
-            Task {
-                for await video in outgoing.videoOutputStream {
+            Task { [videoOutput = outgoing.videoOutputStream] in
+                for await video in videoOutput {
                     append(video)
                 }
             }
-            Task {
-                for await video in outgoing.videoInputStream {
+            Task { [videoInput = outgoing.videoInputStream] in
+                for await video in videoInput {
                     outgoing.append(video: video)
                 }
             }

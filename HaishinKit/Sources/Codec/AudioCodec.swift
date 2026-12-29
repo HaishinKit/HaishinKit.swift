@@ -1,5 +1,10 @@
 import AVFoundation
 
+/// Receives each buffer synchronously during append. The delegate may retain the buffer.
+protocol AudioCodecDelegate: AnyObject, Sendable {
+    func audioCodec(didOutput buffer: AVAudioBuffer, when: AVAudioTime)
+}
+
 /// The AudioCodec translate audio data to another format.
 /// - seealso: https://developer.apple.com/library/ios/technotes/tn2236/_index.html
 final class AudioCodec {
@@ -20,8 +25,7 @@ final class AudioCodec {
         return audioConverter?.outputFormat
     }
 
-    @AsyncStreamedFlow
-    var outputStream: AsyncStream<(AVAudioBuffer, AVAudioTime)>
+    weak var delegate: (any AudioCodecDelegate)?
 
     /// This instance is running to process(true) or not(false).
     private(set) var isRunning = false
@@ -47,6 +51,7 @@ final class AudioCodec {
     private var outputBuffers: [AVAudioBuffer] = []
     private var audioConverter: AVAudioConverter?
     private var inputBuffersCursor = AudioCodec.defaultInputBuffersCursor
+    private var runID: UInt64 = 0
 
     func append(_ sampleBuffer: CMSampleBuffer) {
         guard isRunning else {
@@ -57,6 +62,10 @@ final class AudioCodec {
             if let formatDescription = sampleBuffer.formatDescription, inputFormat?.formatDescription != formatDescription {
                 inputFormat = AVAudioFormat(cmAudioFormatDescription: formatDescription)
             }
+            guard let audioConverter else {
+                return
+            }
+            let runID = self.runID
             var offset = 0
             var presentationTimeStamp = sampleBuffer.presentationTimeStamp
             for i in 0..<sampleBuffer.numSamples {
@@ -71,6 +80,9 @@ final class AudioCodec {
                 if let blockBuffer = sampleBuffer.dataBuffer {
                     CMBlockBufferCopyDataBytes(blockBuffer, atOffset: offset + ADTSHeader.size, dataLength: byteCount, destination: buffer.data)
                     append(buffer, when: presentationTimeStamp.makeAudioTime())
+                    guard isRunning, self.runID == runID, self.audioConverter === audioConverter else {
+                        return
+                    }
                     presentationTimeStamp = presentationTimeStamp + CMTime(value: CMTimeValue(1024), timescale: sampleBuffer.presentationTimeStamp.timescale)
                     offset += sampleSize
                 }
@@ -85,6 +97,7 @@ final class AudioCodec {
         guard let audioConverter, isRunning else {
             return
         }
+        let runID = self.runID
         var error: NSError?
         if let audioBuffer = audioBuffer as? AVAudioPCMBuffer {
             ringBuffer?.append(audioBuffer, when: when)
@@ -120,13 +133,15 @@ final class AudioCodec {
             case .haveData:
                 if audioTime.hasAnchor {
                     audioTime.advanced(AVAudioFramePosition(audioConverter.outputFormat.streamDescription.pointee.mFramesPerPacket))
-                    _outputStream.yield((outputBuffer, audioTime.at))
-                } else {
-                    _outputStream.yield((outputBuffer, audioTime.at))
                 }
+                // Finish updating the cursor before a delegate can reenter the codec.
                 inputBuffersCursor += 1
                 if inputBuffersCursor == inputBuffers.count {
                     inputBuffersCursor = Self.defaultInputBuffersCursor
+                }
+                delegate?.audioCodec(didOutput: outputBuffer, when: audioTime.at)
+                guard isRunning, self.runID == runID, self.audioConverter === audioConverter else {
+                    return
                 }
             default:
                 releaseOutputBuffer(outputBuffer)
@@ -203,6 +218,7 @@ extension AudioCodec: Runner {
         audioTime.reset()
         ringBuffer?.reset()
         audioConverter?.reset()
+        runID &+= 1
         isRunning = true
     }
 
@@ -211,6 +227,5 @@ extension AudioCodec: Runner {
             return
         }
         isRunning = false
-        _outputStream.finish()
     }
 }

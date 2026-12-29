@@ -13,6 +13,7 @@ package final actor IncomingStream {
     private lazy var mediaLink = MediaLink()
     private lazy var audioCodec = AudioCodec()
     private lazy var videoCodec = VideoCodec()
+    private var outputs = CodecOutputStreams()
     private weak var stream: (any _Stream)?
     private var audioPlayerNode: AudioPlayerNode?
     private var bufferTime: TimeInterval = 0
@@ -67,6 +68,8 @@ extension IncomingStream: AsyncRunner {
             return
         }
         audioCodec.settings.format = .pcm
+        let videoOutput = outputs.videoStream(for: videoCodec)
+        let audioOutput = outputs.audioStream(for: audioCodec)
         videoCodec.startRunning()
         audioCodec.startRunning()
         isRunning = true
@@ -78,14 +81,14 @@ extension IncomingStream: AsyncRunner {
             }
         }
         Task {
-            for await video in videoCodec.outputStream {
+            for await video in videoOutput {
                 await mediaLink.enqueue(video)
             }
         }
         Task { [bufferTime] in
             await audioPlayerNode?.setBufferTime(bufferTime)
             await audioPlayerNode?.startRunning()
-            for await audio in audioCodec.outputStream {
+            for await audio in audioOutput {
                 await audioPlayerNode?.enqueue(audio.0, when: audio.1)
                 await stream?.didReceive(audio.0, when: audio.1)
             }
@@ -98,6 +101,7 @@ extension IncomingStream: AsyncRunner {
         }
         videoCodec.stopRunning()
         audioCodec.stopRunning()
+        outputs.finish()
         Task { await mediaLink.stopRunning() }
         Task { await audioPlayerNode?.stopRunning() }
         isRunning = false

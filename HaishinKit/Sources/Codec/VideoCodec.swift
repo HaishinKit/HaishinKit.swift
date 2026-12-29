@@ -1,33 +1,41 @@
 import AVFoundation
 
+/// Receives owned samples serially, possibly on a native callback thread.
+/// Return promptly and do not submit new input to the codec from this callback.
+protocol VideoCodecDelegate: AnyObject, Sendable {
+    func videoCodec(didOutput sampleBuffer: CMSampleBuffer)
+}
+
 /// Selects a strategy and owns its output measurements on the stream's serial executor.
 final class VideoCodec {
     private let legacy = VideoToolboxCodec()
     private var strategy: (any VideoCodecConvertible)?
     private var decodingCodec: VideoCodecType?
-    private var continuation: AsyncStream<CMSampleBuffer>.Continuation?
     private var running = false
     private var lastPresentationTime: CMTime?
-    private var outputContext: VideoCodecOutputContext?
+    private let outputContext = VideoCodecOutputContext()
     private var currentOutput: VideoCodecOutputHandler?
     private var nextGeneration: Int64 = 0
     private(set) var settings: VideoCodecSettings = .default
 
+    weak var delegate: (any VideoCodecDelegate)? {
+        didSet {
+            if oldValue !== delegate {
+                resetOutputContext()
+            }
+        }
+    }
+
     /// Atomic counters for the active encoding context; nil before input, during decoding, or after stop.
-    var encodingStatistics: VideoCodecOutputStatistics? { outputContext?.snapshot }
+    var encodingStatistics: VideoCodecOutputStatistics? { outputContext.snapshot }
     /// Compressed sample bytes emitted by the active context, before muxing/network submission.
     var totalBytes: Int64? { encodingStatistics?.totalBytes }
     /// Number of nonempty compressed video sample buffers emitted by the active context.
     var totalOutputBuffers: Int64? { encodingStatistics?.totalOutputBuffers }
 
-    deinit { outputContext?.invalidate(); continuation?.finish(); strategy?.invalidate() }
-
-    var outputStream: AsyncStream<CMSampleBuffer> {
-        AsyncStream { continuation in
-            self.continuation?.finish()
-            self.continuation = continuation
-            resetOutputContext()
-        }
+    deinit {
+        outputContext.invalidate()
+        strategy?.invalidate()
     }
 
     func configure(_ settings: VideoCodecSettings) throws {
@@ -63,7 +71,7 @@ final class VideoCodec {
     }
 
     func append(_ sample: CMSampleBuffer) {
-        guard running, let continuation else { return }
+        guard running, let delegate else { return }
         do {
             if sample.formatDescription?.isCompressed == true {
                 guard let format = sample.formatDescription else { throw VideoCodecError.invalidInput }
@@ -77,21 +85,26 @@ final class VideoCodec {
                     strategy = replacement
                     decodingCodec = type
                 }
-                try strategy?.convert(sample, output: outputHandler(for: .decode, continuation))
+                try strategy?.convert(sample, output: outputHandler(for: .decode, delegate))
             } else if settings.codec != nil {
                 if strategy == nil || decodingCodec != nil { try configure(settings) }
                 guard let strategy else { throw VideoCodecError.notRegistered }
                 if settings.frameInterval > 0, let lastPresentationTime,
                    sample.presentationTimeStamp.seconds - lastPresentationTime.seconds < settings.frameInterval { return }
-                try strategy.convert(sample, output: outputHandler(for: .encode, continuation))
-                lastPresentationTime = sample.presentationTimeStamp
+                let output = outputHandler(for: .encode, delegate)
+                let generation = nextGeneration
+                try strategy.convert(sample, output: output)
+                // A synchronous callback may have stopped or replaced the encoder.
+                if currentOutput != nil, generation == nextGeneration {
+                    lastPresentationTime = sample.presentationTimeStamp
+                }
             } else {
                 if decodingCodec != nil {
                     resetOutputContext()
                     strategy?.invalidate(); strategy = nil; decodingCodec = nil
                 }
                 legacy.startRunning()
-                legacy.setOutput(outputHandler(for: .encode, continuation))
+                legacy.setOutput(outputHandler(for: .encode, delegate))
                 legacy.append(sample)
             }
         } catch { logger.warn("Video codec conversion failed:", error) }
@@ -104,24 +117,18 @@ final class VideoCodec {
         resetOutputContext()
         strategy?.invalidate(); strategy = nil; decodingCodec = nil; lastPresentationTime = nil
         legacy.stopRunning()
-        continuation?.finish(); continuation = nil
     }
 
-    private func outputHandler(for operation: VideoCodecOperation, _ output: AsyncStream<CMSampleBuffer>.Continuation) -> VideoCodecOutputHandler {
+    private func outputHandler(for operation: VideoCodecOperation, _ delegate: any VideoCodecDelegate) -> VideoCodecOutputHandler {
         if let currentOutput { return currentOutput }
         nextGeneration += 1
-        let counter = VideoCodecOutputContext(generation: nextGeneration, operation: operation)
-        outputContext = counter
-        let handler: VideoCodecOutputHandler = { sample in
-            counter.emit(sample, to: output)
-        }
+        let handler = outputContext.makeHandler(generation: nextGeneration, operation: operation, delegate: delegate)
         currentOutput = handler
         return handler
     }
 
     private func resetOutputContext() {
-        outputContext?.invalidate()
-        outputContext = nil
+        outputContext.invalidate()
         currentOutput = nil
     }
 }
