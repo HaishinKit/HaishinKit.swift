@@ -119,7 +119,11 @@ final class AudioRingBuffer {
             reserveForMixing(frames: frames, sampleRate: inputFormat.sampleRate)
         }
         let capacity = Int(outputBuffer.frameLength)
-        guard !overflow, max(sample ?? 0, hostFrame ?? 0) <= Int64.max - Int64(frames) else { return }
+        // An overlapping timestamp does not undo PCM already accepted. Otherwise
+        // the following on-time buffer would introduce another gap.
+        let sampleStart = sample.map { max($0, nextSample ?? $0) }
+        let hostStart = hostFrame.map { max($0, nextHostFrame ?? $0) }
+        guard !overflow, max(sampleStart ?? 0, hostStart ?? 0) <= Int64.max - Int64(frames) else { return }
         // Insert silence after previously queued PCM. A non-draining monitor
         // or mixer bus must keep room for the actual input in its finite ring.
         var silence = drain == nil ? min(Int(gap), capacity - 1 - counts - frames) : Int(gap)
@@ -140,8 +144,8 @@ final class AudioRingBuffer {
             let count = min(frames - offset, Int(Self.numSamples))
             guard counts + count < capacity, write(offset, count) else { return }
             offset += count
-            nextSample = sample.map { $0 + Int64(offset) }
-            nextHostFrame = hostFrame.map { $0 + Int64(offset) }
+            nextSample = sampleStart.map { $0 + Int64(offset) }
+            nextHostFrame = hostStart.map { $0 + Int64(offset) }
             guard drain?() != false else { return }
         }
     }

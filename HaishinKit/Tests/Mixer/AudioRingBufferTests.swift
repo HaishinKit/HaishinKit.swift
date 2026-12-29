@@ -6,6 +6,27 @@ import Testing
 
 @Suite struct AudioRingBufferTests {
     @Test(arguments: [false, true])
+    func overlappingTimestampsDoNotMoveTheExpectedEndBackwards(hostOnly: Bool) throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let ring = try #require(AudioRingBuffer(format))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        pcm.frameLength = 1024
+        pcm.floatChannelData?.pointee.update(repeating: 1, count: 1024)
+        for position: Int64 in [0, 1023, 2048, 3071, 4096, 5123] {
+            let when = hostOnly ? AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: Double(position) / 48_000))
+                                : AVAudioTime(sampleTime: position, atRate: 48_000)
+            ring.append(pcm, when: when)
+        }
+        // Keep all six inputs, plus only the three frames actually missing at the end.
+        try #require(ring.counts == 6 * 1024 + 3)
+        let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(ring.counts)))
+        output.frameLength = output.frameCapacity
+        try #require(ring.render(output.frameLength, ioData: output.mutableAudioBufferList) == noErr)
+        let samples = try #require(output.floatChannelData?.pointee)
+        #expect((0..<Int(output.frameLength)).allSatisfy { samples[$0] == ((5120..<5123).contains($0) ? 0 : 1) })
+    }
+
+    @Test(arguments: [false, true])
     func partialPCMStaysBeforeGapsOnTheHostClock(drainAfterWrite: Bool) throws {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let ring = try #require(AudioRingBuffer(format, bufferCounts: 2))
