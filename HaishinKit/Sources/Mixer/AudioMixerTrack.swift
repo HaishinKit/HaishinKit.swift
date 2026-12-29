@@ -69,16 +69,8 @@ final class AudioMixerTrack<T: AudioMixerTrackDelegate> {
 
     func append(_ audioBuffer: AVAudioPCMBuffer, when: AVAudioTime) {
         inSourceFormat = audioBuffer.format.formatDescription
-        // A device's sample counter can start at zero while Core Media timestamps
-        // use the host clock. Align ring positions but preserve the callback clock.
-        var position = when.sampleTime
-        if when.isHostTimeValid {
-            let seconds = AVAudioTime.seconds(forHostTime: when.hostTime)
-            guard let frame = AVAudioFramePosition(exactly: (seconds * audioBuffer.format.sampleRate).rounded()) else { return }
-            position = frame
-        }
         audioTime.anchor(when, sampleRate: outputFormat.sampleRate)
-        ringBuffer?.append(audioBuffer, at: position, drain: resample)
+        ringBuffer?.append(audioBuffer, when: when, drain: resample)
     }
 
     @inline(__always)

@@ -18,7 +18,8 @@ final class AudioRingBuffer {
     private var head = 0
     private var tail = 0
     private var skip = 0
-    private var sampleTime: AVAudioFramePosition = 0
+    private var nextSample: AVAudioFramePosition?
+    private var nextHostFrame: AVAudioFramePosition?
     private let inputFormat: AVAudioFormat
     private let inputBuffer: AVAudioPCMBuffer
     private var outputBuffer: AVAudioPCMBuffer
@@ -74,7 +75,7 @@ final class AudioRingBuffer {
               let position = Int64(exactly: (sampleBuffer.presentationTimeStamp.seconds * inputFormat.sampleRate).rounded()) else { return }
         let flags = sampleBuffer.formatDescription?.audioStreamBasicDescription?.mFormatFlags ?? 0
         let swap = flags & kLinearPCMFormatFlagIsBigEndian != 0 && inputFormat.commonFormat == .pcmFormatInt16
-        append(frames: sampleBuffer.numSamples, at: position, drain: drain) { offset, count in
+        append(frames: sampleBuffer.numSamples, sample: nil, hostFrame: position, drain: drain) { offset, count in
             inputBuffer.frameLength = AVAudioFrameCount(count)
             guard CMSampleBufferCopyPCMDataIntoAudioBufferList(
                 sampleBuffer, at: Int32(offset), frameCount: Int32(count), into: inputBuffer.mutableAudioBufferList
@@ -91,37 +92,44 @@ final class AudioRingBuffer {
     }
 
     func append(_ buffer: AVAudioPCMBuffer, when: AVAudioTime, drain: (() -> Bool)? = nil) {
-        append(buffer, at: when.sampleTime, drain: drain)
-    }
-
-    func append(_ buffer: AVAudioPCMBuffer, at position: AVAudioFramePosition, drain: (() -> Bool)?) {
-        append(frames: Int(buffer.frameLength), at: position, drain: drain) { offset, count in
+        let sample = when.isSampleTimeValid ? when.sampleTime : nil
+        let hostFrame = when.isHostTimeValid
+            ? Int64(exactly: (AVAudioTime.seconds(forHostTime: when.hostTime) * inputFormat.sampleRate).rounded())
+            : nil
+        append(frames: Int(buffer.frameLength), sample: sample, hostFrame: hostFrame, drain: drain) { offset, count in
             write(buffer, offset: offset, count: count)
         }
     }
 
     // Convert between bounded writes. The converter may retain a partial packet
     // in the ring, and a delegate can stop the codec during a drain.
-    private func append(frames: Int, at position: AVAudioFramePosition, drain: (() -> Bool)?, write: (Int, Int) -> Bool) {
+    private func append(frames: Int, sample: Int64?, hostFrame: Int64?, drain: (() -> Bool)?, write: (Int, Int) -> Bool) {
         guard frames > 0 else { return }
-        if sampleTime == 0 {
-            sampleTime = position
+        // Device sample counters and Core Media host timestamps have independent
+        // origins. Use a clock shared by consecutive inputs or assume continuity.
+        let gap: Int64
+        let overflow: Bool
+        if let sample, let nextSample {
+            (gap, overflow) = sample.subtractingReportingOverflow(nextSample)
+        } else if let hostFrame, let nextHostFrame {
+            (gap, overflow) = hostFrame.subtractingReportingOverflow(nextHostFrame)
+        } else {
+            (gap, overflow) = (0, false)
         }
         if drain == nil, frames >= outputBuffer.frameLength {
             reserveForMixing(frames: frames, sampleRate: inputFormat.sampleRate)
         }
         let capacity = Int(outputBuffer.frameLength)
-        let (gap, overflow) = position.subtractingReportingOverflow(sampleTime)
-        guard !overflow, max(position, sampleTime) <= Int64.max - Int64(frames),
+        guard !overflow, max(sample ?? 0, hostFrame ?? 0) <= Int64.max - Int64(frames),
               gap <= Int64.max - Int64(capacity) else { return }
         skip = Int(max(gap, 0))
-        sampleTime += Int64(skip)
         var offset = 0
         while offset < frames {
             let count = min(frames - offset, Int(Self.numSamples))
             guard counts - skip + count < capacity, write(offset, count) else { return }
             offset += count
-            sampleTime += Int64(count)
+            nextSample = sample.map { $0 + Int64(offset) }
+            nextHostFrame = hostFrame.map { $0 + Int64(offset) }
             guard drain?() != false else { return }
         }
     }
@@ -181,6 +189,7 @@ final class AudioRingBuffer {
         head = 0
         tail = 0
         skip = 0
-        sampleTime = 0
+        nextSample = nil
+        nextHostFrame = nil
     }
 }

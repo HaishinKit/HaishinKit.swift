@@ -75,6 +75,22 @@ import Testing
         }
     }
 
+    @Test func deviceAndHostTimesOnlyMeasureGapsOnASharedClock() throws {
+        let mixer = AudioMixerBySingleTrack()
+        let result = Result()
+        mixer.delegate = result
+        let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
+        let host = AVAudioTime.hostTime(forSeconds: 1)
+        mixer.append(0, buffer: pcm, when: .init(sampleTime: 0, atRate: 48_000))
+        mixer.append(0, buffer: pcm, when: .init(hostTime: host, sampleTime: 1024, atRate: 48_000))
+        // The Core Media clock follows the host, with one packet genuinely missing.
+        let next = try #require(pcm.makeSampleBuffer(.init(sampleTime: 48_000 + 2048, atRate: 48_000)))
+        mixer.append(0, buffer: next)
+        mixer.append(0, buffer: pcm, when: .init(sampleTime: 4096, atRate: 48_000))
+        #expect(result.times.map(\.sampleTime) == [0, 1024, 2048, 3072, 4096])
+        #expect(result.outputs.map(isSilent) == [false, false, true, false, false])
+    }
+
     @Test func resamplingAdvancesOnTheOutputClock() throws {
         let mixer = AudioMixerBySingleTrack()
         let result = Result()

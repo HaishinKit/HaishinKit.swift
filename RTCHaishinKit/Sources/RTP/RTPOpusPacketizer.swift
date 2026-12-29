@@ -4,6 +4,7 @@ import Foundation
 import HaishinKit
 
 private let kRTPOpusPacketizer_sampleRate = 48000.0
+private let kRTPOpusPacketizer_framesPerPacket = AVAudioFrameCount(kRTPOpusPacketizer_sampleRate * 0.02)
 
 final class RTPOpusPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     let ssrc: UInt32
@@ -32,6 +33,11 @@ final class RTPOpusPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     }
 
     func append(_ buffer: AVAudioCompressedBuffer, when: AVAudioTime, lambda: (RTPPacket) -> Void) {
+        // Opus RTP timestamps always use 48 kHz, including for lower encoder rates.
+        let variableFrames = buffer.packetCount > 0 ? buffer.packetDescriptions?.pointee.mVariableFramesInPacket ?? 0 : 0
+        let frames = variableFrames > 0 ? variableFrames : buffer.format.streamDescription.pointee.mFramesPerPacket
+        let duration = UInt32(exactly: (Double(frames) * kRTPOpusPacketizer_sampleRate / buffer.format.sampleRate).rounded()) ?? 0
+        guard let value = timestamp.convert(when, duration: duration > 0 ? duration : kRTPOpusPacketizer_framesPerPacket) else { return }
         lambda(RTPPacket(
             version: RTPPacket.version,
             padding: false,
@@ -40,7 +46,7 @@ final class RTPOpusPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
             marker: true,
             payloadType: payloadType,
             sequenceNumber: sequenceNumber,
-            timestamp: timestamp.convert(when),
+            timestamp: value,
             ssrc: ssrc,
             payload: Data(
                 bytes: buffer.data.assumingMemoryBound(to: UInt8.self),
@@ -65,13 +71,12 @@ final class RTPOpusPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
 
     package func makeFormatDescription() -> CMFormatDescription? {
         var formatDescription: CMAudioFormatDescription?
-        let framesPerPacket = AVAudioFrameCount(kRTPOpusPacketizer_sampleRate * 0.02)
         var audioStreamBasicDescription = AudioStreamBasicDescription(
             mSampleRate: kRTPOpusPacketizer_sampleRate,
             mFormatID: kAudioFormatOpus,
             mFormatFlags: 0,
             mBytesPerPacket: 0,
-            mFramesPerPacket: framesPerPacket,
+            mFramesPerPacket: kRTPOpusPacketizer_framesPerPacket,
             mBytesPerFrame: 0,
             mChannelsPerFrame: formatParameter.stereo == true ? 2 : 1,
             mBitsPerChannel: 0,
