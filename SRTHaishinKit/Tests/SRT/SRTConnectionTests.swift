@@ -104,6 +104,35 @@ extension SRTConnection {
         #expect(values == [.closed])
     }
 
+    @Test(arguments: [StreamSessionMode.publish, .playback])
+    func releasingConnectionStopsAnActiveStream(_ mode: StreamSessionMode) async throws {
+        let port = mode == .publish ? 10032 : 10033
+        try await withListener("srt://:\(port)") { _, accepting, listener in
+            let statuses = await listener.status
+            let stream: SRTStream
+            do {
+                let owner = SRTConnection()
+                try await owner.connect(URL(string: "srt://127.0.0.1:\(port)?conntimeo=1000"))
+                try await accepting.value
+                stream = SRTStream(connection: owner)
+                switch mode {
+                case .publish:
+                    await stream.setExpectedMedias([.video])
+                    await stream.publish()
+                    try #require(await stream.readyState == .publishing)
+                case .playback:
+                    await stream.play()
+                    try #require(await stream.readyState == .playing)
+                }
+                try #require(await owner.connected)
+            }
+            // The connection stops its streams before closing the socket.
+            let values = await statuses.collect { $0.last == .closed }
+            try #require(values.last == .closed)
+            #expect(await stream.readyState == .idle)
+        }
+    }
+
     @Test func independentStatusSubscribersStartWithTheCurrentState() async throws {
         try await withListener("srt://:10029") { connection, accepting, listener in
             let first = await listener.status

@@ -52,6 +52,10 @@ public actor SRTStream {
 
     /// Creates a stream associated with an SRT connection.
     ///
+    /// The stream holds a weak reference to the connection. Keep a strong reference
+    /// to the connection for the duration of publishing or playback. Releasing its
+    /// last strong reference stops the stream asynchronously.
+    ///
     /// - Parameter connection: The connection used to send or receive media.
     public init(connection: SRTConnection) {
         self.connection = connection

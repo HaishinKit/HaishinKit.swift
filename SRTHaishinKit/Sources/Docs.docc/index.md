@@ -27,6 +27,10 @@ await SRTLogger.shared.setLevel(.debug)
 ```
 
 ### Publish
+
+Keep the ``SRTConnection`` in a property of the publisher for the entire broadcast.
+The stream holds the connection weakly.
+
 ```swift
 let mixer = MediaMixer()
 let connection = SRTConnection()
@@ -67,6 +71,10 @@ Task {
 ```
 
 ### Playback
+
+Keep a strong reference to the ``SRTConnection`` in the player until playback ends.
+Releasing the connection stops playback even if the player still holds the stream.
+
 ```swift
 let connection = SRTConnection()
 let stream = SRTStream(connection: connection)
