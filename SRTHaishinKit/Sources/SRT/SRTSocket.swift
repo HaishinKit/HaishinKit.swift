@@ -14,51 +14,6 @@ final actor SRTSocket {
         case illegalState(_ message: String)
     }
 
-    enum Status: Int, CustomDebugStringConvertible {
-        case unknown
-        case `init`
-        case opened
-        case listening
-        case connecting
-        case connected
-        case broken
-        case closing
-        case closed
-        case nonexist
-
-        var debugDescription: String {
-            switch self {
-            case .unknown:
-                return "unknown"
-            case .`init`:
-                return "init"
-            case .opened:
-                return "opened"
-            case .listening:
-                return "listening"
-            case .connecting:
-                return "connecting"
-            case .connected:
-                return "connected"
-            case .broken:
-                return "broken"
-            case .closing:
-                return "closing"
-            case .closed:
-                return "closed"
-            case .nonexist:
-                return "nonexist"
-            }
-        }
-
-        init?(_ status: SRT_SOCKSTATUS) {
-            self.init(rawValue: Int(status.rawValue))
-            defer {
-                logger.trace(debugDescription)
-            }
-        }
-    }
-
     nonisolated var inputs: AsyncStream<Data> {
         AsyncStream(unfolding: { [weak self] in
             await self?.receive()
@@ -69,7 +24,7 @@ final actor SRTSocket {
         .init(mon: perf)
     }
 
-    var status: Status {
+    var status: SRTSocketStatus {
         .init(srt_getsockstate(socket)) ?? .unknown
     }
 
@@ -85,9 +40,6 @@ final actor SRTSocket {
     private var reading = false
     private var sendTimeout = -1
     private var receiveTimeout = -1
-    private var connected: Bool {
-        status == .connected
-    }
     private let windowSizeC: Int32 = 1024 * 4
     private lazy var incomingBuffer: Data = .init(count: Int(windowSizeC))
 
@@ -112,7 +64,7 @@ final actor SRTSocket {
     }
 
     func attach(_ connection: SRTConnection) -> Bool {
-        guard isRunning, connected else { return false }
+        guard isRunning, status == .connected else { return false }
         self.connection = connection
         return true
     }
@@ -226,7 +178,7 @@ final actor SRTSocket {
     }
 
     func send(_ data: Data) throws {
-        guard isRunning, connected, let outputs else {
+        guard isRunning, status == .connected, let outputs else {
             throw Error.notConnected
         }
         guard !data.isEmpty else { return }

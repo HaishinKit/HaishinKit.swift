@@ -114,6 +114,31 @@ measurements, not physical display or perceptual A/V synchronization measurement
 Recovery from mid-stream frame/packet loss and receiver bandwidth shortage is
 reserved for future changes and was not part of these trials.
 
+### Observe connection status
+
+Read ``SRTConnection/status`` before connecting to observe the full sequence.
+Each subscription starts with the current state. A listener reports
+``SRTSocketStatus/listening`` once its port is ready, while ``SRTConnection/connect(_:)``
+continues waiting for a peer.
+
+```swift
+let connection = SRTConnection()
+let statuses = await connection.status
+let observer = Task {
+    for await status in statuses {
+        if status == .listening {
+            print("Waiting for a peer on port 9000")
+        }
+    }
+}
+defer { observer.cancel() }
+try await connection.connect(URL(string: "srt://:9000?mode=listener"))
+```
+
+Call ``SRTConnection/close()`` to stop waiting for a peer. Cancelling the
+observer ends only that subscription. Keep the observer running across calls
+to `close()` to follow subsequent connections.
+
 ### Socket options and event-driven I/O
 
 Pass supported socket options as query parameters to ``SRTConnection/connect(_:)``.

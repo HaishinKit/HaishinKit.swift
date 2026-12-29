@@ -1,19 +1,34 @@
 import Combine
 import Foundation
 import HaishinKit
+@testable import SRTHaishinKit
 import Testing
 
-import libsrt
-@testable import SRTHaishinKit
+private extension AsyncStream where Element: Sendable {
+    func collect(until done: @escaping @Sendable ([Element]) -> Bool) async -> [Element] {
+        await withTaskGroup(of: [Element].self) { group in
+            group.addTask {
+                var values: [Element] = []
+                for await status in self {
+                    values.append(status)
+                    if done(values) { break }
+                }
+                return values
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(2))
+                return []
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? []
+        }
+    }
+}
 
 extension SRTConnection {
     func waitUntilListening() async throws {
-        let listening = Int(SRTS_LISTENING.rawValue)
-        for _ in 0..<100 {
-            if try await getSocketOption(.state)?.intValue == listening { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try #require(try await getSocketOption(.state)?.intValue == listening)
+        let values = await status.collect { $0.last == .listening }
+        try #require(values.last == .listening)
     }
 }
 
@@ -62,11 +77,62 @@ extension SRTConnection {
 
     @Test func rejectsMismatchedPassphrase() async throws {
         try await withListener("srt://:10001?passphrase=listener-password") { connection, _, _ in
+            let status = await connection.status
             await #expect(throws: SRTConnection.Error.self) {
                 try await connection.connect(URL(string: "srt://127.0.0.1:10001?passphrase=different-password&conntimeo=1000"))
             }
             #expect(await connection.connected == false)
             #expect(await connection.uri == nil)
+            let values = await status.collect { $0.count > 1 && $0.last == .closed }
+            #expect(values == [.closed, .connecting, .closed])
+        }
+    }
+
+    @Test func cancelledConnectDoesNotReserveTheEndpoint() async {
+        let connection = SRTConnection()
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await connection.connect(URL(string: "srt://127.0.0.1:10030?conntimeo=100"))
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(await connection.uri == nil)
+    }
+
+    @Test func sessionClosesWithoutRetryingACancelledConnect() async throws {
+        let uri = try #require(URL(string: "srt://127.0.0.1:10031?conntimeo=100"))
+        let session = SRTSession(uri: uri, mode: .playback, configuration: nil)
+        let states = await session.readyState
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await session.connect {}
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        let values = await states.collect { $0.count > 1 && $0.last == .closed }
+        #expect(values == [.closed, .connecting, .closed])
+    }
+
+    @Test func statusFinishesWhenTheConnectionIsReleased() async {
+        let status = await SRTConnection().status
+        let values = await status.collect { _ in false }
+        #expect(values == [.closed])
+    }
+
+    @Test func independentStatusSubscribersStartWithTheCurrentState() async throws {
+        try await withListener("srt://:10029") { connection, accepting, listener in
+            let first = await listener.status
+            let second = await listener.status
+            let cancelled = await listener.status
+            let observer = Task { for await _ in cancelled {} }
+            observer.cancel()
+            await observer.value
+
+            try await connection.connect(URL(string: "srt://127.0.0.1:10029?conntimeo=1000"))
+            try await accepting.value
+            await listener.close()
+            for status in [first, second] {
+                let values = await status.collect { $0.last == .closed }
+                #expect(values == [.listening, .connected, .closing, .closed])
+            }
         }
     }
 
@@ -91,6 +157,7 @@ extension SRTConnection {
 
     @Test func idlePeerDisconnectAndReconnect() async throws {
         let connection = SRTConnection()
+        let status = await connection.status
         try await withListener("srt://:10014?mode=listener&adapter=127.0.0.1&rcvtimeo=1000", connection: connection) { connection, accepting, listener in
             try await connection.connect(URL(string: "srt://127.0.0.1:10014?conntimeo=1000"))
             try await accepting.value
@@ -98,9 +165,8 @@ extension SRTConnection {
             try await Self.transferPacket(from: connection, to: listener)
             // No read or write is pending. Only EPOLL_ERR can signal this disconnect.
             await listener.close()
-            for _ in 0..<200 where await connection.connected {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            let values = await status.collect { $0.count > 1 && $0.last == .closed }
+            try #require(values == [.closed, .connecting, .connected, .broken, .closing, .closed])
             try #require(await !connection.connected)
             #expect(await connection.uri == nil)
         }
@@ -111,6 +177,8 @@ extension SRTConnection {
             try await Self.transferPacket(from: listener, to: connection)
             #expect(await connection.connected)
         }
+        let reconnected = await status.collect { $0.last == .closed }
+        #expect(reconnected == [.connecting, .connected, .closing, .closed])
     }
 
     @Test func stoppingPlaybackCancelsOnlyThePendingRead() async throws {
@@ -159,6 +227,7 @@ extension SRTConnection {
 
     @Test func closingPendingAcceptAllowsImmediateReuse() async throws {
         try await withListener("srt://:10021") { connection, accepting, _ in
+            let status = await connection.status
             let pending = Task(priority: .background) {
                 try await connection.connect(URL(string: "srt://:10020"))
             }
@@ -173,6 +242,8 @@ extension SRTConnection {
             await #expect(throws: SRTConnection.Error.self) { try await pending.value }
             #expect(await connection.connected)
             #expect(await connection.uri?.port == 10021)
+            let values = await status.collect { $0.last == .connected }
+            #expect(values == [.closed, .connecting, .listening, .closing, .closed, .connecting, .connected])
         }
     }
 

@@ -62,7 +62,7 @@ actor SRTSession: StreamSession {
                     break
                 }
             }
-            guard retryCount < maxRetryCount else {
+            guard !(error is CancellationError), retryCount < maxRetryCount else {
                 retryCount = 0
                 _readyState.value = .closed
                 throw error

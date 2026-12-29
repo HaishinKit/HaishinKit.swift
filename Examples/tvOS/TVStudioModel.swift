@@ -2,7 +2,6 @@
 import AVKit
 import Combine
 import HaishinKit
-import libsrt
 import RTCHaishinKit
 import RTMPHaishinKit
 import SRTHaishinKit
@@ -65,9 +64,8 @@ final class TVStudioModel: ObservableObject {
     private var otherSession: (any StreamSession)?
     private var otherStream: (any StreamConvertible)?
     private var connectionTask: Task<Void, Never>?
-    private var announcementTask: Task<Void, Never>?
+    private var statusTask: Task<Void, Never>?
     private var monitorTask: Task<Void, Never>?
-    private var connectFinished = true
     private var generation = 0
     private var previewRunning = false
     private var captureGeneration = 0
@@ -250,9 +248,7 @@ final class TVStudioModel: ObservableObject {
         let stream = SRTStream(connection: connection)
         self.connection = connection
         self.stream = stream
-        connectFinished = false
         connectionTask = Task {
-            defer { connectFinished = true }
             do {
                 if direction == .receive {
                     probe = TVMediaProbe()
@@ -276,18 +272,17 @@ final class TVStudioModel: ObservableObject {
                 }
                 guard run == generation, !Task.isCancelled else { return }
                 if listener {
-                    announcementTask = Task {
-                        while (try? await connection.getSocketOption(.state)?.intValue) != Int(SRTS_LISTENING.rawValue) {
+                    statusTask = Task {
+                        for await status in await connection.status where status == .listening {
                             guard run == generation, !Task.isCancelled else { return }
-                            try? await Task.sleep(for: .milliseconds(20))
+                            discovery.advertise(port: portNumber, role: direction == .receive ? .receiver : .source)
+                            phase = .listening
+                            return
                         }
-                        guard run == generation, !Task.isCancelled else { return }
-                        discovery.advertise(port: portNumber, role: direction == .receive ? .receiver : .source)
-                        phase = .listening
                     }
                 }
                 try await connection.connect(url)
-                announcementTask?.cancel()
+                statusTask?.cancel()
                 discovery.stopAdvertising()
                 guard run == generation, !Task.isCancelled else {
                     await connection.close()
@@ -299,13 +294,16 @@ final class TVStudioModel: ObservableObject {
                     return
                 }
                 phase = .live
+                statusTask = Task {
+                    for await status in await connection.status where status == .closed {
+                        guard run == generation, !Task.isCancelled else { return }
+                        await stop()
+                        return
+                    }
+                }
                 monitorTask = Task {
                     while run == generation && !Task.isCancelled {
-                        if !(await connection.connected) {
-                            await stop()
-                            return
-                        }
-                        if let stats = await connection.performanceData {
+                        if let stats = await connection.performanceData, !Task.isCancelled {
                             let rate = direction == .send ? stats.mbpsSendRate : stats.mbpsRecvRate
                             let loss = direction == .send ? stats.pktSndLoss : stats.pktRcvLoss
                             networkSummary = String(format: "%@ %.2f Mbps · RTT %.1f ms · Loss %d", direction == .send ? "TX" : "RX", rate, stats.msRTT, loss)
@@ -314,7 +312,7 @@ final class TVStudioModel: ObservableObject {
                     }
                 }
             } catch {
-                announcementTask?.cancel()
+                statusTask?.cancel()
                 discovery.stopAdvertising()
                 await mixer.removeOutput(stream)
                 await stream.attachAudioPlayer(nil)
@@ -336,15 +334,11 @@ final class TVStudioModel: ObservableObject {
         phase = .stopping
         generation += 1
         connectionTask?.cancel()
-        announcementTask?.cancel()
+        statusTask?.cancel()
         monitorTask?.cancel()
         discovery.stopAdvertising()
         let connecting = connectionTask
-        if let connection {
-            // Wait until connect() has started or the task has exited without connecting.
-            while await connection.uri == nil && !connectFinished { try? await Task.sleep(for: .milliseconds(20)) }
-            await connection.close()
-        }
+        await connection?.close()
         await connecting?.value
         if let stream {
             await mixer.removeOutput(stream)
@@ -354,6 +348,7 @@ final class TVStudioModel: ObservableObject {
         connection = nil
         stream = nil
         connectionTask = nil
+        statusTask = nil
         monitorTask = nil
         probe.resetAudioLevel()
         networkSummary = "No SRT connection"
