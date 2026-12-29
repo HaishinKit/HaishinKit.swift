@@ -185,9 +185,9 @@ private final class Poll: Sendable {
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
             throw SRTSocket.Error.illegalState("Unable to create SRT wake sockets")
         }
-        reader = pair[0]
-        writer = pair[1]
-        id = srt_epoll_create()
+        let reader = pair[0]
+        let writer = pair[1]
+        let id = srt_epoll_create()
         var events = Int32(SRT_EPOLL_IN.rawValue | SRT_EPOLL_ERR.rawValue)
         guard id >= 0, pair.allSatisfy({ fcntl($0, F_SETFL, O_NONBLOCK) != -1 && fcntl($0, F_SETFD, FD_CLOEXEC) != -1 }),
               srt_epoll_add_ssock(id, reader, &events) != SRT_ERROR else {
@@ -196,6 +196,11 @@ private final class Poll: Sendable {
             Darwin.close(writer)
             throw SRTSocket.Error.illegalState("Unable to configure SRT epoll")
         }
+        // Transfer ownership only after setup succeeds. A fully initialized Swift
+        // instance also runs deinit when its initializer throws.
+        self.reader = reader
+        self.writer = writer
+        self.id = id
         // The worker may still be waking up after the last connection is released.
         srt_startup()
     }

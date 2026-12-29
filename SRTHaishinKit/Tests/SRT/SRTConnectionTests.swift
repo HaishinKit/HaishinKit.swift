@@ -101,9 +101,55 @@ import libsrt
         }
     }
 
+    @Test func playbackIsExclusiveUntilTheReaderStops() async throws {
+        try await withListener("srt://:10017") { connection, accepting, _ in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10017?conntimeo=1000"))
+            try await accepting.value
+            let first = SRTStream(connection: connection)
+            let next = SRTStream(connection: connection)
+            await first.play()
+            await next.play()
+            #expect(await first.readyState == .playing)
+            #expect(await next.readyState == .idle)
+            await first.play(nil)
+            await next.play()
+            #expect(await first.readyState == .idle)
+            #expect(await next.readyState == .playing)
+            await connection.close()
+            #expect(await next.readyState == .idle)
+        }
+    }
+
+    @Test func publishingDuringDisconnectDoesNotSurviveReconnect() async throws {
+        let connection = SRTConnection()
+        let stream = SRTStream(connection: connection)
+        try await withListener("srt://:10018", connection: connection) { connection, accepting, _ in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10018?conntimeo=1000"))
+            try await accepting.value
+            await stream.setExpectedMedias([.video])
+            await stream.publish()
+            try #require(await stream.readyState == .publishing)
+            // Closing the reader suspends the connection after it stops the publisher.
+            let reader = SRTStream(connection: connection)
+            await reader.play()
+            let closing = Task { await connection.close() }
+            for _ in 0..<1_000 where await stream.readyState == .publishing { await Task.yield() }
+            await stream.publish()
+            await closing.value
+            #expect(await stream.readyState == .idle)
+        }
+        try await withListener("srt://:10019", connection: connection) { connection, accepting, _ in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10019?conntimeo=1000"))
+            try await accepting.value
+            await stream.setExpectedMedias([.video])
+            await stream.publish()
+            #expect(await stream.readyState == .publishing)
+        }
+    }
+
     private static func transferPacket(from sender: SRTConnection, to receiver: SRTConnection) async throws {
-        let inputs = try #require(await receiver.inputs)
-        var iterator = inputs.makeAsyncIterator()
+        let reader = try #require(await receiver.beginPlayback(for: SRTStream(connection: receiver)))
+        var iterator = reader.inputs.makeAsyncIterator()
         let packet = Data([1, 2, 3])
         await sender.send(packet)
         let received = await iterator.next()

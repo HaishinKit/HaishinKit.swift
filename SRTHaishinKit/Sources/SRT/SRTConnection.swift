@@ -32,6 +32,16 @@ public actor SRTConnection: NetworkConnection {
         }
     }
 
+    // The stream retains this single-reader reservation until its read task has stopped.
+    final class Playback: Sendable {
+        let inputs: AsyncStream<Data>
+
+        fileprivate init(_ socket: SRTSocket) {
+            inputs = socket.inputs
+        }
+    }
+
+    private weak var playback: Playback?
     private var socket: SRTSocket
     private var streams: [SRTStream] = []
     private var connecting = false
@@ -183,6 +193,7 @@ public actor SRTConnection: NetworkConnection {
             await stream.close()
         }
         await socket.stopRunning()
+        playback = nil
         uri = nil
         connected = false
         socket = SRTSocket()
@@ -210,8 +221,18 @@ public actor SRTConnection: NetworkConnection {
         }
     }
 
-    var inputs: AsyncStream<Data>? {
-        connected && closeTask == nil ? socket.inputs : nil
+    func prepareStream(_ stream: SRTStream) -> Bool {
+        guard connected, closeTask == nil else { return false }
+        // Registration in SRTStream.init may still be queued when playback or publishing starts.
+        addStream(stream)
+        return true
+    }
+
+    func beginPlayback(for stream: SRTStream) -> Playback? {
+        guard playback == nil, prepareStream(stream) else { return nil }
+        let reader = Playback(socket)
+        playback = reader
+        return reader
     }
 
     func addStream(_ stream: SRTStream) {
