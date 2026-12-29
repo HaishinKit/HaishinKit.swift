@@ -94,6 +94,7 @@ public final class Screen: ScreenObjectContainerConvertible {
     }
     private(set) var targetTimestamp: TimeInterval = 0.0
     private(set) var videoTrackScreenObject = VideoScreenObject()
+    private var videoModeGeneration: UInt64?
     private var videoCaptureLatency: TimeInterval = 0.0
     private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
@@ -218,10 +219,24 @@ public final class Screen: ScreenObjectContainerConvertible {
         videoCaptureLatency = diff
     }
 
+    // Rendering and the first queued frame can reach ScreenActor in either order.
+    // Preserve preloaded frames on first use and reject late work from an old mode.
+    func prepareVideo(generation: UInt64) -> Bool {
+        if let videoModeGeneration {
+            guard generation >= videoModeGeneration else { return false }
+            if generation == videoModeGeneration { return true }
+            reset()
+        }
+        videoModeGeneration = generation
+        return true
+    }
+
     func reset() {
+        videoModeGeneration = nil
         let screens: [VideoScreenObject] = root.getScreenObjects()
         for screen in screens {
             screen.reset()
+            (renderer as? ScreenRendererByGPU)?.removeImages(for: screen)
         }
     }
 }

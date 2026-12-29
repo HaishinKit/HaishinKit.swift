@@ -394,10 +394,11 @@ public final actor MediaMixer {
         guard isRunning else { return }
         renderingTask?.cancel()
         let preferredRate = Int(frameRate)
+        let generation = videoModeGeneration
         renderingTask = Task { @ScreenActor [weak self] in
             guard !Task.isCancelled, let displayLink = self?.displayLink else { return }
             displayLink.stopRunning()
-            guard mode == .offscreen else { return }
+            guard mode == .offscreen, self?.screen.prepareVideo(generation: generation) == true else { return }
             displayLink.preferredFramesPerSecond = preferredRate
             let frames = displayLink.updateFrames
             displayLink.startRunning()
@@ -418,7 +419,7 @@ public final actor MediaMixer {
 
     @ScreenActor
     private func appendToScreen(_ frame: VideoMixer.Frame) {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, screen.prepareVideo(generation: frame.modeGeneration) else { return }
         screen.append(frame.track, buffer: frame.input)
         if frame.isMainTrack {
             screen.setVideoCaptureLatency(frame.input.presentationTimeStamp)
