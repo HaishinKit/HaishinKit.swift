@@ -23,26 +23,29 @@ struct CodecOutputStreams {
         deinit { output.continuation.finish() }
     }
 
-    private var audio: AudioOutput?
-    private var video: VideoOutput?
+    // A callback may still retain its receiver when the subscription changes.
+    private var audio: AudioOutput? {
+        didSet { oldValue?.output.continuation.finish() }
+    }
+    private var video: VideoOutput? {
+        didSet { oldValue?.output.continuation.finish() }
+    }
 
     mutating func audioStream(for codec: AudioCodec) -> AsyncStream<(AVAudioBuffer, AVAudioTime)> {
         let receiver = AudioOutput()
-        codec.delegate = receiver
         audio = receiver
+        codec.delegate = receiver
         return receiver.output.stream
     }
 
     mutating func videoStream(for codec: VideoCodec) -> AsyncStream<CMSampleBuffer> {
         let receiver = VideoOutput()
-        codec.delegate = receiver
         video = receiver
+        codec.delegate = receiver
         return receiver.output.stream
     }
 
     mutating func finish() {
-        audio?.output.continuation.finish()
-        video?.output.continuation.finish()
         audio = nil
         video = nil
     }
