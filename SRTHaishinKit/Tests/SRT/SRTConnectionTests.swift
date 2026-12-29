@@ -101,6 +101,29 @@ import libsrt
         }
     }
 
+    @Test func queueOverflowClosesConnectionAndReconnectStartsEmpty() async throws {
+        let connection = SRTConnection()
+        try await withListener("srt://:10024?tlpktdrop=0&rcvbuf=131072", connection: connection) { connection, accepting, _ in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10024?tlpktdrop=0&sndbuf=65536&conntimeo=1000"))
+            try await accepting.value
+            // Reuse one allocation. The peer never reads and the two native buffers
+            // combined cannot absorb another MiB of queued payload.
+            let block = Data(count: 1024 * 1024)
+            for _ in 0..<(SRTSocket.maxPendingBytes / block.count) {
+                await connection.send(block)
+            }
+            try #require(await connection.connected)
+            await connection.send(block)
+            try #require(await !connection.connected)
+        }
+        try await withListener("srt://:10025?rcvtimeo=1000", connection: connection) { connection, accepting, listener in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10025?conntimeo=1000"))
+            try await accepting.value
+            try await Self.transferPacket(from: connection, to: listener)
+            #expect(await connection.connected)
+        }
+    }
+
     @Test func closingPendingAcceptAllowsImmediateReuse() async throws {
         try await withListener("srt://:10021") { connection, accepting, _ in
             let pending = Task(priority: .background) {

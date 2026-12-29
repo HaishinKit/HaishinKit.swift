@@ -81,6 +81,7 @@ final actor SRTSocket {
     private var outputs: AsyncStream<Data>.Continuation?
     private var sender: Task<Void, Never>?
     private var pendingBytes = 0
+    private var sendPayloadSize = SRTSocket.payloadSize
     private var reading = false
     private var sendTimeout = -1
     private var receiveTimeout = -1
@@ -229,6 +230,9 @@ final actor SRTSocket {
             throw Error.notConnected
         }
         guard !data.isEmpty else { return }
+        guard sendPayloadSize > 0 else {
+            throw Error.invalidArgument("Negotiated MSS cannot fit one MPEG-TS packet")
+        }
         guard data.count <= Self.maxPendingBytes - pendingBytes else {
             throw Error.illegalState("SRT send queue limit exceeded")
         }
@@ -243,6 +247,11 @@ final actor SRTSocket {
         // Configure only established sockets. RCVSYN also changes connect and accept semantics.
         try setSocketOption(.init(name: .sndsyn, value: 0))
         try setSocketOption(.init(name: .rcvsyn, value: 0))
+        // EPOLL_OUT promises one free slot. A larger message may still return
+        // EASYNCSND indefinitely. Match libsrt's 28-byte IP/UDP and 16-byte SRT
+        // header allowance, keeping each message aligned to whole TS packets.
+        let capacity = try getSocketOption(.mss).intValue - 28 - 16
+        sendPayloadSize = min(Self.payloadSize, capacity / TSPacket.size * TSPacket.size)
         sendTimeout = try getSocketOption(.sndtimeo).intValue
         receiveTimeout = try getSocketOption(.rcvtimeo).intValue
         registration = try SRTEventLoop.shared.register(socket) { [weak self] in
@@ -299,7 +308,7 @@ final actor SRTSocket {
         var deadline: DispatchTime?
         var burst = 0
         while offset < data.count, isRunning, !Task.isCancelled {
-            let length = min(Self.payloadSize, data.count - offset)
+            let length = min(sendPayloadSize, data.count - offset)
             let result = data.withUnsafeBytes { bytes in
                 guard let pointer = bytes.baseAddress?.advanced(by: offset).assumingMemoryBound(to: CChar.self) else {
                     return SRT_ERROR

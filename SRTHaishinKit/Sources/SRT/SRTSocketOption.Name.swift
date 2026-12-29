@@ -174,7 +174,10 @@ extension SRTSocketOption.Name {
     public static let mininputbw = Self(rawValue: "mininputbw", symbol: SRTO_MININPUTBW, restriction: .pre, type: .int64)
     /// The socket option corresponding to `SRTO_MINVERSION`.
     public static let minversion = Self(rawValue: "minversion", symbol: SRTO_MINVERSION, restriction: .pre, type: .int32)
-    /// The socket option corresponding to `SRTO_MSS`.
+    /// The maximum segment size in bytes (`SRTO_MSS`), negotiated with the peer.
+    ///
+    /// Outgoing messages carry up to seven 188-byte MPEG-TS packets after allowing
+    /// 44 bytes for headers. A write closes the connection if even one packet cannot fit.
     public static let mss = Self(rawValue: "mss", symbol: SRTO_MSS, restriction: .preBind, type: .int32)
     /// The socket option corresponding to `SRTO_NAKREPORT`.
     public static let nakreport = Self(rawValue: "nakreport", symbol: SRTO_NAKREPORT, restriction: .pre, type: .bool)

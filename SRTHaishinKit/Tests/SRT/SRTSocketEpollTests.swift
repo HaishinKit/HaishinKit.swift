@@ -29,6 +29,24 @@ import Testing
         }
     }
 
+    @Test func smallMSSKeepsEachMessageInOneSendBufferSlot() async throws {
+        try await withConnectedSockets(port: 10023, options: "&mss=1280&tsbpdmode=0", sendBuffer: 64_500) { sender, receiver in
+            // At MSS 1280 a message fits six 188-byte TS packets. If it needs two
+            // slots, OUT can fire repeatedly with just one free slot and no progress.
+            let first = Data(repeating: 1, count: TSPacket.size * 6)
+            let last = Data(repeating: 2, count: TSPacket.size)
+            try await sender.send(first + last)
+            var iterator = receiver.inputs.makeAsyncIterator()
+            let head = try #require(await iterator.next())
+            try #require(head == first)
+            let tail = try #require(await iterator.next())
+            #expect(tail == last)
+            try await sender.send(Data(count: SRTSocket.payloadSize * 256))
+            try await Self.waitForFullSendBuffer(sender)
+            #expect(await sender.isRunning)
+        }
+    }
+
     @Test func resumedSendPreservesMessageOrderAndDrainsBacklog() async throws {
         try await withConnectedSockets(port: 10007) { sender, receiver in
             let packets = (0..<256).map { Data(repeating: UInt8($0), count: SRTSocket.payloadSize) }
@@ -154,14 +172,16 @@ import Testing
 
     private func withConnectedSockets(
         port: Int,
+        options: String = "",
+        sendBuffer: Int = 65_536,
         operation: @escaping @Sendable (SRTSocket, SRTSocket) async throws -> Void
     ) async throws {
         try #require(srt_startup() >= 0)
         defer { srt_cleanup() }
         // Limit native waits as a fallback if a regression blocks the executor.
-        let endpoint = "srt://127.0.0.1:\(port)?tlpktdrop=0&latency=20&sndsyn=1&rcvsyn=1"
+        let endpoint = "srt://127.0.0.1:\(port)?tlpktdrop=0&latency=20&sndsyn=1&rcvsyn=1" + options
         let local = try #require(SRTSocketURL(URL(string: endpoint + "&mode=listener&adapter=127.0.0.1&rcvbuf=131072&rcvtimeo=10000")))
-        let remote = try #require(SRTSocketURL(URL(string: endpoint + "&sndbuf=65536&sndtimeo=10000&conntimeo=2000")))
+        let remote = try #require(SRTSocketURL(URL(string: endpoint + "&sndbuf=\(sendBuffer)&sndtimeo=10000&conntimeo=2000")))
         let listener = SRTSocket()
         let sender = SRTSocket()
         var receiver: SRTSocket?
