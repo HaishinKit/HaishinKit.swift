@@ -10,14 +10,13 @@ final class AudioRingBuffer {
 
     var counts: Int {
         if tail <= head {
-            return head - tail + skip
+            return head - tail
         }
-        return Int(outputBuffer.frameLength) - tail + head + skip
+        return Int(outputBuffer.frameLength) - tail + head
     }
 
     private var head = 0
     private var tail = 0
-    private var skip = 0
     private var nextSample: AVAudioFramePosition?
     private var nextHostFrame: AVAudioFramePosition?
     private let inputFormat: AVAudioFormat
@@ -52,7 +51,7 @@ final class AudioRingBuffer {
         let converted = (Double(frames) * inputFormat.sampleRate / sampleRate).rounded(.up)
         let window = Int(Self.numSamples * Self.bufferCounts)
         let capacity = Int(outputBuffer.frameLength)
-        let buffered = counts - skip
+        let buffered = counts
         // A previous conversion may complete a partial packet during this append.
         let required = converted + Double(Self.numSamples)
         guard required + Double(min(buffered, window)) >= Double(capacity),
@@ -120,13 +119,26 @@ final class AudioRingBuffer {
             reserveForMixing(frames: frames, sampleRate: inputFormat.sampleRate)
         }
         let capacity = Int(outputBuffer.frameLength)
-        guard !overflow, max(sample ?? 0, hostFrame ?? 0) <= Int64.max - Int64(frames),
-              gap <= Int64.max - Int64(capacity) else { return }
-        skip = Int(max(gap, 0))
+        guard !overflow, max(sample ?? 0, hostFrame ?? 0) <= Int64.max - Int64(frames) else { return }
+        // Insert silence after previously queued PCM. A non-draining monitor
+        // or mixer bus must keep room for the actual input in its finite ring.
+        var silence = drain == nil ? min(Int(gap), capacity - 1 - counts - frames) : Int(gap)
+        if silence > 0 {
+            inputBuffer.frameLength = inputBuffer.frameCapacity
+            for plane in UnsafeMutableAudioBufferListPointer(inputBuffer.mutableAudioBufferList) {
+                if let data = plane.mData { memset(data, 0, Int(plane.mDataByteSize)) }
+            }
+            while silence > 0 {
+                let count = min(silence, Int(Self.numSamples))
+                guard counts + count < capacity, self.write(inputBuffer, offset: 0, count: count) else { return }
+                silence -= count
+                guard drain?() != false else { return }
+            }
+        }
         var offset = 0
         while offset < frames {
             let count = min(frames - offset, Int(Self.numSamples))
-            guard counts - skip + count < capacity, write(offset, count) else { return }
+            guard counts + count < capacity, write(offset, count) else { return }
             offset += count
             nextSample = sample.map { $0 + Int64(offset) }
             nextHostFrame = hostFrame.map { $0 + Int64(offset) }
@@ -163,24 +175,18 @@ final class AudioRingBuffer {
               isDataAvailable(inNumberFrames) else { return -1 }
         let bytesPerFrame = Int(inputFormat.streamDescription.pointee.mBytesPerFrame)
         let capacity = Int(outputBuffer.frameLength)
-        let silent = min(Int(inNumberFrames), skip)
-        let frames = Int(inNumberFrames) - silent
+        let frames = Int(inNumberFrames)
         let first = min(frames, capacity - tail)
         for index in source.indices {
             guard let data = source[index].mData, let target = destination[index].mData,
                   Int(inNumberFrames) * bytesPerFrame <= Int(destination[index].mDataByteSize) else { return -1 }
-            if silent > 0 {
-                memset(target, 0, silent * bytesPerFrame)
-            }
-            let start = target.advanced(by: silent * bytesPerFrame)
             if first > 0 {
-                memcpy(start, data.advanced(by: tail * bytesPerFrame), first * bytesPerFrame)
+                memcpy(target, data.advanced(by: tail * bytesPerFrame), first * bytesPerFrame)
             }
             if first < frames {
-                memcpy(start.advanced(by: first * bytesPerFrame), data, (frames - first) * bytesPerFrame)
+                memcpy(target.advanced(by: first * bytesPerFrame), data, (frames - first) * bytesPerFrame)
             }
         }
-        skip -= silent
         tail = (tail + frames) % capacity
         return noErr
     }
@@ -188,7 +194,6 @@ final class AudioRingBuffer {
     func reset() {
         head = 0
         tail = 0
-        skip = 0
         nextSample = nil
         nextHostFrame = nil
     }

@@ -14,7 +14,7 @@ final class AudioMixerTrack<T: AudioMixerTrackDelegate> {
     weak var delegate: T?
     var settings: AudioMixerTrackSettings = .init() {
         didSet {
-            settings.apply(audioConverter, oldValue: oldValue)
+            settings.apply(audioConverter, defaultMap: defaultMap, oldValue: oldValue)
         }
     }
     var inputFormat: AVAudioFormat? {
@@ -32,24 +32,21 @@ final class AudioMixerTrack<T: AudioMixerTrackDelegate> {
     private var ringBuffer: AudioRingBuffer?
     private var inputBuffer: AVAudioPCMBuffer?
     private var outputBuffer: AVAudioPCMBuffer?
+    private var defaultMap: [NSNumber] = []
     private var audioConverter: AVAudioConverter? {
         didSet {
             guard let audioConverter else {
                 return
             }
-            audioConverter.downmix = settings.downmix
-            if let channelMap = settings.validatedChannelMap(audioConverter) {
-                audioConverter.channelMap = channelMap.map { NSNumber(value: $0) }
-            } else {
-                switch audioConverter.outputFormat.channelCount {
-                case 1:
-                    audioConverter.channelMap = [0]
-                case 2:
-                    audioConverter.channelMap = (audioConverter.inputFormat.channelCount == 1) ? [0, 0] : [0, 1]
-                default:
-                    break
-                }
+            switch audioConverter.outputFormat.channelCount {
+            case 1:
+                defaultMap = [0]
+            case 2:
+                defaultMap = audioConverter.inputFormat.channelCount == 1 ? [0, 0] : [0, 1]
+            default:
+                defaultMap = audioConverter.channelMap
             }
+            settings.apply(audioConverter, defaultMap: defaultMap)
             audioConverter.primeMethod = .normal
         }
     }

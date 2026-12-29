@@ -5,6 +5,37 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct AudioRingBufferTests {
+    @Test(arguments: [false, true])
+    func partialPCMStaysBeforeGapsOnTheHostClock(drainAfterWrite: Bool) throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let ring = try #require(AudioRingBuffer(format, bufferCounts: 2))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        output.frameLength = 1024
+        var received: [Float] = []
+        func drain() -> Bool {
+            while ring.isDataAvailable(1024) {
+                guard ring.render(1024, ioData: output.mutableAudioBufferList) == noErr,
+                      let samples = output.floatChannelData?.pointee else { return false }
+                received.append(contentsOf: UnsafeBufferPointer(start: samples, count: 1024))
+            }
+            return true
+        }
+        for (position, count, value) in [(0, 512, 1), (1024, 128, 2), (1280, 128, 3), (1408, 640, 4)] {
+            pcm.frameLength = AVAudioFrameCount(count)
+            pcm.floatChannelData?.pointee.update(repeating: Float(value), count: count)
+            let when = AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: Double(position) / 48_000))
+            ring.append(pcm, when: when, drain: drainAfterWrite ? drain : nil)
+        }
+        #expect(drain())
+        try #require(received.count == 2048)
+        for (range, value) in [(0..<512, 1), (512..<1024, 0), (1024..<1152, 2),
+                               (1152..<1280, 0), (1280..<1408, 3), (1408..<2048, 4)] {
+            #expect(received[range].allSatisfy { $0 == Float(value) })
+        }
+        #expect(ring.counts == 0)
+    }
+
     @Test func longInputWrapsWithAPartialPacketAlreadyQueued() throws {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let ring = try #require(AudioRingBuffer(format, bufferCounts: 3))

@@ -44,6 +44,33 @@ import Testing
         #expect(!isSilent(result.outputs[1]))
     }
 
+    @Test(arguments: [false, true])
+    func removingChannelMapRestoresStereoOrder(multiTrack: Bool) throws {
+        let mixer: any AudioMixer = multiTrack ? AudioMixerByMultiTrack() : AudioMixerBySingleTrack()
+        let result = Result()
+        mixer.delegate = result
+        mixer.settings = .init(tracks: [0: .init(downmix: false, channelMap: [1, 0])])
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        pcm.frameLength = 1024
+        pcm.floatChannelData?[0].update(repeating: 0.5, count: 1024)
+        pcm.floatChannelData?[1].update(repeating: -0.5, count: 1024)
+        mixer.append(0, buffer: pcm, when: .init(sampleTime: 0, atRate: 48_000))
+        mixer.settings = .init(tracks: [0: .init(downmix: false)])
+        mixer.append(0, buffer: pcm, when: .init(sampleTime: 1024, atRate: 48_000))
+        try #require(result.outputs.count == 2)
+        for (index, buffer) in result.outputs.enumerated() {
+            if let data = buffer.floatChannelData {
+                #expect((data[0][512] < 0) == (index == 0))
+                #expect((data[1][512] > 0) == (index == 0))
+            } else {
+                let data = try #require(buffer.int16ChannelData)
+                #expect((data[0][512] < 0) == (index == 0))
+                #expect((data[1][512] > 0) == (index == 0))
+            }
+        }
+    }
+
     @Test func switchingMainTrackDiscardsBufferedFramesAndClock() throws {
         let mixer = AudioMixerBySingleTrack()
         let result = Result()
