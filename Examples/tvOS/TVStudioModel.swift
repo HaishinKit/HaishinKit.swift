@@ -2,6 +2,7 @@
 import AVKit
 import Combine
 import HaishinKit
+import libsrt
 import RTCHaishinKit
 import RTMPHaishinKit
 import SRTHaishinKit
@@ -276,11 +277,11 @@ final class TVStudioModel: ObservableObject {
                 guard run == generation, !Task.isCancelled else { return }
                 if listener {
                     announcementTask = Task {
-                        while await connection.uri == nil && !connectFinished {
+                        while (try? await connection.getSocketOption(.state)?.intValue) != Int(SRTS_LISTENING.rawValue) {
                             guard run == generation, !Task.isCancelled else { return }
                             try? await Task.sleep(for: .milliseconds(20))
                         }
-                        guard run == generation, !Task.isCancelled, await connection.uri != nil else { return }
+                        guard run == generation, !Task.isCancelled else { return }
                         discovery.advertise(port: portNumber, role: direction == .receive ? .receiver : .source)
                         phase = .listening
                     }
@@ -340,7 +341,7 @@ final class TVStudioModel: ObservableObject {
         discovery.stopAdvertising()
         let connecting = connectionTask
         if let connection {
-            // SRTConnection.close must run after socket.open has bound its listener.
+            // Wait until connect() has started or the task has exited without connecting.
             while await connection.uri == nil && !connectFinished { try? await Task.sleep(for: .milliseconds(20)) }
             await connection.close()
         }

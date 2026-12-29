@@ -1,5 +1,6 @@
 @preconcurrency import AVKit
 import HaishinKit
+import libsrt
 import MCPHaishinKit
 import RTCHaishinKit
 import SwiftUI
@@ -86,7 +87,7 @@ final class PlaybackViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             readyState = .connecting
             announcementTask = Task {
-                while await connection.uri == nil {
+                while (try? await connection.getSocketOption(.state)?.intValue) != Int(SRTS_LISTENING.rawValue) {
                     guard !Task.isCancelled else { return }
                     try? await Task.sleep(for: .milliseconds(20))
                 }

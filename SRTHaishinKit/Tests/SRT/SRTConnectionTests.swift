@@ -6,6 +6,17 @@ import Testing
 import libsrt
 @testable import SRTHaishinKit
 
+extension SRTConnection {
+    func waitUntilListening() async throws {
+        let listening = Int(SRTS_LISTENING.rawValue)
+        for _ in 0..<100 {
+            if try await getSocketOption(.state)?.intValue == listening { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(try await getSocketOption(.state)?.intValue == listening)
+    }
+}
+
 @Suite struct SRTConnectionTests {
     @Test(arguments: ["srt:/", "srt:/localhost:9000", "srt:localhost:9000"])
     func rejectsMalformedURL(_ value: String) async throws {
@@ -55,6 +66,26 @@ import libsrt
                 try await connection.connect(URL(string: "srt://127.0.0.1:10001?passphrase=different-password&conntimeo=1000"))
             }
             #expect(await connection.connected == false)
+            #expect(await connection.uri == nil)
+        }
+    }
+
+    @Test func pendingListenerRejectsAnotherConnectAndOptionChanges() async throws {
+        try await withListener("srt://:10027") { _, _, listener in
+            #expect(await !listener.connected)
+            await #expect {
+                try await listener.connect(URL(string: "srt://127.0.0.1:10028?conntimeo=500"))
+            } throws: { error in
+                guard case SRTConnection.Error.invalidState = error else { return false }
+                return true
+            }
+            await #expect {
+                try await listener.setSocketOption(.init(name: .sndbuf, value: 3_000_000))
+            } throws: { error in
+                guard case SRTConnection.Error.invalidState = error else { return false }
+                return true
+            }
+            #expect(await listener.uri?.port == 10027)
         }
     }
 
@@ -131,11 +162,10 @@ import libsrt
             let pending = Task(priority: .background) {
                 try await connection.connect(URL(string: "srt://:10020"))
             }
-            for _ in 0..<100 where await connection.uri == nil {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            try #require(await connection.uri != nil)
+            try await connection.waitUntilListening()
+            #expect(await connection.uri?.port == 10020)
             await connection.close()
+            #expect(await connection.uri == nil)
             // The old accept continuation may not have returned to the actor yet.
             try await connection.setSocketOption(.init(name: .sndbuf, value: 3_000_000))
             try await connection.connect(URL(string: "srt://127.0.0.1:10021?conntimeo=1000"))
@@ -290,11 +320,7 @@ import libsrt
         let listener = SRTConnection()
         let accepting = Task { try await listener.connect(URL(string: uri)) }
         do {
-            // Wait for bind/listen before starting the caller, without blocking an executor thread.
-            for _ in 0..<100 where await listener.uri == nil {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            try #require(await listener.uri != nil)
+            try await listener.waitUntilListening()
             try await operation(connection, accepting, listener)
         } catch {
             await connection.close()
