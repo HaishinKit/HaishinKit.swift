@@ -8,5 +8,5 @@ gem 'rubocop'
 gem 'danger'
 gem 'abbrev'
 gem 'minitest', '~> 6.1', group: :test
-gem 'rexml', '~> 3.4'
+gem 'rexml', '~> 3.5'
 gem 'danger-privacymanifest', git: 'https://github.com/shogo4405/danger-privacymanifest'
