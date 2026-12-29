@@ -26,6 +26,15 @@ import libsrt
         }
     }
 
+    @Test func inlineIntegerDataSupportsEveryAccessor() throws {
+        for name in [SRTSocketOption.Name.latency, .inputbw] {
+            let option = try SRTSocketOption(name: name, value: "1")
+            #expect(option.stringValue == "1")
+            #expect(option.intValue == 1)
+            #expect(option.boolValue)
+        }
+    }
+
     @Test func int32() throws {
         try withSocket { socket in
             let option = try SRTSocketOption(name: .latency, value: "100")
