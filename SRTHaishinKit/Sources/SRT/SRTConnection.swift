@@ -32,15 +32,6 @@ public actor SRTConnection: NetworkConnection {
         }
     }
 
-    // The stream retains this single-reader reservation until its read task has stopped.
-    final class Playback: Sendable {
-        let inputs: AsyncStream<Data>
-
-        fileprivate init(_ socket: SRTSocket) {
-            inputs = socket.inputs
-        }
-    }
-
     private weak var playback: Playback?
     private var socket: SRTSocket
     private var streams: [SRTStream] = []
@@ -189,28 +180,6 @@ public actor SRTConnection: NetworkConnection {
         await task.value
     }
 
-    private func finishClosing() async {
-        defer { closeTask = nil }
-        connectingSocket = nil
-        await networkMonitor?.stopRunning()
-        networkMonitor = nil
-        for stream in streams {
-            await stream.close()
-        }
-        await socket.stopRunning()
-        playback = nil
-        uri = nil
-        connected = false
-        socket = SRTSocket()
-    }
-
-    private func dispatch(_ event: NetworkMonitorEvent, from source: SRTSocket) async {
-        for stream in streams {
-            guard socket === source, closeTask == nil else { return }
-            await stream.dispatch(event)
-        }
-    }
-
     func socketDidClose(_ source: SRTSocket) async {
         guard socket === source, closeTask == nil else { return }
         await close()
@@ -250,6 +219,28 @@ public actor SRTConnection: NetworkConnection {
     func removeStream(_ stream: SRTStream) {
         if let index = streams.firstIndex(where: { $0 === stream }) {
             streams.remove(at: index)
+        }
+    }
+
+    private func finishClosing() async {
+        defer { closeTask = nil }
+        connectingSocket = nil
+        await networkMonitor?.stopRunning()
+        networkMonitor = nil
+        for stream in streams {
+            await stream.close()
+        }
+        await socket.stopRunning()
+        playback = nil
+        uri = nil
+        connected = false
+        socket = SRTSocket()
+    }
+
+    private func dispatch(_ event: NetworkMonitorEvent, from source: SRTSocket) async {
+        for stream in streams {
+            guard socket === source, closeTask == nil else { return }
+            await stream.dispatch(event)
         }
     }
 }

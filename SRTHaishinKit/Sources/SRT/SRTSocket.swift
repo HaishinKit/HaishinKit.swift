@@ -240,6 +240,46 @@ final actor SRTSocket {
         outputs.yield(data)
     }
 
+    func stopRunning() {
+        guard socket != SRT_INVALID_SOCK else { return }
+        isRunning = false
+        if let registration {
+            SRTEventLoop.shared.remove(registration)
+            self.registration = nil
+        }
+        sender?.cancel()
+        sender = nil
+        outputs?.finish()
+        outputs = nil
+        pendingBytes = 0
+        srt_close(socket)
+        socket = SRT_INVALID_SOCK
+    }
+}
+
+extension SRTSocket: NetworkTransportReporter {
+    // MARK: NetworkTransportReporter
+    func makeNetworkTransportReport() -> NetworkTransportReport {
+        var bytes = 0
+        if isRunning, bstats() != SRT_ERROR {
+            // byteSndBuf is averaged. Use the current payload count alongside queued Swift bytes.
+            if srt_getsndbuffer(socket, nil, &bytes) == SRT_ERROR {
+                bytes = Int(perf.byteSndBuf)
+            }
+        }
+        return .init(
+            queueBytesOut: bytes + pendingBytes,
+            totalBytesIn: Int(perf.byteRecvTotal),
+            totalBytesOut: Int(perf.byteSentTotal)
+        )
+    }
+
+    func makeNetworkMonitor() -> NetworkMonitor {
+        return .init(self)
+    }
+}
+
+extension SRTSocket {
     private func startIO(_ options: [SRTSocketOption]) throws {
         guard configure(options, restriction: .post) else {
             throw makeSocketError()
@@ -373,43 +413,5 @@ final actor SRTSocket {
         if let connection {
             Task { await connection.socketDidClose(self) }
         }
-    }
-
-    func stopRunning() {
-        guard socket != SRT_INVALID_SOCK else { return }
-        isRunning = false
-        if let registration {
-            SRTEventLoop.shared.remove(registration)
-            self.registration = nil
-        }
-        sender?.cancel()
-        sender = nil
-        outputs?.finish()
-        outputs = nil
-        pendingBytes = 0
-        srt_close(socket)
-        socket = SRT_INVALID_SOCK
-    }
-}
-
-extension SRTSocket: NetworkTransportReporter {
-    // MARK: NetworkTransportReporter
-    func makeNetworkTransportReport() -> NetworkTransportReport {
-        var bytes = 0
-        if isRunning, bstats() != SRT_ERROR {
-            // byteSndBuf is averaged. Use the current payload count alongside queued Swift bytes.
-            if srt_getsndbuffer(socket, nil, &bytes) == SRT_ERROR {
-                bytes = Int(perf.byteSndBuf)
-            }
-        }
-        return .init(
-            queueBytesOut: bytes + pendingBytes,
-            totalBytesIn: Int(perf.byteRecvTotal),
-            totalBytesOut: Int(perf.byteSentTotal)
-        )
-    }
-
-    func makeNetworkMonitor() -> NetworkMonitor {
-        return .init(self)
     }
 }

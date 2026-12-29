@@ -12,23 +12,6 @@ public actor SRTStream {
     /// or configure the server buffer. Video retains the existing bounded, PTS-sorted queue.
     public private(set) var bufferTime: TimeInterval = 0
 
-    /// Sets the local playback buffering duration.
-    ///
-    /// Video frames remain queued for at least this duration; an attached audio player delays
-    /// its playback until this much decoded audio is queued. Without an audio player, video uses its own clock.
-    /// Buffering adds latency and cannot guarantee ordering when frames arrive later than the
-    /// configured window or when the bounded video queue overflows. Per-frame waiting can batch
-    /// multiple frames into one display tick, where a view may display only the latest frame.
-    /// Stop playback before changing it.
-    /// - Parameter seconds: A finite duration from 0 through 1 second; use `0.3` for 300 milliseconds.
-    /// - Throws: ``Error/invalidBufferTime`` for an invalid duration, or ``Error/invalidState``
-    ///   while a playback request or playback is active.
-    public func setBufferTime(_ seconds: TimeInterval) async throws {
-        guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
-        guard startingPlayback == nil, readyState != .play, readyState != .playing else { throw Error.invalidState }
-        bufferTime = seconds
-    }
-
     static let supportedAudioCodecs: [AudioCodecSettings.Format] = [.aac]
     static let supportedVideoCodecs: [VideoCodecSettings.Format] = VideoCodecSettings.Format.allCases
 
@@ -77,6 +60,23 @@ public actor SRTStream {
 
     deinit {
         outputs.removeAll()
+    }
+
+    /// Sets the local playback buffering duration.
+    ///
+    /// Video frames remain queued for at least this duration; an attached audio player delays
+    /// its playback until this much decoded audio is queued. Without an audio player, video uses its own clock.
+    /// Buffering adds latency and cannot guarantee ordering when frames arrive later than the
+    /// configured window or when the bounded video queue overflows. Per-frame waiting can batch
+    /// multiple frames into one display tick, where a view may display only the latest frame.
+    /// Stop playback before changing it.
+    /// - Parameter seconds: A finite duration from 0 through 1 second; use `0.3` for 300 milliseconds.
+    /// - Throws: ``Error/invalidBufferTime`` for an invalid duration, or ``Error/invalidState``
+    ///   while a playback request or playback is active.
+    public func setBufferTime(_ seconds: TimeInterval) async throws {
+        guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
+        guard startingPlayback == nil, readyState != .play, readyState != .playing else { throw Error.invalidState }
+        bufferTime = seconds
     }
 
     /// Starts publishing media over the connection.
@@ -151,33 +151,6 @@ public actor SRTStream {
         let start = Task { await startPlayback(connection) }
         startingPlayback = start
         await start.value
-    }
-
-    private func startPlayback(_ connection: SRTConnection) async {
-        defer { startingPlayback = nil }
-        guard !Task.isCancelled, let reservation = await connection.beginPlayback(for: self),
-              !Task.isCancelled else { return }
-        playback = reservation
-        let inputs = reservation.inputs
-        let playbackBufferTime = bufferTime
-        readyState = .playing
-        let output = reader.output
-        playbackTasks = [
-            Task {
-                for await data in inputs {
-                    guard !Task.isCancelled else { break }
-                    _ = reader.read(data)
-                }
-            },
-            Task {
-                guard !Task.isCancelled else { return }
-                await incoming.startRunning(bufferTime: playbackBufferTime)
-                for await buffer in output {
-                    guard !Task.isCancelled else { break }
-                    await incoming.append(buffer.1)
-                }
-            }
-        ]
     }
 
     /// Stops publishing or playback, clears media buffers, and returns to the idle state.
@@ -330,5 +303,34 @@ extension SRTStream: MediaMixerOutput {
     /// Receives a PCM audio buffer and its timestamp from a mixer and schedules them for processing.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
         Task { await append(buffer, when: when) }
+    }
+}
+
+extension SRTStream {
+    private func startPlayback(_ connection: SRTConnection) async {
+        defer { startingPlayback = nil }
+        guard !Task.isCancelled, let reservation = await connection.beginPlayback(for: self),
+              !Task.isCancelled else { return }
+        playback = reservation
+        let inputs = reservation.inputs
+        let playbackBufferTime = bufferTime
+        readyState = .playing
+        let output = reader.output
+        playbackTasks = [
+            Task {
+                for await data in inputs {
+                    guard !Task.isCancelled else { break }
+                    _ = reader.read(data)
+                }
+            },
+            Task {
+                guard !Task.isCancelled else { return }
+                await incoming.startRunning(bufferTime: playbackBufferTime)
+                for await buffer in output {
+                    guard !Task.isCancelled else { break }
+                    await incoming.append(buffer.1)
+                }
+            }
+        ]
     }
 }
