@@ -26,7 +26,9 @@ public protocol StreamConvertible: Actor, MediaMixerOutput {
     /// Sets the sound transform value control.
     func setSoundTransform(_ soundTransfrom: SoundTransform) async
 
-    /// Sets the video input buffer counts.
+    /// Limits the number of video frames waiting for processing from the mixer.
+    /// - Parameter videoInputBufferCounts: A positive limit keeps the newest waiting
+    ///   frames. A nonpositive value disables the limit. Audio is never counted.
     func setVideoInputBufferCounts(_ videoInputBufferCounts: Int)
 
     /// Appends a CMSampleBuffer.
@@ -54,6 +56,7 @@ public protocol StreamConvertible: Actor, MediaMixerOutput {
 }
 
 package protocol _Stream: StreamConvertible {
+    nonisolated var input: MediaQueue<StreamSample> { get }
     func didReceive(_ buffer: CMSampleBuffer)
     func didReceive(_ buffer: AVAudioBuffer, when: AVAudioTime)
     var incoming: IncomingStream { get }
@@ -63,6 +66,27 @@ package protocol _Stream: StreamConvertible {
 }
 
 extension _Stream {
+    package nonisolated func startInput() {
+        input.start(on: self) { stream, sample in
+            stream.process(sample)
+        }
+    }
+
+    package func startEncoding() {
+        outgoing.startRunning(on: self) { stream, sample in
+            stream.process(sample)
+        }
+    }
+
+    private func process(_ sample: StreamSample) {
+        switch sample {
+        case .video(let video):
+            append(video)
+        case .audio(let audio, let when):
+            append(audio, when: when)
+        }
+    }
+
     package func didReceive(_ buffer: CMSampleBuffer) {
         append(buffer)
     }
@@ -90,7 +114,7 @@ extension _Stream {
     }
 
     public func setVideoInputBufferCounts(_ videoInputBufferCounts: Int) {
-        outgoing.videoInputBufferCounts = videoInputBufferCounts
+        input.setVideoLimit(videoInputBufferCounts)
     }
 
     public func setSoundTransform(_ soundTransform: SoundTransform) async {

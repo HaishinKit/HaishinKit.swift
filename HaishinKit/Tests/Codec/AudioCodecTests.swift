@@ -177,29 +177,38 @@ import Testing
         #expect(output.frames.count == 1)
         decoder.append(batch)
         #expect(output.frames.count == 3)
+        // MPEG-TS runs at 90 kHz, while the decoded AAC packets run at 48 kHz.
+        #expect(output.frames.map { $0.when.sampleTime } == [48_000, 48_000, 49_024])
+        #expect(output.frames.allSatisfy { $0.when.sampleRate == 48_000 })
         decoder.stopRunning()
     }
 
-    @Test func outgoingAudioSubscriptionsEndOnReplacementAndStop() async throws {
+    @Test func outgoingAudioStartsANewTimelineAfterRestart() async throws {
+        actor Timeline {
+            private(set) var samples: [AVAudioFramePosition] = []
+
+            func record(_ sample: StreamSample) {
+                if case let .audio(_, when) = sample {
+                    samples.append(when.sampleTime)
+                }
+            }
+        }
         let outgoing = OutgoingStream()
         let input = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000, numSamples: 8192))
-        let replaced = outgoing.audioOutputStream
-        outgoing.startRunning()
-        let first = outgoing.audioOutputStream
+        let first = Timeline()
+        outgoing.startRunning { await first.record($0) }
         outgoing.append(input, when: AVAudioTime(hostTime: 0))
-        outgoing.stopRunning()
-        outgoing.startRunning()
-        let second = outgoing.audioOutputStream
-        outgoing.append(input, when: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: 1)))
+        await outgoing.flush()
         outgoing.stopRunning()
 
-        // Read only after both runs to exercise queued delivery across a restart.
-        var old = replaced.makeAsyncIterator()
-        #expect(await old.next() == nil)
-        var firstTimes: [AVAudioFramePosition] = []
-        var secondTimes: [AVAudioFramePosition] = []
-        for await (_, when) in first { firstTimes.append(when.sampleTime) }
-        for await (_, when) in second { secondTimes.append(when.sampleTime) }
+        let second = Timeline()
+        outgoing.startRunning { await second.record($0) }
+        outgoing.append(input, when: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: 1)))
+        await outgoing.flush()
+        outgoing.stopRunning()
+
+        let firstTimes = await first.samples
+        let secondTimes = await second.samples
         let firstStart = try #require(firstTimes.first)
         let secondStart = try #require(secondTimes.first)
         #expect(firstStart == 1024)

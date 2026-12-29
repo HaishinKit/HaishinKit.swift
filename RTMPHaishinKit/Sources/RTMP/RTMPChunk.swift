@@ -133,9 +133,11 @@ final class RTMPChunkBuffer {
             guard oldValue < chunkSize else {
                 return
             }
-            let length = chunkSize - data.count
+            // A slightly larger chunk can fit in the old storage on its own
+            // while leaving too little room for its header.
+            let length = chunkSize + Self.headerSize - data.count
             if 0 < length {
-                data += Data(count: length + Self.headerSize)
+                data += Data(count: length)
             }
         }
     }

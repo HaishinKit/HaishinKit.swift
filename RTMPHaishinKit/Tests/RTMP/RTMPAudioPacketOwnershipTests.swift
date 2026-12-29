@@ -45,9 +45,8 @@ import Testing
             await serial.dispatch(message, type: .one)
             try await wait(serialOutput, count: index + 1)
         }
-        // Dispatch all messages in a single stream-actor turn. Deferred decoder
-        // tasks must retain each packet, not share the final packet's bytes.
-        await batch.dispatchAudioTestBatch(messages)
+        // Submit without waiting for decoded output between packets.
+        for message in messages { await batch.dispatch(message, type: .one) }
         try await wait(batchOutput, count: serialOutput.snapshot.count)
         #expect(batchOutput.snapshot == serialOutput.snapshot)
         try await stop(serial)
@@ -86,6 +85,73 @@ import Testing
         await stream.dispatch(status("NetStream.Play.Start"), type: .zero)
         _ = try await playing.value
     }
+
+    @Test func connectionCloseInterruptsPendingPlaybackBeforeRestart() async throws {
+        let connection = RTMPConnection(requestTimeout: 2000)
+        defer { withExtendedLifetime(connection) {} }
+        let stream = RTMPStream(connection: connection)
+        let first = Task { try await stream.play("first") }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while await stream.readyState != .play, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(await stream.readyState == .play)
+        await stream.closeFromConnection()
+        try #require(await stream.readyState == .idle)
+        #expect(await !stream.incoming.isRunning)
+        try await start(stream, output: RTMPAudioPacketTestOutput())
+        guard case .failure(RTMPStream.Error.invalidState) = await first.result else {
+            Issue.record("A disconnected play request must fail before its timeout")
+            return
+        }
+        #expect(await stream.readyState == .playing)
+        #expect(await stream.incoming.isRunning)
+        try await stop(stream)
+    }
+
+    @Test func pauseAndResumeMatchTheRequestedState() async throws {
+        let connection = RTMPConnection(requestTimeout: 1000)
+        defer { withExtendedLifetime(connection) {} }
+        let stream = RTMPStream(connection: connection)
+        try await start(stream, output: RTMPAudioPacketTestOutput())
+        for code in [RTMPStream.Code.pauseNotify, .unpauseNotify] {
+            let request = try await pendingToggle(on: stream)
+            await stream.dispatch(status(code.rawValue), type: .zero)
+            _ = try await request.value
+        }
+        try await stop(stream)
+    }
+
+    @Test func closeInterruptsPendingPauseAndAllowsNewPlayback() async throws {
+        let connection = RTMPConnection(requestTimeout: 1000)
+        defer { withExtendedLifetime(connection) {} }
+        let stream = RTMPStream(connection: connection)
+        try await start(stream, output: RTMPAudioPacketTestOutput())
+        let pending = try await pendingToggle(on: stream)
+        let closing = Task { try await stream.close() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while await stream.readyState != .idle, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(await stream.readyState == .idle)
+        await stream.dispatch(status("NetStream.Pause.Notify"), type: .zero)
+        await stream.dispatch(status("NetStream.Play.Stop"), type: .zero)
+        _ = try await closing.value
+        guard case .failure(RTMPStream.Error.invalidState) = await pending.result else {
+            Issue.record("A superseded pause request should be rejected immediately")
+            return
+        }
+        #expect(await !stream.incoming.isRunning)
+        try await start(stream, output: RTMPAudioPacketTestOutput())
+        #expect(await stream.incoming.isRunning)
+        try await stop(stream)
+    }
+
+    private func pendingToggle(on stream: RTMPStream) async throws -> Task<RTMPResponse, any Error> {
+        let before = await stream.info.byteCount
+        let request = Task { try await stream.togglePause() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while await stream.info.byteCount == before, ContinuousClock.now < deadline { await Task.yield() }
+        try #require(await stream.info.byteCount > before)
+        return request
+    }
+
     private func stop(_ stream: RTMPStream) async throws {
         let closing = Task { try await stream.close() }
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
@@ -101,11 +167,5 @@ import Testing
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while output.snapshot.count < count, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
         try #require(output.snapshot.count >= count)
-    }
-}
-
-private extension RTMPStream {
-    func dispatchAudioTestBatch(_ messages: [RTMPAudioMessage]) {
-        for message in messages { dispatch(message, type: .one) }
     }
 }

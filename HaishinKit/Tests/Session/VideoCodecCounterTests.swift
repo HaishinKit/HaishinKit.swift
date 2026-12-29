@@ -145,10 +145,12 @@ import Testing
     @Test func legacyVideoToolboxUsesTheSameOutputCounter() async throws {
         let outgoing = OutgoingStream()
         try outgoing.setVideoSettings(.init(videoSize: .init(width: 64, height: 48)))
-        let stream = outgoing.videoOutputStream
-        outgoing.startRunning()
+        let (stream, continuation) = AsyncStream<CMSampleBuffer>.makeStream()
+        outgoing.startRunning { sample in
+            if case .video(let buffer) = sample { continuation.yield(buffer) }
+        }
         defer { outgoing.stopRunning() }
-        for index in 1...3 { outgoing.append(video: try frame(index: index, width: 64, height: 48)) }
+        for index in 1...3 { outgoing.append(try frame(index: index, width: 64, height: 48)) }
         let packets = try await withThrowingTaskGroup(of: [CMSampleBuffer].self) { group in
             group.addTask {
                 var result: [CMSampleBuffer] = []

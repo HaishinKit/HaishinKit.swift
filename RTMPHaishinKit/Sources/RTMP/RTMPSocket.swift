@@ -20,6 +20,8 @@ final actor RTMPSocket {
     private var securityLevel: StreamSocketSecurityLevel = .none
     private var totalBytesIn = 0
     private var queueBytesOut = 0
+    private let outputBuffer = RTMPChunkBuffer()
+    private let output = MediaQueue<[Data]>()
     private var totalBytesOut = 0
     private var parameters: NWParameters = .tcp
     private var dataTransferReport: NWConnection.PendingDataTransferReport?
@@ -28,11 +30,6 @@ final actor RTMPSocket {
             oldValue?.viabilityUpdateHandler = nil
             oldValue?.stateUpdateHandler = nil
             oldValue?.forceCancel()
-        }
-    }
-    private var outputs: AsyncStream<Data>.Continuation? {
-        didSet {
-            oldValue?.finish()
         }
     }
     private var qualityOfService: DispatchQoS = .userInitiated
@@ -58,7 +55,6 @@ final actor RTMPSocket {
         }
         totalBytesIn = 0
         totalBytesOut = 0
-        queueBytesOut = 0
         pathReport = nil
         do {
             let connection = NWConnection(to: NWEndpoint.hostPort(host: .init(name), port: .init(integerLiteral: NWEndpoint.Port.IntegerLiteralType(port))), using: parameters)
@@ -89,48 +85,36 @@ final actor RTMPSocket {
 
     @discardableResult
     func send(_ data: Data) -> DispatchTime? {
-        guard connected, let outputs else {
-            return nil
-        }
+        guard connected else { return nil }
         queueBytesOut += data.count
         let queuedAt = DispatchTime.now()
-        outputs.yield(data)
+        output.append([data])
         return queuedAt
     }
 
-    func send(_ iterator: AnyIterator<Data>) {
-        guard connected else {
-            return
-        }
-        for data in iterator {
-            queueBytesOut += data.count
-            outputs?.yield(data)
+    func send(_ type: RTMPChunkType, chunkStreamId: RTMPChunkStreamId, message: some RTMPMessage) {
+        guard connected else { return }
+        let chunks = Array(outputBuffer.putMessage(type, chunkStreamId: chunkStreamId.rawValue, message: message))
+        for chunk in chunks { queueBytesOut += chunk.count }
+        output.append(chunks)
+        // Serialize the control message at the old size before switching the chunk writer.
+        if let resize = message as? RTMPSetChunkSizeMessage {
+            outputBuffer.chunkSize = Int(resize.size)
         }
     }
 
-    func send(_ chunks: [Data]) {
-        guard connected else {
-            return
-        }
+    private func write(_ chunks: [Data], to connection: NWConnection) async {
         for data in chunks {
-            queueBytesOut += data.count
-            outputs?.yield(data)
-        }
-    }
-
-    func recv() -> AsyncStream<ReceivedData> {
-        AsyncStream<ReceivedData> { continuation in
-            Task {
-                do {
-                    while connected {
-                        let received = try await recv()
-                        continuation.yield(received)
-                        totalBytesIn += received.data.count
-                    }
-                } catch {
-                    continuation.finish()
-                }
+            guard self.connection === connection, !Task.isCancelled else { return }
+            do {
+                try await write(data, to: connection)
+            } catch {
+                if self.connection === connection { close(error as? NWError) }
+                return
             }
+            guard self.connection === connection else { return }
+            totalBytesOut += data.count
+            queueBytesOut -= data.count
         }
     }
 
@@ -143,7 +127,9 @@ final actor RTMPSocket {
             self.continuation = nil
         }
         connected = false
-        outputs = nil
+        output.cancel()
+        queueBytesOut = 0
+        outputBuffer.chunkSize = RTMPChunkMessageHeader.chunkSize
         connection = nil
         continuation = nil
         dataTransferReport = nil
@@ -153,18 +139,13 @@ final actor RTMPSocket {
     private func stateDidChange(to state: NWConnection.State) {
         switch state {
         case .ready:
+            guard let connection, !connected else { return }
             logger.info("Connection is ready.")
             connected = true
-            let (stream, continuation) = AsyncStream<Data>.makeStream()
-            Task {
-                for await data in stream where connected {
-                    try await send(data)
-                    totalBytesOut += data.count
-                    queueBytesOut -= data.count
-                }
+            output.start { [weak self] chunks in
+                await self?.write(chunks, to: connection)
             }
-            self.outputs = continuation
-            self.dataTransferReport = connection?.startDataTransferReport()
+            self.dataTransferReport = connection.startDataTransferReport()
             self.continuation?.resume()
             self.continuation = nil
         case .waiting(let error):
@@ -192,12 +173,8 @@ final actor RTMPSocket {
         }
     }
 
-    private func send(_ data: Data) async throws {
+    private func write(_ data: Data, to connection: NWConnection) async throws {
         return try await withCheckedThrowingContinuation { continuation in
-            guard let connection else {
-                continuation.resume(throwing: Error.invalidState)
-                return
-            }
             connection.send(content: data, completion: .contentProcessed { error in
                 if let error {
                     continuation.resume(throwing: error)
@@ -224,12 +201,9 @@ final actor RTMPSocket {
         pathReport = report.aggregatePathReport
     }
 
-    private func recv() async throws -> ReceivedData {
-        return try await withCheckedThrowingContinuation { continuation in
-            guard let connection else {
-                continuation.resume(throwing: Error.invalidState)
-                return
-            }
+    func recv() async throws -> ReceivedData {
+        guard let connection, connected else { throw Error.invalidState }
+        let received: ReceivedData = try await withCheckedThrowingContinuation { continuation in
             connection.receive(minimumIncompleteLength: 0, maximumLength: windowSizeC) { content, _, _, error in
                 if let error {
                     continuation.resume(throwing: error)
@@ -242,6 +216,9 @@ final actor RTMPSocket {
                 }
             }
         }
+        guard self.connection === connection else { throw Error.invalidState }
+        totalBytesIn += received.data.count
+        return received
     }
 }
 
