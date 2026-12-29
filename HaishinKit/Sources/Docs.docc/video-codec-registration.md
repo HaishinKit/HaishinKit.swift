@@ -122,8 +122,9 @@ These are internal measurements for library statistics integration, not a new tr
 
 An active output context exposes an atomic snapshot of both cumulative values. No measurement is
 reported before the first input, during decoding, or after stopping. Bitrate/frame-rate updates retain
-the context; strategy replacement or structural settings changes start a new context. Native session
-recreation inside the same strategy need not reset cumulative counters. An internal identity prevents
-subtracting snapshots across a reset. Callbacks capture their original counter storage, so late output
-from an invalidated context cannot increase current totals or enter the replacement output sequence.
+the current generation. Replacing a strategy or changing structural settings starts a new generation.
+Recreating a native session inside the same strategy need not reset cumulative counters. The generation
+identifier lets the controller detect resets between snapshots. Each callback captures its original
+generation identifier. The controller rejects late output from an older generation before counting
+or delivering it.
 There is no measurement timer in this processing layer.
