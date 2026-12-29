@@ -5,8 +5,16 @@ final class AudioMixerBySingleTrack: AudioMixer {
     weak var delegate: (any AudioMixerDelegate)?
     var settings = AudioMixerSettings.default {
         didSet {
-            if let trackSettings = settings.tracks[settings.mainTrack] {
-                track?.settings = trackSettings
+            if settings.mainTrack != oldValue.mainTrack {
+                // A new source must establish its own format, partial packet and clock.
+                track = nil
+                inSourceFormat = nil
+                outputFormat = nil
+            } else {
+                if let inSourceFormat, settings.invalidateOutputFormat(oldValue) {
+                    outputFormat = settings.makeOutputFormat(inSourceFormat)
+                }
+                track?.settings = settings.tracks[settings.mainTrack] ?? .default
             }
         }
     }
@@ -23,13 +31,16 @@ final class AudioMixerBySingleTrack: AudioMixer {
                 return
             }
             let track = AudioMixerTrack<AudioMixerBySingleTrack>(id: settings.mainTrack, outputFormat: outputFormat)
+            if let trackSettings = settings.tracks[settings.mainTrack] {
+                track.settings = trackSettings
+            }
             track.delegate = self
             self.track = track
         }
     }
     private var inSourceFormat: CMFormatDescription? {
         didSet {
-            guard inSourceFormat != oldValue else {
+            guard let inSourceFormat, inSourceFormat != oldValue else {
                 return
             }
             outputFormat = settings.makeOutputFormat(inSourceFormat)

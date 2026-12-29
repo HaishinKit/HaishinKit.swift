@@ -7,14 +7,10 @@ import Foundation
 final class AudioMonitor {
     var inputFormat: AVAudioFormat? {
         didSet {
-            if let inputFormat {
-                ringBuffer = .init(inputFormat)
-                if isRunning {
-                    audioUnit = makeAudioUnit()
-                }
-            } else {
-                ringBuffer = nil
-            }
+            // Stop the old render callback before replacing its ring and format.
+            audioUnit = nil
+            ringBuffer = inputFormat.flatMap { AudioRingBuffer($0) }
+            if isRunning, ringBuffer != nil { audioUnit = makeAudioUnit() }
         }
     }
     private(set) var isRunning = false
@@ -30,6 +26,7 @@ final class AudioMonitor {
             }
         }
     }
+    private let lock = NSLock()
     private var ringBuffer: AudioRingBuffer?
 
     private let callback: AURenderCallback = { (inRefCon: UnsafeMutableRawPointer, _: UnsafeMutablePointer<AudioUnitRenderActionFlags>, _: UnsafePointer<AudioTimeStamp>, _: UInt32, inNumberFrames: UInt32, ioData: UnsafeMutablePointer<AudioBufferList>?) in
@@ -45,23 +42,26 @@ final class AudioMonitor {
         guard isRunning else {
             return
         }
-        ringBuffer?.append(audioPCMBuffer, when: when)
+        if inputFormat != audioPCMBuffer.format {
+            inputFormat = audioPCMBuffer.format
+        }
+        lock.withLock { ringBuffer?.append(audioPCMBuffer, when: when) }
     }
 
     private func render(_ inNumberFrames: UInt32, ioData: UnsafeMutablePointer<AudioBufferList>?) -> OSStatus {
-        guard let ringBuffer else {
-            return noErr
-        }
-        if ringBuffer.counts == 0 {
-            guard let bufferList = UnsafeMutableAudioBufferListPointer(ioData) else {
-                return noErr
+        // Never wait on the capture queue from the real-time audio thread.
+        if lock.try() {
+            defer { lock.unlock() }
+            if let ringBuffer, ringBuffer.isDataAvailable(inNumberFrames) {
+                return ringBuffer.render(inNumberFrames, ioData: ioData)
             }
-            for i in 0..<bufferList.count {
-                memset(bufferList[i].mData, 0, Int(bufferList[i].mDataByteSize))
-            }
-            return noErr
         }
-        return ringBuffer.render(inNumberFrames, ioData: ioData)
+        if let buffers = UnsafeMutableAudioBufferListPointer(ioData) {
+            for buffer in buffers {
+                if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+            }
+        }
+        return noErr
     }
 
     private func makeAudioUnit() -> AudioUnit? {
@@ -110,7 +110,7 @@ extension AudioMonitor: Runner {
         guard isRunning else {
             return
         }
-        audioUnit = nil
         isRunning = false
+        inputFormat = nil
     }
 }

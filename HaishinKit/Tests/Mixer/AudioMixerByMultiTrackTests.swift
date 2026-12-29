@@ -7,6 +7,7 @@ import Testing
 @Suite struct AudioMixerByMultiTrackTests {
     final class Result: AudioMixerDelegate {
         var outputs: [AVAudioPCMBuffer] = []
+        var times: [AVAudioTime] = []
         var error: AudioMixerError?
 
         func audioMixer(_ audioMixer: some AudioMixer, track: UInt8, didInput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
@@ -16,7 +17,13 @@ import Testing
         }
 
         func audioMixer(_ audioMixer: some AudioMixer, didOutput audioBuffer: AVAudioPCMBuffer, when: AVAudioTime) {
-            outputs.append(audioBuffer)
+            // The converter and output audio unit reuse their buffers on the next render.
+            guard let copy = audioBuffer.clone() else {
+                Issue.record("Failed to retain the mixer output")
+                return
+            }
+            outputs.append(copy)
+            times.append(when)
         }
 
         func audioMixer(_ audioMixer: some AudioMixer, errorOccurred error: AudioMixerError) {
@@ -66,8 +73,93 @@ import Testing
         #expect(mixer.outputFormat?.sampleRate == 48000)
         mixer.append(1, buffer: CMAudioSampleBufferFactory.makeSinWave(48000, numSamples: 1024, channels: 2)!)
         mixer.append(0, buffer: CMAudioSampleBufferFactory.makeSinWave(48000, numSamples: 1024, channels: 2)!)
-        // #expect(result.outputs.count == 2)
-        // #expect(result.error == nil)
+        #expect(result.outputs.count == 2)
+        #expect(result.error == nil)
+    }
+
+    @Test(arguments: [16_384, 48_000], [1, 2])
+    func longSecondaryPCMIsPreservedUntilTheMainTrackMixesIt(frameCount: Int, channels: UInt32) throws {
+        for interleaved in [false, true] {
+            try checkSecondaryPCM(frameCount: frameCount, channels: channels, interleaved: interleaved)
+        }
+    }
+
+    @Test func secondaryPCMIncludesTheFramesAlreadyWaitingForMixing() throws {
+        try checkSecondaryPCM(frameCount: 16_384, channels: 2, interleaved: false, prefix: 4096)
+    }
+
+    private func checkSecondaryPCM(frameCount: Int, channels: UInt32, interleaved: Bool, prefix: Int = 0) throws {
+        let mixer = AudioMixerByMultiTrack()
+        let result = Result()
+        mixer.delegate = result
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: channels, interleaved: interleaved))
+        func makePCM(_ frames: Int, value: Float) throws -> AVAudioPCMBuffer {
+            let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+            pcm.frameLength = AVAudioFrameCount(frames)
+            let channels = try #require(pcm.floatChannelData)
+            let planes = format.isInterleaved ? 1 : Int(format.channelCount)
+            for index in 0..<planes {
+                channels[index].update(repeating: value, count: frames * pcm.stride)
+            }
+            return pcm
+        }
+        let silence = try makePCM(1024, value: 0)
+        mixer.append(0, buffer: silence, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+
+        let total = (frameCount + 1023) / 1024 * 1024
+        var submitted = 0
+        for count in [prefix, frameCount - prefix, total - frameCount] where count > 0 {
+            let signal = try makePCM(count, value: 0.25)
+            mixer.append(1, buffer: signal, when: AVAudioTime(sampleTime: Int64(1024 + submitted), atRate: 48_000))
+            submitted += count
+        }
+        for offset in stride(from: 1024, through: total, by: 1024) {
+            mixer.append(0, buffer: silence, when: AVAudioTime(sampleTime: Int64(offset), atRate: 48_000))
+        }
+
+        #expect(result.error == nil)
+        for (index, pcm) in result.outputs.enumerated() {
+            #expect(result.times[index].sampleTime == Int64(index * 1024))
+            #expect(pcm.frameLength == 1024)
+            let count = Int(pcm.frameLength)
+            let hasSignal: Bool
+            if let floats = pcm.floatChannelData {
+                hasSignal = UnsafeBufferPointer(start: floats[0], count: count).contains { abs($0) > 0.01 }
+            } else {
+                let integers = try #require(pcm.int16ChannelData)
+                hasSignal = UnsafeBufferPointer(start: integers[0], count: count).contains { $0.magnitude > 327 }
+            }
+            #expect(hasSignal == (index > 0))
+        }
+        #expect(result.outputs.count == 1 + total / 1024)
+    }
+
+    @Test func mutedSecondaryTrackStaysMutedAfterMainFormatChange() throws {
+        let mixer = AudioMixerByMultiTrack()
+        let result = Result()
+        mixer.delegate = result
+        mixer.settings = .init(tracks: [1: .init(volume: 0)])
+        for rate in [48_000.0, 16_000.0] {
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+            let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+            pcm.frameLength = 1024
+            let channels = try #require(pcm.floatChannelData)
+            func append(_ track: UInt8, at frame: Int64, value: Float) {
+                for index in 0..<2 { channels[index].update(repeating: value, count: 1024) }
+                mixer.append(track, buffer: pcm, when: AVAudioTime(sampleTime: frame, atRate: rate))
+            }
+            append(0, at: 0, value: 0)
+            append(1, at: 1024, value: 0.25)
+            append(0, at: 1024, value: 0)
+        }
+        #expect(result.error == nil)
+        #expect(result.outputs.count == 4)
+        for pcm in result.outputs {
+            for plane in UnsafeMutableAudioBufferListPointer(pcm.mutableAudioBufferList) {
+                let bytes = UnsafeRawBufferPointer(start: plane.mData, count: Int(plane.mDataByteSize))
+                #expect(bytes.allSatisfy { $0 == 0 })
+            }
+        }
     }
 
     @Test func inputFormats() {

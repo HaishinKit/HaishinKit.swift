@@ -51,10 +51,11 @@ public struct AudioMixerSettings: Codable, Sendable {
 
     func invalidateOutputFormat(_ oldValue: Self) -> Bool {
         return !(sampleRate == oldValue.sampleRate &&
-                    channels == oldValue.channels)
+                    channels == oldValue.channels &&
+                    maximumNumberOfChannels == oldValue.maximumNumberOfChannels)
     }
 
-    func makeOutputFormat(_ formatDescription: CMFormatDescription?) -> AVAudioFormat? {
+    func makeOutputFormat(_ formatDescription: CMFormatDescription?, interleaved: Bool? = nil) -> AVAudioFormat? {
         guard let format = AVAudioUtil.makeAudioFormat(formatDescription) else {
             return nil
         }
@@ -64,7 +65,7 @@ public struct AudioMixerSettings: Codable, Sendable {
             return .init(
                 commonFormat: Self.commonFormat,
                 sampleRate: sampleRate,
-                interleaved: format.isInterleaved,
+                interleaved: interleaved ?? format.isInterleaved,
                 channelLayout: channelLayout
             )
         }
@@ -72,7 +73,7 @@ public struct AudioMixerSettings: Codable, Sendable {
             commonFormat: Self.commonFormat,
             sampleRate: sampleRate,
             channels: min(channelCount, 2),
-            interleaved: format.isInterleaved
+            interleaved: interleaved ?? format.isInterleaved
         )
     }
 }

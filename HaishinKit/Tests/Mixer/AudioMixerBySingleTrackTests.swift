@@ -7,6 +7,7 @@ import Testing
 @Suite struct AudioMixerBySingleTrackTests {
     final class Result: AudioMixerDelegate {
         var outputs: [AVAudioPCMBuffer] = []
+        var times: [AVAudioTime] = []
 
         func audioMixer(_ audioMixer: some AudioMixer, track: UInt8, didInput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
         }
@@ -15,10 +16,83 @@ import Testing
         }
 
         func audioMixer(_ audioMixer: some AudioMixer, didOutput audioBuffer: AVAudioPCMBuffer, when: AVAudioTime) {
-            outputs.append(audioBuffer)
+            // The converter and output audio unit reuse their buffers on the next render.
+            guard let copy = audioBuffer.clone() else {
+                Issue.record("Failed to retain the mixer output")
+                return
+            }
+            outputs.append(copy)
+            times.append(when)
         }
 
         func audioMixer(_ audioMixer: some AudioMixer, errorOccurred error: AudioMixerError) {
+        }
+    }
+
+    @Test func removingTrackOverrideRestoresDefaultMuteState() throws {
+        let mixer = AudioMixerBySingleTrack()
+        let result = Result()
+        mixer.delegate = result
+        mixer.settings = .init(tracks: [0: .init(isMuted: true)])
+        let signal = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
+        mixer.append(0, buffer: signal, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+        mixer.settings = .default
+        mixer.append(0, buffer: signal, when: AVAudioTime(sampleTime: 1024, atRate: 48_000))
+
+        try #require(result.outputs.count == 2)
+        #expect(isSilent(result.outputs[0]))
+        #expect(!isSilent(result.outputs[1]))
+    }
+
+    @Test func switchingMainTrackDiscardsBufferedFramesAndClock() throws {
+        let mixer = AudioMixerBySingleTrack()
+        let result = Result()
+        mixer.delegate = result
+        let partial = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000, numSamples: 512))
+        let silence = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000)).muted(true)
+        mixer.append(0, buffer: partial, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+        mixer.settings = .init(mainTrack: 1)
+        mixer.append(1, buffer: silence, when: AVAudioTime(sampleTime: 512, atRate: 48_000))
+
+        try #require(result.outputs.count == 1)
+        #expect(result.times[0].makeTime() == CMTime(value: 512, timescale: 48_000))
+        #expect(result.outputs[0].frameLength == 1024)
+        #expect(isSilent(result.outputs[0]))
+    }
+
+    @Test(arguments: [16_384, 48 * 1024])
+    func longCoreMediaPCMRetainsEveryInterval(frameCount: Int) throws {
+        let mixer = AudioMixerBySingleTrack()
+        let result = Result()
+        mixer.delegate = result
+        let signal = try #require(CMAudioSampleBufferFactory.makeSinWave(48_000, numSamples: frameCount, channels: 2))
+        mixer.append(0, buffer: signal)
+
+        #expect(result.outputs.count == frameCount / 1024)
+        for (index, output) in result.outputs.enumerated() {
+            #expect(result.times[index].sampleTime == Int64(index * 1024))
+            #expect(!isSilent(output))
+        }
+    }
+
+    @Test func resamplingAdvancesOnTheOutputClock() throws {
+        let mixer = AudioMixerBySingleTrack()
+        let result = Result()
+        mixer.delegate = result
+        mixer.settings = .init(sampleRate: 48_000)
+        let signal = try #require(AVAudioPCMBufferFactory.makeSinWave(16_000, numSamples: 4096))
+        mixer.append(0, buffer: signal, when: AVAudioTime(sampleTime: 16_000, atRate: 16_000))
+        try #require(result.times.count > 1)
+        for (index, time) in result.times.enumerated() {
+            #expect(time.sampleRate == 48_000)
+            #expect(time.sampleTime == Int64(48_000 + index * 1024))
+            #expect(!time.isHostTimeValid)
+        }
+    }
+
+    private func isSilent(_ pcm: AVAudioPCMBuffer) -> Bool {
+        UnsafeMutableAudioBufferListPointer(pcm.mutableAudioBufferList).allSatisfy { plane in
+            UnsafeRawBufferPointer(start: plane.mData, count: Int(plane.mDataByteSize)).allSatisfy { $0 == 0 }
         }
     }
 

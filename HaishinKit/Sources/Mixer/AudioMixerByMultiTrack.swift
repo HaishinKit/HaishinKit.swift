@@ -9,10 +9,11 @@ final class AudioMixerByMultiTrack: AudioMixer {
     var settings = AudioMixerSettings.default {
         didSet {
             if let inSourceFormat, settings.invalidateOutputFormat(oldValue) {
-                outputFormat = settings.makeOutputFormat(inSourceFormat)
+                outputFormat = settings.makeOutputFormat(inSourceFormat, interleaved: false)
             }
-            for (id, trackSettings) in settings.tracks {
-                tracks[id]?.settings = trackSettings
+            for (id, track) in tracks {
+                let trackSettings = settings.tracks[id] ?? .default
+                track.settings = trackSettings
                 try? mixerNode?.update(volume: trackSettings.volume, bus: id, scope: .input)
             }
         }
@@ -20,16 +21,18 @@ final class AudioMixerByMultiTrack: AudioMixer {
     var inputFormats: [UInt8: AVAudioFormat] {
         return tracks.compactMapValues { $0.inputFormat }
     }
+    // The multichannel mixer audio unit needs planar PCM on its buses.
     private(set) var outputFormat: AVAudioFormat? {
         didSet {
             guard let outputFormat, outputFormat != oldValue else {
                 return
             }
+            var replacements: [UInt8: AudioMixerTrack<AudioMixerByMultiTrack>] = [:]
             for id in tracks.keys {
                 buffers[id] = .init(outputFormat)
-                tracks[id] = .init(id: id, outputFormat: outputFormat)
-                tracks[id]?.delegate = self
+                replacements[id] = makeTrack(id, outputFormat: outputFormat)
             }
+            if !replacements.isEmpty { tracks = replacements }
         }
     }
     private var inSourceFormat: CMFormatDescription? {
@@ -37,7 +40,7 @@ final class AudioMixerByMultiTrack: AudioMixer {
             guard inSourceFormat != oldValue else {
                 return
             }
-            outputFormat = settings.makeOutputFormat(inSourceFormat)
+            outputFormat = settings.makeOutputFormat(inSourceFormat, interleaved: false)
         }
     }
     private var tracks: [UInt8: AudioMixerTrack<AudioMixerByMultiTrack>] = [:] {
@@ -80,14 +83,22 @@ final class AudioMixerByMultiTrack: AudioMixer {
         if settings.mainTrack == track {
             inSourceFormat = buffer.formatDescription
         }
-        self.track(for: track)?.append(buffer)
+        guard let input = self.track(for: track) else { return }
+        if track != settings.mainTrack, let rate = buffer.formatDescription?.audioStreamBasicDescription?.mSampleRate {
+            buffers[track]?.reserveForMixing(frames: buffer.numSamples, sampleRate: rate)
+        }
+        input.append(buffer)
     }
 
     func append(_ track: UInt8, buffer: AVAudioPCMBuffer, when: AVAudioTime) {
         if settings.mainTrack == track {
             inSourceFormat = buffer.format.formatDescription
         }
-        self.track(for: track)?.append(buffer, when: when)
+        guard let input = self.track(for: track) else { return }
+        if track != settings.mainTrack {
+            buffers[track]?.reserveForMixing(frames: Int(buffer.frameLength), sampleRate: buffer.format.sampleRate)
+        }
+        input.append(buffer, when: when)
     }
 
     private func tryToSetupAudioNodes() {
@@ -112,6 +123,7 @@ final class AudioMixerByMultiTrack: AudioMixer {
             return
         }
         sampleTime = Self.defaultSampleTime
+        anchor = nil
         let mixerNode = try MixerNode(format: outputFormat)
         // Track IDs address input buses directly, including gaps in the active tracks.
         try mixerNode.update(busCount: tracks.keys.map(Int.init).max().map { $0 + 1 } ?? 0, scope: .input)
@@ -165,9 +177,11 @@ final class AudioMixerByMultiTrack: AudioMixer {
         do {
             let buffer = try outputNode.render(numberOfFrames: numberOfFrames, sampleTime: sampleTime)
             let time = AVAudioTime(sampleTime: sampleTime, atRate: outputNode.format.sampleRate)
-            if let anchor, let when = time.extrapolateTime(fromAnchor: anchor) {
-                delegate?.audioMixer(self, didOutput: buffer.muted(settings.isMuted), when: when)
+            if let anchor {
+                // Sample-only PCM has no host clock to extrapolate from.
+                let when = anchor.isHostTimeValid ? time.extrapolateTime(fromAnchor: anchor) ?? time : time
                 sampleTime += Int64(numberOfFrames)
+                delegate?.audioMixer(self, didOutput: buffer.muted(settings.isMuted), when: when)
             }
         } catch {
             delegate?.audioMixer(self, errorOccurred: .failedToMix(error: error))
@@ -181,13 +195,18 @@ final class AudioMixerByMultiTrack: AudioMixer {
         guard let outputFormat else {
             return nil
         }
+        let track = makeTrack(id, outputFormat: outputFormat)
+        tracks[id] = track
+        buffers[id] = .init(outputFormat)
+        return track
+    }
+
+    private func makeTrack(_ id: UInt8, outputFormat: AVAudioFormat) -> AudioMixerTrack<AudioMixerByMultiTrack> {
         let track = AudioMixerTrack<AudioMixerByMultiTrack>(id: id, outputFormat: outputFormat)
         track.delegate = self
         if let trackSettings = settings.tracks[id] {
             track.settings = trackSettings
         }
-        tracks[id] = track
-        buffers[id] = .init(outputFormat)
         return track
     }
 }
@@ -198,7 +217,7 @@ extension AudioMixerByMultiTrack: AudioMixerTrackDelegate {
         delegate?.audioMixer(self, track: track.id, didInput: audioPCMBuffer, when: when)
         buffers[track.id]?.append(audioPCMBuffer, when: when)
         if settings.mainTrack == track.id {
-            if sampleTime == Self.defaultSampleTime {
+            if anchor == nil {
                 sampleTime = when.sampleTime
                 anchor = when
             }

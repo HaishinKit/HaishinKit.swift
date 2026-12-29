@@ -5,6 +5,33 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct AudioRingBufferTests {
+    @Test func longInputWrapsWithAPartialPacketAlreadyQueued() throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let ring = try #require(AudioRingBuffer(format, bufferCounts: 3))
+        let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        output.frameLength = 1024
+        let samples = try #require(output.floatChannelData?.pointee)
+        var written = 0
+        var read = 0
+        for count in [257, 48_000, 895] {
+            let source = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)))
+            source.frameLength = AVAudioFrameCount(count)
+            let channel = try #require(source.floatChannelData?.pointee)
+            for index in 0..<count { channel[index] = Float(written + index) }
+            ring.append(source, when: AVAudioTime(sampleTime: Int64(written), atRate: 48_000)) {
+                while ring.isDataAvailable(1024) {
+                    guard ring.render(1024, ioData: output.mutableAudioBufferList) == noErr else { return false }
+                    #expect((0..<1024).allSatisfy { samples[$0] == Float(read + $0) })
+                    read += 1024
+                }
+                return true
+            }
+            written += count
+        }
+        #expect(read == written)
+        #expect(ring.counts == 0)
+    }
+
     @Test func monoAppendSampleBuffer_920() throws {
         try appendSampleBuffer(920, channels: 1)
     }
@@ -33,15 +60,14 @@ import Testing
             let sinWave = CMAudioSampleBufferFactory.makeSinWave(44100, numSamples: numSamples, channels: 1) else {
             return
         }
+        readBuffer.frameLength = 1024
+        let samples = try #require(readBuffer.int16ChannelData?.pointee)
         buffer?.append(sinWave)
-        #expect(buffer?.isDataAvailable(1024) == true)
-        #expect(buffer?.render(UInt32(1024), ioData: readBuffer.mutableAudioBufferList) == noErr)
-        #expect(buffer?.isDataAvailable(1024) == true)
-        #expect(buffer?.render(UInt32(1024), ioData: readBuffer.mutableAudioBufferList) == noErr)
-        #expect(buffer?.isDataAvailable(1024) == true)
-        #expect(buffer?.render(UInt32(1024), ioData: readBuffer.mutableAudioBufferList) == noErr)
-        #expect(buffer?.isDataAvailable(1024) == true)
-        #expect(buffer?.render(UInt32(1024), ioData: readBuffer.mutableAudioBufferList) == noErr)
+        for _ in 0..<4 {
+            #expect(buffer?.isDataAvailable(1024) == true)
+            #expect(buffer?.render(1024, ioData: readBuffer.mutableAudioBufferList) == noErr)
+            #expect(UnsafeBufferPointer(start: samples, count: 1024).contains { $0 != 0 })
+        }
         #expect(buffer?.isDataAvailable(1024) == false)
         #expect(buffer?.render(UInt32(1024), ioData: readBuffer.mutableAudioBufferList) != noErr)
     }

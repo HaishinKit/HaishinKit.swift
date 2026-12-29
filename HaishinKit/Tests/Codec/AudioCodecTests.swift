@@ -16,6 +16,69 @@ import Testing
         }
     }
 
+    @Test func opusDecoderDeliversEachShortPacketOnce() throws {
+        let encoder = HaishinKit.AudioCodec()
+        let encoded = Output()
+        encoder.settings.format = .opus
+        encoder.delegate = encoded
+        encoder.startRunning()
+        defer { encoder.stopRunning() }
+        let source = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000, numSamples: 960, channels: 2))
+        for index in 0..<8 {
+            encoder.append(source, when: AVAudioTime(sampleTime: Int64(index * 960), atRate: 48_000))
+        }
+        try #require(encoded.frames.count >= 4)
+        let decoder = HaishinKit.AudioCodec()
+        let decoded = Output()
+        decoder.settings.format = .pcm
+        decoder.delegate = decoded
+        decoder.startRunning()
+        defer { decoder.stopRunning() }
+        let expected = (0..<4).map { CMTime(value: Int64(48_000 + $0 * 960), timescale: 48_000) }
+        for (frame, time) in zip(encoded.frames, expected) {
+            decoder.append(frame.buffer, when: time.makeAudioTime())
+        }
+
+        #expect(decoded.frames.map { $0.when.makeTime() } == expected)
+        #expect(Set(decoded.frames.map { ObjectIdentifier($0.buffer) }).count == expected.count)
+        for (index, frame) in decoded.frames.enumerated() {
+            let pcm = try #require(frame.buffer as? AVAudioPCMBuffer)
+            // The decoder can trim priming frames from the first packet.
+            #expect(index == 0 ? (1...960).contains(pcm.frameLength) : pcm.frameLength == 960)
+            let samples = try #require(pcm.floatChannelData?[0])
+            #expect(UnsafeBufferPointer(start: samples, count: Int(pcm.frameLength)).contains { $0 != 0 })
+        }
+    }
+
+    @Test(arguments: [16_384, 48_000])
+    func longPCMProducesTheSameAACTimelineAsSequentialInput(frameCount: Int) throws {
+        let source = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000, numSamples: frameCount, channels: 2))
+        let samples = try #require(source.int16ChannelData?.pointee)
+        func encode(chunkSize: Int) throws -> [AVAudioFramePosition] {
+            let encoder = HaishinKit.AudioCodec()
+            let output = Output()
+            encoder.delegate = output
+            encoder.startRunning()
+            defer { encoder.stopRunning() }
+            let pcm = try #require(AVAudioPCMBuffer(pcmFormat: source.format, frameCapacity: AVAudioFrameCount(chunkSize)))
+            let destination = try #require(pcm.int16ChannelData?.pointee)
+            for offset in stride(from: 0, to: frameCount, by: chunkSize) {
+                let count = min(chunkSize, frameCount - offset)
+                pcm.frameLength = AVAudioFrameCount(count)
+                destination.update(from: samples.advanced(by: offset * 2), count: count * 2)
+                encoder.append(pcm, when: AVAudioTime(sampleTime: Int64(48_000 + offset), atRate: 48_000))
+            }
+            #expect(output.frames.allSatisfy { (($0.buffer as? AVAudioCompressedBuffer)?.byteLength ?? 0) > 0 })
+            return output.frames.map { $0.when.sampleTime }
+        }
+
+        // The encoder can retain its last frames until more PCM arrives.
+        let expected = try encode(chunkSize: 1024)
+        let first = try #require(expected.first)
+        #expect(first == 48_000 + 1024)
+        #expect(try encode(chunkSize: frameCount) == expected)
+    }
+
     @Test func deliversOwnedAACPacketsSynchronouslyWithAdvancedTimestamps() throws {
         let encoder = HaishinKit.AudioCodec()
         let output = Output()
@@ -63,6 +126,24 @@ import Testing
         encoder.stopRunning()
     }
 
+    @Test func restartingFromEncoderCallbackDropsRemainingPCMFromPreviousRun() throws {
+        let encoder = HaishinKit.AudioCodec()
+        let output = Output()
+        output.onFirst = {
+            encoder.stopRunning()
+            encoder.startRunning()
+        }
+        encoder.delegate = output
+        encoder.startRunning()
+        defer { encoder.stopRunning() }
+        let input = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000, numSamples: 48_000))
+        encoder.append(input, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+        try #require(output.frames.count == 1)
+        encoder.append(input, when: AVAudioTime(sampleTime: 96_000, atRate: 48_000))
+        try #require(output.frames.count > 1)
+        #expect(output.frames[1].when.sampleTime == 96_000 + 1024)
+    }
+
     @Test func restartingFromDecoderCallbackDropsRemainingPacketsFromPreviousRun() throws {
         let encoder = HaishinKit.AudioCodec()
         let encoded = Output()
@@ -75,8 +156,8 @@ import Testing
         var data = Data(count: ADTSHeader.size + Int(packet.byteLength))
         packet.encode(to: &data)
         let block = try #require((data + data).makeBlockBuffer())
-        var timing = CMSampleTimingInfo(duration: CMTime(value: 1024, timescale: 48_000),
-                                        presentationTimeStamp: CMTime(value: 0, timescale: 48_000), decodeTimeStamp: .invalid)
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1920, timescale: 90_000),
+                                        presentationTimeStamp: CMTime(value: 90_000, timescale: 90_000), decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?
         try #require(CMSampleBufferCreateReady(
             allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: packet.format.formatDescription,

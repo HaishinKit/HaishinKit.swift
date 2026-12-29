@@ -64,42 +64,50 @@ final class AudioMixerTrack<T: AudioMixerTrackDelegate> {
         if !audioTime.hasAnchor {
             audioTime.anchor(sampleBuffer.presentationTimeStamp, sampleRate: outputFormat.sampleRate)
         }
-        ringBuffer?.append(sampleBuffer)
-        resample()
+        ringBuffer?.append(sampleBuffer, drain: resample)
     }
 
     func append(_ audioBuffer: AVAudioPCMBuffer, when: AVAudioTime) {
         inSourceFormat = audioBuffer.format.formatDescription
-        if !audioTime.hasAnchor {
-            audioTime.anchor(when)
+        // A device's sample counter can start at zero while Core Media timestamps
+        // use the host clock. Align ring positions but preserve the callback clock.
+        var position = when.sampleTime
+        if when.isHostTimeValid {
+            let seconds = AVAudioTime.seconds(forHostTime: when.hostTime)
+            guard let frame = AVAudioFramePosition(exactly: (seconds * audioBuffer.format.sampleRate).rounded()) else { return }
+            position = frame
         }
-        ringBuffer?.append(audioBuffer, when: when)
-        resample()
+        audioTime.anchor(when, sampleRate: outputFormat.sampleRate)
+        ringBuffer?.append(audioBuffer, at: position, drain: resample)
     }
 
     @inline(__always)
-    private func resample() {
-        guard let outputBuffer, let inputBuffer, let ringBuffer else {
-            return
+    private func resample() -> Bool {
+        guard let outputBuffer, let inputBuffer, let ringBuffer, let audioConverter else {
+            return false
         }
-        var status: AVAudioConverterOutputStatus? = .endOfStream
+        var status: AVAudioConverterOutputStatus
         repeat {
             var error: NSError?
-            status = audioConverter?.convert(to: outputBuffer, error: &error) { inNumberFrames, status in
-                if inNumberFrames <= ringBuffer.counts {
-                    _ = ringBuffer.render(inNumberFrames, ioData: inputBuffer.mutableAudioBufferList)
-                    inputBuffer.frameLength = inNumberFrames
-                    status.pointee = .haveData
-                    return inputBuffer
-                } else {
+            status = audioConverter.convert(to: outputBuffer, error: &error) { inNumberFrames, status in
+                guard inNumberFrames <= inputBuffer.frameCapacity, ringBuffer.isDataAvailable(inNumberFrames) else {
                     status.pointee = .noDataNow
                     return nil
                 }
+                inputBuffer.frameLength = inNumberFrames
+                guard ringBuffer.render(inNumberFrames, ioData: inputBuffer.mutableAudioBufferList) == noErr else {
+                    status.pointee = .noDataNow
+                    return nil
+                }
+                status.pointee = .haveData
+                return inputBuffer
             }
             switch status {
             case .haveData:
-                delegate?.track(self, didOutput: outputBuffer.muted(settings.isMuted), when: audioTime.at)
-                audioTime.advanced(1024)
+                let when = audioTime.at
+                audioTime.advanced(AVAudioFramePosition(outputBuffer.frameLength))
+                delegate?.track(self, didOutput: outputBuffer.muted(settings.isMuted), when: when)
+                guard self.audioConverter === audioConverter else { return false }
             case .error:
                 if let error {
                     delegate?.track(self, errorOccurred: .failedToConvert(error: error))
@@ -108,6 +116,7 @@ final class AudioMixerTrack<T: AudioMixerTrackDelegate> {
                 break
             }
         } while(status == .haveData)
+        return status != .error
     }
 
     private func setUp(_ inSourceFormat: CMFormatDescription?) {
