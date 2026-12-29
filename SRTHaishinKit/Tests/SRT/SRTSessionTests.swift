@@ -61,6 +61,38 @@ import Testing
         #expect(notifications == [2])
     }
 
+    @Test func receiveTimeoutStopsPlaybackAndNotifiesOnce() async throws {
+        let uri = try #require(URL(string: "srt://:10106?rcvtimeo=200"))
+        let session = SRTSession(uri: uri, mode: .playback, configuration: nil)
+        let stream = try #require(await session.stream as? SRTStream)
+        let states = await session.readyState
+        let statuses = await session.connection.status
+        let (callbacks, events) = AsyncStream<Void>.makeStream()
+        let peer = SRTConnection()
+        let accepting = Task { try await session.connect { events.yield() } }
+        do {
+            try await session.connection.waitUntilListening()
+            try await peer.connect(URL(string: "srt://127.0.0.1:10106?conntimeo=1000"))
+            try await accepting.value
+            // Keep the peer open and silent so only the local receive deadline expires.
+            let changes = await states.collect { $0.count > 1 && $0.last == .closed }
+            try #require(changes == [.closed, .connecting, .open, .closed])
+            let socketChanges = await statuses.collect { $0.count > 1 && $0.last == .closed }
+            #expect(socketChanges == [.closed, .connecting, .listening, .connected, .broken, .closing, .closed])
+            #expect(await !session.connected)
+            #expect(await stream.readyState == .idle)
+            events.finish()
+            let notifications = await callbacks.collect { _ in false }
+            #expect(notifications.count == 1)
+        } catch {
+            accepting.cancel()
+            await peer.close()
+            try await session.close()
+            throw error
+        }
+        await peer.close()
+    }
+
     @Test func retryLimitAppliesToEachConnect() async throws {
         // A short passphrase fails before contacting a peer.
         let uri = try #require(URL(string: "srt://127.0.0.1:10105?passphrase=short"))
