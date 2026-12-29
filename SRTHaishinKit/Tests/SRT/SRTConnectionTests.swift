@@ -101,6 +101,60 @@ import libsrt
         }
     }
 
+    @Test func closingPendingAcceptAllowsImmediateReuse() async throws {
+        try await withListener("srt://:10021") { connection, accepting, _ in
+            let pending = Task(priority: .background) {
+                try await connection.connect(URL(string: "srt://:10020"))
+            }
+            for _ in 0..<100 where await connection.uri == nil {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(await connection.uri != nil)
+            await connection.close()
+            // The old accept continuation may not have returned to the actor yet.
+            try await connection.setSocketOption(.init(name: .sndbuf, value: 3_000_000))
+            try await connection.connect(URL(string: "srt://127.0.0.1:10021?conntimeo=1000"))
+            try await accepting.value
+            await #expect(throws: SRTConnection.Error.self) { try await pending.value }
+            #expect(await connection.connected)
+            #expect(await connection.uri?.port == 10021)
+        }
+    }
+
+    @Test func closingWhilePlaybackStartsReleasesTheReader() async throws {
+        try await withListener("srt://:10022") { connection, accepting, _ in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10022?conntimeo=1000"))
+            try await accepting.value
+            let first = SRTStream(connection: connection)
+            let next = SRTStream(connection: connection)
+            for stopWithNil in [true, false] {
+                let starting = Task { await first.play() }
+                // A rejected buffer change tells us that play() has entered the actor.
+                var entered = false
+                for _ in 0..<100 {
+                    do {
+                        try await first.setBufferTime(0)
+                        await Task.yield()
+                    } catch SRTStream.Error.invalidState {
+                        entered = true
+                        break
+                    }
+                }
+                try #require(entered)
+                if stopWithNil {
+                    await first.play(nil)
+                } else {
+                    await first.close()
+                }
+                await next.play()
+                await starting.value
+                #expect(await first.readyState == .idle)
+                #expect(await next.readyState == .playing)
+                await next.close()
+            }
+        }
+    }
+
     @Test func playbackIsExclusiveUntilTheReaderStops() async throws {
         try await withListener("srt://:10017") { connection, accepting, _ in
             try await connection.connect(URL(string: "srt://127.0.0.1:10017?conntimeo=1000"))

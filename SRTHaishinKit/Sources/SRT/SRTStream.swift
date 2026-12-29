@@ -25,7 +25,7 @@ public actor SRTStream {
     ///   while a playback request or playback is active.
     public func setBufferTime(_ seconds: TimeInterval) async throws {
         guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
-        guard startRequest?.mode != .play, readyState != .play, readyState != .playing else { throw Error.invalidState }
+        guard startingPlayback == nil, readyState != .play, readyState != .playing else { throw Error.invalidState }
         bufferTime = seconds
     }
 
@@ -51,7 +51,8 @@ public actor SRTStream {
     package lazy var outgoing = OutgoingStream()
     private weak var connection: SRTConnection?
     private var sendTask: Task<Void, Never>?
-    private var startRequest: (id: UUID, mode: StreamReadyState)?
+    private var publishRequest: UUID?
+    private var startingPlayback: Task<Void, Never>?
     private var playback: SRTConnection.Playback?
     private var stoppingPlayback: Task<Void, Never>?
     private var playbackTasks: [Task<Void, Never>] = []
@@ -87,16 +88,16 @@ public actor SRTStream {
     ///   publishing; the string itself is not used as a stream name.
     public func publish(_ name: String? = "") async {
         guard name != nil else {
-            if startRequest?.mode == .publish { startRequest = nil }
+            publishRequest = nil
             if readyState == .publishing { await close() }
             return
         }
-        guard let connection, readyState == .idle, startRequest == nil else { return }
+        guard let connection, readyState == .idle, publishRequest == nil, startingPlayback == nil else { return }
         let request = UUID()
-        startRequest = (request, .publish)
+        publishRequest = request
         let canPublish = await connection.prepareStream(self)
-        guard startRequest?.id == request else { return }
-        startRequest = nil
+        guard publishRequest == request else { return }
+        publishRequest = nil
         guard canPublish else { return }
         readyState = .publishing
         outgoing.startRunning()
@@ -143,17 +144,19 @@ public actor SRTStream {
     ///   playback; the string itself is not used as a stream name.
     public func play(_ name: String? = "") async {
         guard name != nil else {
-            if startRequest?.mode == .play { startRequest = nil }
-            if readyState == .playing { await close() }
+            if startingPlayback != nil || readyState == .playing { await close() }
             return
         }
-        guard let connection, readyState == .idle, startRequest == nil else { return }
-        let request = UUID()
-        startRequest = (request, .play)
-        let reservation = await connection.beginPlayback(for: self)
-        guard startRequest?.id == request else { return }
-        startRequest = nil
-        guard let reservation else { return }
+        guard let connection, readyState == .idle, publishRequest == nil, startingPlayback == nil else { return }
+        let start = Task { await startPlayback(connection) }
+        startingPlayback = start
+        await start.value
+    }
+
+    private func startPlayback(_ connection: SRTConnection) async {
+        defer { startingPlayback = nil }
+        guard !Task.isCancelled, let reservation = await connection.beginPlayback(for: self),
+              !Task.isCancelled else { return }
         playback = reservation
         let inputs = reservation.inputs
         let playbackBufferTime = bufferTime
@@ -181,7 +184,13 @@ public actor SRTStream {
     ///
     /// The associated SRT connection remains open.
     public func close() async {
-        startRequest = nil
+        publishRequest = nil
+        if let startingPlayback {
+            // Wait for any in-flight reservation to be released before another stream starts.
+            startingPlayback.cancel()
+            await startingPlayback.value
+            return
+        }
         if let stoppingPlayback {
             await stoppingPlayback.value
             return
