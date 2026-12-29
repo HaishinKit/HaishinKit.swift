@@ -4,7 +4,7 @@ import HaishinKit
 @testable import SRTHaishinKit
 import Testing
 
-private extension AsyncStream where Element: Sendable {
+extension AsyncStream where Element: Sendable {
     func collect(until done: @escaping @Sendable ([Element]) -> Bool) async -> [Element] {
         await withTaskGroup(of: [Element].self) { group in
             group.addTask {
@@ -96,19 +96,6 @@ extension SRTConnection {
         }
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(await connection.uri == nil)
-    }
-
-    @Test func sessionClosesWithoutRetryingACancelledConnect() async throws {
-        let uri = try #require(URL(string: "srt://127.0.0.1:10031?conntimeo=100"))
-        let session = SRTSession(uri: uri, mode: .playback, configuration: nil)
-        let states = await session.readyState
-        let task = Task {
-            withUnsafeCurrentTask { $0?.cancel() }
-            try await session.connect {}
-        }
-        await #expect(throws: CancellationError.self) { try await task.value }
-        let values = await states.collect { $0.count > 1 && $0.last == .closed }
-        #expect(values == [.closed, .connecting, .closed])
     }
 
     @Test func statusFinishesWhenTheConnectionIsReleased() async {

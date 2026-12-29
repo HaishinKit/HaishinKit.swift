@@ -167,6 +167,12 @@ import SRTHaishinKit
 await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
 ```
 
+An SRT session observes ``SRTConnection/status`` after connecting. If the
+connection drops, the session changes its `readyState` to `.closed` and calls
+the disconnect handler once. Calling `session.close()` stops the session
+without calling that handler, including while a listener is waiting for a
+peer or the session is waiting to retry.
+
 ## 🔧 Test
 ### ffplay as a SRT service for publish HaishinKit.
 ```sh
