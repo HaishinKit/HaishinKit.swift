@@ -88,10 +88,12 @@ extension _Stream {
     }
 
     package func didReceive(_ buffer: CMSampleBuffer) {
+        guard !Task.isCancelled else { return }
         append(buffer)
     }
 
     package func didReceive(_ buffer: AVAudioBuffer, when: AVAudioTime) {
+        guard !Task.isCancelled else { return }
         append(buffer, when: when)
     }
 

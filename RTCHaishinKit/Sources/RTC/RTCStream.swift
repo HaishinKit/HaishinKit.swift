@@ -143,10 +143,12 @@ extension RTCStream: _Stream {
     // Decoded remote media is playback output, never microphone/camera input.
     // Feeding it back through append would encode and send it to the peer again.
     package func didReceive(_ buffer: CMSampleBuffer) {
+        guard !Task.isCancelled else { return }
         outputs.forEach { $0.stream(self, didOutput: buffer) }
     }
 
     package func didReceive(_ buffer: AVAudioBuffer, when: AVAudioTime) {
+        guard !Task.isCancelled else { return }
         outputs.forEach { $0.stream(self, didOutput: buffer, when: when) }
     }
 

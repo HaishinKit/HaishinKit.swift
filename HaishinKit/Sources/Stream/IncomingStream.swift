@@ -15,8 +15,9 @@ package final actor IncomingStream {
     private lazy var videoCodec = VideoCodec()
     private var delivery: CodecDelivery?
     private var playback: Task<Void, Never>?
+    private var playbackTransition: Task<Void, Never>?
     private weak var stream: (any _Stream)?
-    private var audioPlayerNode: AudioPlayerNode?
+    private(set) var audioPlayerNode: AudioPlayerNode?
     private var bufferTime: TimeInterval = 0
 
     /// Creates a new instance.
@@ -48,8 +49,7 @@ package final actor IncomingStream {
 
     /// Starts playback with a configuration captured by the requesting stream.
     package func startRunning(bufferTime: TimeInterval) async {
-        guard !isRunning else { return }
-        self.bufferTime = bufferTime
+        if !isRunning { self.bufferTime = bufferTime }
         await startRunning()
     }
 
@@ -58,6 +58,7 @@ package final actor IncomingStream {
         await audioPlayerNode?.detach()
         audioPlayerNode = await audioPlayer?.makePlayerNode()
         await audioPlayerNode?.setBufferTime(bufferTime)
+        if isRunning { await audioPlayerNode?.startRunning() }
         await mediaLink.setAudioPlayer(audioPlayerNode)
     }
 }
@@ -65,10 +66,23 @@ package final actor IncomingStream {
 extension IncomingStream: AsyncRunner {
     // MARK: AsyncRunner
     public func startRunning() async {
-        guard !isRunning else { return }
+        guard !isRunning else {
+            await playbackTransition?.value
+            return
+        }
         isRunning = true
         let delivery = CodecDelivery()
         self.delivery = delivery
+        // A new run must wait for both the display clock and player node to reset.
+        playbackTransition = Task { [playbackTransition] in
+            await playbackTransition?.value
+            guard self.delivery === delivery else { return }
+            await startPlayback(delivery)
+        }
+        await playbackTransition?.value
+    }
+
+    private func startPlayback(_ delivery: CodecDelivery) async {
         delivery.queue.start { [weak self] sample in
             await self?.didDecode(sample)
         }
@@ -107,7 +121,10 @@ extension IncomingStream: AsyncRunner {
     }
 
     public func stopRunning() async {
-        guard isRunning else { return }
+        guard isRunning else {
+            await playbackTransition?.value
+            return
+        }
         isRunning = false
         delivery?.queue.cancel()
         delivery = nil
@@ -117,7 +134,11 @@ extension IncomingStream: AsyncRunner {
         audioCodec.stopRunning()
         videoCodec.delegate = nil
         audioCodec.delegate = nil
-        await mediaLink.stopRunning()
-        if !isRunning { await audioPlayerNode?.stopRunning() }
+        playbackTransition = Task { [playbackTransition, mediaLink, audioPlayerNode] in
+            await playbackTransition?.value
+            await mediaLink.stopRunning()
+            await audioPlayerNode?.stopRunning()
+        }
+        await playbackTransition?.value
     }
 }

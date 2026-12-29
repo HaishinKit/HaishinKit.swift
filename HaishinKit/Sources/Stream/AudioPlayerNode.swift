@@ -45,7 +45,7 @@ final actor AudioPlayerNode {
         // A stream's queued stop/start can arrive out of order. Keep accepting new PCM;
         // the generation checks below discard scheduling work from the previous playback.
         let generation = playbackGeneration
-        guard let audioBuffer = audioBuffer as? AVAudioPCMBuffer, let player else {
+        guard !Task.isCancelled, let audioBuffer = audioBuffer as? AVAudioPCMBuffer, let player else {
             return
         }
         let inputFormat = audioBuffer.format
@@ -53,7 +53,7 @@ final actor AudioPlayerNode {
             format = inputFormat
             await player.connect(self, format: inputFormat)
         }
-        guard await player.isConnected(self),
+        guard await player.isConnected(self), !Task.isCancelled,
               generation == playbackGeneration, format == inputFormat else {
             return
         }

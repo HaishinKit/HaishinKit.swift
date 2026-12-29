@@ -34,7 +34,7 @@ final actor MediaLink {
     }
 
     func enqueue(_ sampleBuffer: CMSampleBuffer) {
-        guard isRunning, let storage else {
+        guard isRunning, !Task.isCancelled, let storage else {
             return
         }
         if presentationTimeStampOrigin == .invalid {
