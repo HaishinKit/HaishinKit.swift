@@ -1,14 +1,14 @@
 import Foundation
 
-/// The enumeration defines the state a HKStream client is in.
+/// The current state of a stream's playback or publishing operation.
 public enum StreamReadyState: Int, Sendable {
-    /// The stream is idling.
+    /// The stream is idle.
     case idle
-    /// The stream has sent a request to play and is waiting for approval from the server.
+    /// Playback is starting. RTMP awaits server approval while SRT reserves the connection's input.
     case play
     /// The stream is playing.
     case playing
-    /// The streamhas sent a request to publish and is waiting for approval from the server.
+    /// Publishing is starting. RTMP awaits server approval while SRT checks the connection locally.
     case publish
     /// The stream is publishing.
     case publishing

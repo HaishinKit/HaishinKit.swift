@@ -1,4 +1,6 @@
+import Combine
 import Foundation
+import HaishinKit
 import Testing
 
 import libsrt
@@ -178,6 +180,39 @@ import libsrt
         }
     }
 
+    @Test func disconnectedStartsReturnToIdle() async {
+        let connection = SRTConnection()
+        let stream = SRTStream(connection: connection)
+        let states = await Self.recordReadyStates(of: stream) {
+            await stream.publish()
+            await stream.play()
+        }
+        #expect(states == [.idle, .publish, .idle, .play, .idle])
+        await connection.close()
+    }
+
+    @Test func publishingAndPlaybackReportReadyStateTransitions() async throws {
+        try await withListener("srt://:10026") { connection, accepting, _ in
+            try await connection.connect(URL(string: "srt://127.0.0.1:10026?conntimeo=1000"))
+            try await accepting.value
+            let stream = SRTStream(connection: connection)
+            await stream.setExpectedMedias([.video])
+            let states = await Self.recordReadyStates(of: stream) {
+                await stream.publish()
+                await stream.play()
+                await stream.play(nil)
+                #expect(await stream.readyState == .publishing)
+                await stream.publish(nil)
+                await stream.play()
+                await stream.publish()
+                await stream.publish(nil)
+                #expect(await stream.readyState == .playing)
+                await stream.play(nil)
+            }
+            #expect(states == [.idle, .publish, .publishing, .idle, .play, .playing, .idle])
+        }
+    }
+
     @Test func playbackIsExclusiveUntilTheReaderStops() async throws {
         try await withListener("srt://:10017") { connection, accepting, _ in
             try await connection.connect(URL(string: "srt://127.0.0.1:10017?conntimeo=1000"))
@@ -185,7 +220,10 @@ import libsrt
             let first = SRTStream(connection: connection)
             let next = SRTStream(connection: connection)
             await first.play()
-            await next.play()
+            let states = await Self.recordReadyStates(of: next) {
+                await next.play()
+            }
+            #expect(states == [.idle, .play, .idle])
             #expect(await first.readyState == .playing)
             #expect(await next.readyState == .idle)
             await first.play(nil)
@@ -222,6 +260,17 @@ import libsrt
             await stream.publish()
             #expect(await stream.readyState == .publishing)
         }
+    }
+
+    private static func recordReadyStates(
+        of stream: isolated SRTStream,
+        during operation: @Sendable () async -> Void
+    ) async -> [StreamReadyState] {
+        var states: [StreamReadyState] = []
+        let subscription = stream.$readyState.sink { states.append($0) }
+        await operation()
+        subscription.cancel()
+        return states
     }
 
     private static func transferPacket(from sender: SRTConnection, to receiver: SRTConnection) async throws {

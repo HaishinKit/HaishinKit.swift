@@ -21,6 +21,9 @@ public actor SRTStream {
     }
 
     /// The current publishing or playback state.
+    ///
+    /// SRT reports `.publish` and `.play` during local setup. A successful start
+    /// reports `.publishing` or `.playing`. A failed or cancelled start returns to `.idle`.
     @Published public private(set) var readyState: StreamReadyState = .idle
     /// The selected mixer video track. `UInt8.max` selects mixed output; `nil` disables video delivery.
     public private(set) var videoTrackId: UInt8? = UInt8.max
@@ -33,12 +36,9 @@ public actor SRTStream {
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
     private weak var connection: SRTConnection?
-    private var sendTask: Task<Void, Never>?
-    private var publishRequest: UUID?
-    private var startingPlayback: Task<Void, Never>?
+    private var transitionTask: Task<Void, Never>?
+    private var ioTasks: [Task<Void, Never>] = []
     private var playback: SRTConnection.Playback?
-    private var stoppingPlayback: Task<Void, Never>?
-    private var playbackTasks: [Task<Void, Never>] = []
 
     /// Errors that can occur when configuring the stream.
     public enum Error: Swift.Error {
@@ -75,120 +75,74 @@ public actor SRTStream {
     ///   while a playback request or playback is active.
     public func setBufferTime(_ seconds: TimeInterval) async throws {
         guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
-        guard startingPlayback == nil, readyState != .play, readyState != .playing else { throw Error.invalidState }
+        guard readyState != .play, readyState != .playing else { throw Error.invalidState }
         bufferTime = seconds
     }
 
     /// Starts publishing media over the connection.
     ///
-    /// The connection must already be established; otherwise, this method has no effect.
+    /// An idle stream enters `.publish` while it checks the connection, then
+    /// `.publishing` on success or `.idle` if the connection is unavailable.
     /// If no input formats are available yet, call `setExpectedMedias(_:)` before publishing.
     ///
-    /// - Parameter name: Pass `nil` to stop active publishing. A non-`nil` value starts
-    ///   publishing; the string itself is not used as a stream name.
+    /// - Parameter name: Pass `nil` to cancel a pending publish request or stop
+    ///   publishing. A non-`nil` string starts publishing and is otherwise ignored.
     public func publish(_ name: String? = "") async {
         guard name != nil else {
-            publishRequest = nil
-            if readyState == .publishing { await close() }
+            if readyState == .publish || readyState == .publishing { await close() }
             return
         }
-        guard let connection, readyState == .idle, publishRequest == nil, startingPlayback == nil else { return }
-        let request = UUID()
-        publishRequest = request
-        let canPublish = await connection.prepareStream(self)
-        guard publishRequest == request else { return }
-        publishRequest = nil
-        guard canPublish else { return }
-        readyState = .publishing
-        outgoing.startRunning()
-        if outgoing.videoInputFormat != nil {
-            writer.expectedMedias.insert(.video)
-        }
-        if outgoing.audioInputFormat != nil {
-            writer.expectedMedias.insert(.audio)
-        }
-        if writer.expectedMedias.isEmpty {
-            logger.error("Please set expected media.")
-        }
-        Task {
-            for await buffer in outgoing.videoOutputStream {
-                append(buffer)
-            }
-        }
-        Task {
-            for await buffer in outgoing.audioOutputStream {
-                append(buffer.0, when: buffer.1)
-            }
-        }
-        Task {
-            for await buffer in outgoing.videoInputStream {
-                outgoing.append(video: buffer)
-            }
-        }
-        let output = writer.output
-        sendTask = Task { [weak connection] in
-            for await data in output {
-                guard !Task.isCancelled, let connection else { break }
-                await connection.send(data)
-            }
-        }
+        guard let connection, readyState == .idle else { return }
+        readyState = .publish
+        let start = Task { await startPublishing(connection) }
+        transitionTask = start
+        await start.value
     }
 
     /// Starts receiving and playing media from the connection.
     ///
-    /// Only one stream can receive from a connection at a time. The stream stays idle
-    /// if the connection is unavailable or another stream is receiving. Await the
-    /// current stream's ``close()`` before starting playback on a different stream.
+    /// An idle stream enters `.play` while it requests exclusive access to the
+    /// connection's input. It enters `.playing` on success or returns to `.idle`
+    /// if the connection is unavailable or another stream is receiving.
+    /// Await the current stream's ``close()`` before starting playback on another stream.
     ///
-    /// - Parameter name: Pass `nil` to stop active playback. A non-`nil` value starts
-    ///   playback; the string itself is not used as a stream name.
+    /// - Parameter name: Pass `nil` to cancel a pending playback request or stop
+    ///   playback. A non-`nil` string starts playback and is otherwise ignored.
     public func play(_ name: String? = "") async {
         guard name != nil else {
-            if startingPlayback != nil || readyState == .playing { await close() }
+            if readyState == .play || readyState == .playing { await close() }
             return
         }
-        guard let connection, readyState == .idle, publishRequest == nil, startingPlayback == nil else { return }
+        guard let connection, readyState == .idle else { return }
+        readyState = .play
         let start = Task { await startPlayback(connection) }
-        startingPlayback = start
+        transitionTask = start
         await start.value
     }
 
-    /// Stops publishing or playback, clears media buffers, and returns to the idle state.
+    /// Cancels a pending start or stops the active stream, leaving the connection open.
     ///
-    /// The associated SRT connection remains open.
+    /// Concurrent calls wait for the same shutdown. During playback, the stream
+    /// stays in `.playing` until its reader stops and releases the connection's input.
     public func close() async {
-        publishRequest = nil
-        if let startingPlayback {
-            // Wait for any in-flight reservation to be released before another stream starts.
-            startingPlayback.cancel()
-            await startingPlayback.value
+        switch readyState {
+        case .idle:
             return
-        }
-        if let stoppingPlayback {
-            await stoppingPlayback.value
-            return
-        }
-        guard readyState != .idle else { return }
-        sendTask?.cancel()
-        sendTask = nil
-        playbackTasks.forEach { $0.cancel() }
-        writer.clear()
-        reader.clear()
-        outgoing.stopRunning()
-        guard !playbackTasks.isEmpty else {
+        case .publish, .play:
+            transitionTask?.cancel()
+        case .publishing:
+            // A failed send can trigger connection.close() and call back here.
+            // Waiting for the sender would make it wait for its own completion.
+            cancelIO()
+            ioTasks.removeAll()
             readyState = .idle
-            return
+        case .playing:
+            if transitionTask == nil {
+                cancelIO()
+                transitionTask = Task { await stopPlayback() }
+            }
         }
-        let stop = Task {
-            for task in playbackTasks { await task.value }
-            playbackTasks.removeAll()
-            await incoming.stopRunning()
-            playback = nil
-            readyState = .idle
-            stoppingPlayback = nil
-        }
-        stoppingPlayback = stop
-        await stop.value
+        await transitionTask?.value
     }
 
     /// Sets the media types included in the outgoing transport stream.
@@ -307,30 +261,92 @@ extension SRTStream: MediaMixerOutput {
 }
 
 extension SRTStream {
+    private func startPublishing(_ connection: SRTConnection) async {
+        defer { transitionTask = nil }
+        guard !Task.isCancelled, await connection.prepareStream(self), !Task.isCancelled else {
+            readyState = .idle
+            return
+        }
+        outgoing.startRunning()
+        if outgoing.videoInputFormat != nil {
+            writer.expectedMedias.insert(.video)
+        }
+        if outgoing.audioInputFormat != nil {
+            writer.expectedMedias.insert(.audio)
+        }
+        if writer.expectedMedias.isEmpty {
+            logger.error("Please set expected media.")
+        }
+        // Capture this session's streams before any of the tasks can run.
+        ioTasks = [
+            Task { [video = outgoing.videoOutputStream] in
+                for await buffer in video {
+                    guard !Task.isCancelled else { break }
+                    append(buffer)
+                }
+            },
+            Task { [audio = outgoing.audioOutputStream] in
+                for await buffer in audio {
+                    guard !Task.isCancelled else { break }
+                    append(buffer.0, when: buffer.1)
+                }
+            },
+            Task { [input = outgoing.videoInputStream] in
+                for await buffer in input {
+                    guard !Task.isCancelled else { break }
+                    outgoing.append(video: buffer)
+                }
+            },
+            Task { [weak connection, output = writer.output] in
+                for await data in output {
+                    guard !Task.isCancelled, let connection else { break }
+                    await connection.send(data)
+                }
+            }
+        ]
+        readyState = .publishing
+    }
+
     private func startPlayback(_ connection: SRTConnection) async {
-        defer { startingPlayback = nil }
+        defer { transitionTask = nil }
         guard !Task.isCancelled, let reservation = await connection.beginPlayback(for: self),
-              !Task.isCancelled else { return }
+              !Task.isCancelled else {
+            readyState = .idle
+            return
+        }
         playback = reservation
-        let inputs = reservation.inputs
-        let playbackBufferTime = bufferTime
-        readyState = .playing
-        let output = reader.output
-        playbackTasks = [
-            Task {
+        ioTasks = [
+            Task { [inputs = reservation.inputs] in
                 for await data in inputs {
                     guard !Task.isCancelled else { break }
                     _ = reader.read(data)
                 }
             },
-            Task {
+            Task { [output = reader.output, bufferTime] in
                 guard !Task.isCancelled else { return }
-                await incoming.startRunning(bufferTime: playbackBufferTime)
+                await incoming.startRunning(bufferTime: bufferTime)
                 for await buffer in output {
                     guard !Task.isCancelled else { break }
                     await incoming.append(buffer.1)
                 }
             }
         ]
+        readyState = .playing
+    }
+
+    private func cancelIO() {
+        ioTasks.forEach { $0.cancel() }
+        writer.clear()
+        reader.clear()
+        outgoing.stopRunning()
+    }
+
+    private func stopPlayback() async {
+        for task in ioTasks { await task.value }
+        ioTasks.removeAll()
+        await incoming.stopRunning()
+        playback = nil
+        readyState = .idle
+        transitionTask = nil
     }
 }
