@@ -14,6 +14,28 @@ import Testing
     // A 64 × 64 red Baseline H.264 frame, with SPS/PPS aggregated as a server sends them.
     private let units = ["Z0LACtkEJsBEAAADAAQAAAMAejxImSA=", "aMuDyyA=", "ZYiEBLxGKAAKi8cAASjY4AAvrScnJ1111111111114A="]
 
+    @Test func sendingAfterRestartUsesOneTimestampForAllNALsAndFragments() throws {
+        let output = Output()
+        let decoder = RTPH264Packetizer<Output>(ssrc: 1, payloadType: 98)
+        decoder.delegate = output
+        for (index, unit) in units.enumerated() {
+            var payload = try #require(Data(base64Encoded: unit))
+            if index == 2 { payload.append(Data(repeating: 0x55, count: 2400)) }
+            decoder.append(.init(version: 2, padding: false, extension: false, cc: 0, marker: index == 2, payloadType: 98,
+                                 sequenceNumber: UInt16(index), timestamp: 90000, ssrc: 1, payload: payload))
+        }
+        let sample = try #require(output.video.first)
+        let sender = RTPH264Packetizer<Output>(ssrc: 2, payloadType: 98)
+        for (source, expected) in zip([4, 6, 5, 0, 1], [0, 45000, 22500, 45001, 67501]) {
+            let timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMTime(value: Int64(source), timescale: 4), decodeTimeStamp: .invalid)
+            let frame = try CMSampleBuffer(copying: sample, withNewTiming: [timing])
+            var packets: [RTPPacket] = []
+            sender.append(frame) { packets.append($0) }
+            #expect(packets.count > 3)
+            #expect(packets.allSatisfy { $0.timestamp == UInt32(expected) })
+        }
+    }
+
     @Test func parameterSetOnlyAggregationWaitsForVideo() throws {
         let output = Output()
         let decoder = RTPH264Packetizer<Output>(ssrc: 1, payloadType: 98)

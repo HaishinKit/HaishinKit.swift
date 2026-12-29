@@ -42,6 +42,7 @@ final class RTPH264Packetizer<T: RTPPacketizerDelegate>: RTPPacketizer {
 
     func append(_ buffer: CMSampleBuffer, lambda: (RTPPacket) -> Void) {
         let nals = nalUnitReader.read(buffer)
+        guard !nals.isEmpty, let time = timestamp.convert(buffer.presentationTimeStamp) else { return }
         for i in 0..<nals.count {
             let marker = i == nals.count - 1
 
@@ -54,7 +55,7 @@ final class RTPH264Packetizer<T: RTPPacketizerDelegate>: RTPPacketizer {
                     marker: marker,
                     payloadType: payloadType,
                     sequenceNumber: sequenceNumber,
-                    timestamp: timestamp.convert(buffer.presentationTimeStamp),
+                    timestamp: time,
                     ssrc: ssrc,
                     payload: nals[i]
                 ))
@@ -91,7 +92,7 @@ final class RTPH264Packetizer<T: RTPPacketizerDelegate>: RTPPacketizer {
                         marker: marker && (length <= offset + fragmentSize),
                         payloadType: payloadType,
                         sequenceNumber: sequenceNumber,
-                        timestamp: timestamp.convert(buffer.presentationTimeStamp),
+                        timestamp: time,
                         ssrc: ssrc,
                         payload: payload
                     ))

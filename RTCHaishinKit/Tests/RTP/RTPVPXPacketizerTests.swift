@@ -44,6 +44,17 @@ import VPXHaishinKit
     }
 
     @Test(arguments: RTPVPXPacketizer<Output>.Codec.allCases)
+    func sendingResumesBeforeOriginalPTSAndKeepsRounding(codec: RTPVPXPacketizer<Output>.Codec) throws {
+        let sender = RTPVPXPacketizer<Output>(codec: codec, ssrc: 9, payloadType: 96)
+        var timestamps: [UInt32] = []
+        for position: Int64 in [100_000, 100_002, 0, 2] {
+            let frame = try sample(keyframe(codec), codec: codec, time: CMTime(value: position, timescale: 100_000))
+            sender.append(frame) { timestamps.append($0.timestamp) }
+        }
+        #expect(timestamps == [0, 2, 3, 5])
+    }
+
+    @Test(arguments: RTPVPXPacketizer<Output>.Codec.allCases)
     func fragmentsReorderWithoutChangingCompressedBytes(codec: RTPVPXPacketizer<Output>.Codec) throws {
         let bytes = keyframe(codec) + Data(repeating: 0x56, count: 5000)
         let sample = try sample(bytes, codec: codec, time: .zero)

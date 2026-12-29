@@ -42,4 +42,14 @@ import Testing
         #expect(timestamp.convert(CMTime(value: 511364476594833, timescale: 1000000000)) == 2991)
         #expect(timestamp.convert(CMTime(value: 511364509930833, timescale: 1000000000)) == 5991)
     }
+
+    @Test func videoRetainsItsTimelineAcrossWrapAndInvalidTimes() {
+        var timestamp = RTPTimestamp(90_000)
+        #expect(timestamp.convert(CMTime.invalid) == nil)
+        #expect(timestamp.convert(CMTime(value: 1, timescale: 1)) == 0)
+        #expect(timestamp.convert(CMTime(value: 50_001, timescale: 1)) == UInt32(truncatingIfNeeded: 4_500_000_000))
+        #expect(timestamp.convert(CMTime.indefinite) == nil)
+        #expect(timestamp.convert(CMTime.zero) == UInt32(truncatingIfNeeded: 4_500_000_001))
+        #expect(timestamp.convert(CMTime(value: 2, timescale: 100_000)) == UInt32(truncatingIfNeeded: 4_500_000_002))
+    }
 }
