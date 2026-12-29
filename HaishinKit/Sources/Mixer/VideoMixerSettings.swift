@@ -2,7 +2,7 @@ import Accelerate
 import CoreMedia
 import Foundation
 
-/// Constraints on the video mixier settings.
+/// Configures video mixing.
 public struct VideoMixerSettings: Codable, Sendable {
     /// The default setting for the mixer.
     public static let `default`: VideoMixerSettings = .init()
@@ -18,7 +18,9 @@ public struct VideoMixerSettings: Codable, Sendable {
     /// Specifies the image rendering mode.
     public var mode: Mode
 
-    /// Specifies the muted indicies whether freeze video signal or not.
+    /// Freezes the last mixed passthrough frame. If no frame is available after a
+    /// reset, track change or restart, mixed video resumes only when unmuted.
+    /// Outputs selecting individual sources continue to receive live images.
     public var isMuted: Bool
 
     /// Specifies the main track number.

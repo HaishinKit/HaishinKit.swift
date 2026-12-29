@@ -1,53 +1,86 @@
-import CoreImage
 import CoreMedia
 import Foundation
 
-protocol VideoMixerDelegate: AnyObject {
-    func videoMixer(_ videoMixer: VideoMixer<Self>, track: UInt8, didInput sampleBuffer: CMSampleBuffer)
-    func videoMixer(_ videoMixer: VideoMixer<Self>, didOutput sampleBuffer: CMSampleBuffer)
-}
+/// Serializes captured and manually appended video with configuration changes.
+final class VideoMixer {
+    struct Frame: Sendable {
+        let modeGeneration: UInt64
+        let track: UInt8
+        let isMainTrack: Bool
+        let isOffscreen: Bool
+        let input: CMSampleBuffer
+        let output: CMSampleBuffer?
+    }
 
-private let kVideoMixer_lockFlags = CVPixelBufferLockFlags(rawValue: .zero)
+    let queue = DispatchQueue(label: "com.haishinkit.HaishinKit.VideoCaptureUnit.lock")
 
-final class VideoMixer<T: VideoMixerDelegate> {
-    weak var delegate: T?
-    var settings: VideoMixerSettings = .default
-    private(set) var inputFormats: [UInt8: CMFormatDescription] = [:]
-    private var currentPixelBuffer: CVPixelBuffer?
+    var settings: VideoMixerSettings { queue.sync { configuration } }
+    var inputFormats: [UInt8: CMFormatDescription] { queue.sync { formats } }
 
-    func append(_ track: UInt8, sampleBuffer: CMSampleBuffer) {
-        inputFormats[track] = sampleBuffer.formatDescription
-        delegate?.videoMixer(self, track: track, didInput: sampleBuffer)
-        switch settings.mode {
-        case .offscreen:
-            break
-        case .passthrough:
-            if settings.mainTrack == track {
-                outputSampleBuffer(sampleBuffer)
+    private var configuration = VideoMixerSettings.default
+    private var modeGeneration: UInt64 = 0
+    private var formats: [UInt8: CMFormatDescription] = [:]
+    private var lastFrame: CMSampleBuffer?
+    private var output: MediaQueue<Frame>?
+
+    @discardableResult
+    func setSettings(_ settings: VideoMixerSettings) -> UInt64 {
+        queue.sync {
+            if configuration.mainTrack != settings.mainTrack || configuration.mode != settings.mode {
+                lastFrame = nil
             }
+            if configuration.mode != settings.mode { modeGeneration &+= 1 }
+            configuration = settings
+            return modeGeneration
+        }
+    }
+
+    func start(_ consume: @escaping @Sendable (Frame) async -> Void) {
+        queue.sync {
+            guard output == nil else { return }
+            let output = MediaQueue<Frame>()
+            output.start(consume)
+            self.output = output
+        }
+    }
+
+    func finish() {
+        queue.sync {
+            output?.cancel()
+            output = nil
+            lastFrame = nil
+            formats.removeAll()
         }
     }
 
     func reset(_ track: UInt8) {
-        inputFormats[track] = nil
+        queue.sync {
+            formats[track] = nil
+            if configuration.mainTrack == track { lastFrame = nil }
+        }
     }
 
-    @inline(__always)
-    private func outputSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
-        defer {
-            currentPixelBuffer = sampleBuffer.imageBuffer
-        }
-        guard settings.isMuted else {
-            delegate?.videoMixer(self, didOutput: sampleBuffer)
-            return
-        }
-        do {
-            try sampleBuffer.imageBuffer?.mutate(kVideoMixer_lockFlags) { imageBuffer in
-                try imageBuffer.copy(currentPixelBuffer)
+    func append(_ track: UInt8, buffer: CMSampleBuffer) {
+        queue.sync { capture(track, sampleBuffer: buffer) }
+    }
+
+    func capture(_ track: UInt8, sampleBuffer: CMSampleBuffer) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard let output, sampleBuffer.isValid else { return }
+        formats[track] = sampleBuffer.formatDescription
+        let main = configuration.mainTrack == track
+        let offscreen = configuration.mode == .offscreen
+        var mixed: CMSampleBuffer?
+        if main && !offscreen {
+            if !configuration.isMuted {
+                lastFrame = sampleBuffer
+                mixed = sampleBuffer
+            } else if let lastFrame {
+                // Freeze the last visible image without writing to either source.
+                mixed = try? CMSampleBuffer(copying: lastFrame, withNewTiming: [sampleBuffer.sampleTimingInfo(at: 0)])
             }
-            delegate?.videoMixer(self, didOutput: sampleBuffer)
-        } catch {
-            logger.warn(error)
         }
+        output.append(Frame(modeGeneration: modeGeneration, track: track, isMainTrack: main,
+                            isOffscreen: offscreen, input: sampleBuffer, output: mixed))
     }
 }

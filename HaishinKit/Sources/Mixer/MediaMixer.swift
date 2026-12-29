@@ -4,7 +4,7 @@
 import UIKit
 #endif
 
-/// An actor that mixies audio and video for streaming.
+/// Mixes captured and manually supplied audio and video for streaming.
 public final actor MediaMixer {
     static let defaultFrameRate: Float64 = 30
 
@@ -77,27 +77,27 @@ public final actor MediaMixer {
 
     /// The audio monitoring enabled or not.
     public var isMonitoringEnabled: Bool {
-        audioIO.isMonitoringEnabled
+        audioIO.input.isMonitoringEnabled
     }
 
     /// The audio mixer settings.
     public var audioMixerSettings: AudioMixerSettings {
-        audioIO.mixerSettings
+        audioIO.input.settings
     }
 
     /// The video mixer settings.
     public var videoMixerSettings: VideoMixerSettings {
-        videoIO.mixerSettings
+        videoIO.input.settings
     }
 
     /// The audio input formats.
     public var audioInputFormats: [UInt8: AVAudioFormat] {
-        audioIO.inputFormats
+        audioIO.input.inputFormats
     }
 
     /// The video input formats.
     public var videoInputFormats: [UInt8: CMFormatDescription] {
-        videoIO.inputFormats
+        videoIO.input.inputFormats
     }
 
     /// The output frame rate.
@@ -121,11 +121,17 @@ public final actor MediaMixer {
     }
     #endif
 
+    /// Whether the mixer is accepting captured and manually supplied samples.
     public private(set) var isRunning = false
 
     private var outputs: [any MediaMixerOutput] = []
     private var subscriptions: [Task<Void, Never>] = []
     private var isInBackground = false
+    private var renderingTask: Task<Void, Never>?
+    private var videoModeGeneration: UInt64 = 0
+    private var screenReset: Task<Void, Never>?
+    private var screenTrackUpdate: Task<Void, Never>?
+    private var runtimeErrors: Task<Void, Never>?
     private lazy var audioIO = AudioCaptureUnit(session, isMultiTrackAudioMixingEnabled: isMultiTrackAudioMixingEnabled)
     private lazy var videoIO = VideoCaptureUnit(session)
     private lazy var session: (any CaptureSessionConvertible) = captureSessionMode.makeSession()
@@ -232,29 +238,37 @@ public final actor MediaMixer {
     }
     #endif
 
-    /// Appends a CMSampleBuffer.
+    /// Supplies an image or PCM sample to the running mixer.
+    ///
+    /// Submit samples in track order. Audio is consumed before returning. Video
+    /// can be retained by the mixer and its outputs. Do not modify or invalidate
+    /// a submitted video sample or reuse its image storage while it is in use.
     /// - Parameters:
-    ///   - sampleBuffer:The sample buffer to append.
-    ///   - track: Track number used for mixing
+    ///   - sampleBuffer: The sample and its original timing.
+    ///   - track: The input track number used for mixing.
     public func append(_ sampleBuffer: CMSampleBuffer, track: UInt8 = 0) {
         switch sampleBuffer.formatDescription?.mediaType {
-        case .audio?:
-            audioIO.append(track, buffer: sampleBuffer)
-        case .video?:
-            videoIO.append(track, buffer: sampleBuffer)
+        case .audio:
+            audioIO.input.append(track, buffer: sampleBuffer)
+        case .video:
+            videoIO.input.append(track, buffer: sampleBuffer)
         default:
             break
         }
     }
 
-    /// Sets the video mixier settings.
+    /// Changes the video mixer configuration. Changing rendering modes discards
+    /// pending mixed frames from the previous mode. Source tracks stay live.
+    /// - Parameter settings: The configuration to apply to subsequent input.
     public func setVideoMixerSettings(_ settings: VideoMixerSettings) {
-        let mode = self.videoMixerSettings.mode
-        if mode != settings.mode {
+        let generation = videoIO.input.setSettings(settings)
+        if generation != videoModeGeneration {
+            videoModeGeneration = generation
             setVideoRenderingMode(settings.mode)
         }
-        videoIO.mixerSettings = settings
-        Task { @ScreenActor in
+        screenTrackUpdate?.cancel()
+        screenTrackUpdate = Task { @ScreenActor in
+            guard !Task.isCancelled else { return }
             screen.videoTrackScreenObject.track = settings.mainTrack
         }
     }
@@ -297,12 +311,12 @@ public final actor MediaMixer {
 
     /// Sets the audio mixer settings.
     public func setAudioMixerSettings(_ settings: AudioMixerSettings) {
-        audioIO.mixerSettings = settings
+        audioIO.input.settings = settings
     }
 
     /// Sets the audio monitoring enabled or not.
     public func setMonitoringEnabled(_ monitoringEnabled: Bool) {
-        audioIO.isMonitoringEnabled = monitoringEnabled
+        audioIO.input.isMonitoringEnabled = monitoringEnabled
     }
 
     /// Starts capturing from input devices.
@@ -319,9 +333,12 @@ public final actor MediaMixer {
         Task { @ScreenActor in
             screen.synchronizationClock = synchronizationClock
         }
-        Task {
-            for await runtimeError in session.runtimeError {
-                await sessionRuntimeErrorOccured(runtimeError)
+        let errors = session.runtimeError
+        runtimeErrors?.cancel()
+        runtimeErrors = Task { [weak self] in
+            for await runtimeError in errors {
+                guard !Task.isCancelled else { return }
+                await self?.sessionRuntimeErrorOccured(runtimeError)
             }
         }
     }
@@ -329,6 +346,8 @@ public final actor MediaMixer {
     /// Stops capturing from input devices.
     @available(tvOS 17.0, *)
     public func stopCapturing() {
+        runtimeErrors?.cancel()
+        runtimeErrors = nil
         guard session.isRunning else {
             return
         }
@@ -338,13 +357,15 @@ public final actor MediaMixer {
         }
     }
 
-    /// Appends an AVAudioBuffer.
+    /// Submits PCM audio to the running mixer and consumes the frames before returning.
+    ///
     /// - Parameters:
-    ///   - audioBuffer:The audio buffer to append.
-    ///   - when: The audio time to append.
-    ///   - track: Track number used for mixing.
+    ///   - audioBuffer: PCM frames that remain valid for this call. Compressed audio is ignored.
+    ///   - when: The time of the first frame.
+    ///   - track: The audio track number. The default is zero.
     public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime, track: UInt8 = 0) {
-        audioIO.append(track, buffer: audioBuffer, when: when)
+        guard let pcm = audioBuffer as? AVAudioPCMBuffer else { return }
+        audioIO.input.append(track, buffer: pcm, when: when)
     }
 
     /// Configurations for the AVCaptureSession.
@@ -370,27 +391,65 @@ public final actor MediaMixer {
     }
 
     private func setVideoRenderingMode(_ mode: VideoMixerSettings.Mode) {
-        guard isRunning else {
-            return
+        guard isRunning else { return }
+        renderingTask?.cancel()
+        let preferredRate = Int(frameRate)
+        renderingTask = Task { @ScreenActor [weak self] in
+            guard !Task.isCancelled, let displayLink = self?.displayLink else { return }
+            displayLink.stopRunning()
+            guard mode == .offscreen else { return }
+            displayLink.preferredFramesPerSecond = preferredRate
+            let frames = displayLink.updateFrames
+            displayLink.startRunning()
+            for await update in frames {
+                guard !Task.isCancelled, let self else { return }
+                guard let buffer = screen.makeSampleBuffer(update) else { continue }
+                await deliverRenderedVideo(buffer)
+            }
         }
-        switch mode {
-        case .passthrough:
-            Task { @ScreenActor in
-                displayLink.stopRunning()
+    }
+
+    private func deliverRenderedVideo(_ sample: CMSampleBuffer) async {
+        for output in outputs where await output.videoTrackId == UInt8.max {
+            guard !Task.isCancelled else { return }
+            output.mixer(self, didOutput: sample)
+        }
+    }
+
+    @ScreenActor
+    private func appendToScreen(_ frame: VideoMixer.Frame) {
+        guard !Task.isCancelled else { return }
+        screen.append(frame.track, buffer: frame.input)
+        if frame.isMainTrack {
+            screen.setVideoCaptureLatency(frame.input.presentationTimeStamp)
+        }
+    }
+
+    private func deliver(_ frame: VideoMixer.Frame) async {
+        guard !Task.isCancelled else { return }
+        if frame.isOffscreen {
+            await screenTrackUpdate?.value
+            if frame.modeGeneration == videoModeGeneration {
+                await appendToScreen(frame)
             }
-        case .offscreen:
-            Task { @ScreenActor in
-                displayLink.preferredFramesPerSecond = await Int(frameRate)
-                displayLink.startRunning()
-                for await updateFrame in displayLink.updateFrames {
-                    guard let buffer = screen.makeSampleBuffer(updateFrame) else {
-                        continue
-                    }
-                    for output in await self.outputs where await output.videoTrackId == UInt8.max {
-                        output.mixer(self, didOutput: buffer)
-                    }
+        }
+        for output in outputs {
+            let track = await output.videoTrackId
+            guard !Task.isCancelled else { return }
+            if track == UInt8.max {
+                if frame.modeGeneration == videoModeGeneration, let mixed = frame.output {
+                    output.mixer(self, didOutput: mixed)
                 }
+            } else if track == frame.track {
+                output.mixer(self, didOutput: frame.input)
             }
+        }
+    }
+
+    private func deliver(_ frame: AudioMixerInput.Frame) async {
+        for output in outputs where await output.audioTrackId == UInt8.max {
+            guard !Task.isCancelled else { return }
+            output.mixer(self, didOutput: frame.buffer, when: frame.when)
         }
     }
 
@@ -477,46 +536,25 @@ public final actor MediaMixer {
 
 extension MediaMixer: AsyncRunner {
     // MARK: AsyncRunner
+    /// Starts mixing and installs the audio and video consumers before returning.
+    /// Calling this method again while running has no effect.
     public func startRunning() async {
-        guard !isRunning else {
-            return
+        while let reset = screenReset {
+            await reset.value
+            if screenReset == reset { screenReset = nil }
         }
+        guard !isRunning else { return }
         isRunning = true
+        // Both consumers must be installed before capture or the first manual append.
+        videoIO.input.start { [weak self] frame in
+            await self?.deliver(frame)
+        }
+        audioIO.input.start { [weak self] frame in
+            await self?.deliver(frame)
+        }
         setVideoRenderingMode(videoMixerSettings.mode)
         if #available(tvOS 17.0, *) {
             startCapturing()
-        }
-        Task {
-            for await inputs in videoIO.inputs {
-                Task { @ScreenActor in
-                    let videoMixerSettings = await self.videoMixerSettings
-                    guard videoMixerSettings.mode == .offscreen else {
-                        return
-                    }
-                    let sampleBuffer = inputs.1
-                    screen.append(inputs.0, buffer: sampleBuffer)
-                    if videoMixerSettings.mainTrack == inputs.0 {
-                        screen.setVideoCaptureLatency(sampleBuffer.presentationTimeStamp)
-                    }
-                }
-                for output in outputs where await output.videoTrackId == inputs.0 {
-                    output.mixer(self, didOutput: inputs.1)
-                }
-            }
-        }
-        Task {
-            for await video in videoIO.output {
-                for output in outputs where await output.videoTrackId == UInt8.max {
-                    output.mixer(self, didOutput: video)
-                }
-            }
-        }
-        Task {
-            for await audio in audioIO.output {
-                for output in outputs where await output.audioTrackId == UInt8.max {
-                    output.mixer(self, didOutput: audio.0, when: audio.1)
-                }
-            }
         }
         #if os(iOS) || os(tvOS) || os(visionOS)
         subscriptions.append(Task {
@@ -546,22 +584,29 @@ extension MediaMixer: AsyncRunner {
         #endif
     }
 
+    /// Ends capture, cancels pending deliveries, and resets offscreen rendering.
+    /// Input submitted while stopped is ignored. A subsequent start uses fresh audio timing.
     public func stopRunning() async {
         guard isRunning else {
+            await screenReset?.value
             return
         }
+        isRunning = false
+        renderingTask?.cancel()
+        renderingTask = nil
+        subscriptions.forEach { $0.cancel() }
+        subscriptions.removeAll()
+        audioIO.finish()
+        videoIO.finish()
         if #available(tvOS 17.0, *) {
             stopCapturing()
         }
-        audioIO.finish()
-        videoIO.finish()
-        subscriptions.forEach { $0.cancel() }
-        subscriptions.removeAll()
-        // Wait for the task to finish to prevent memory leaks.
-        await Task { @ScreenActor in
+        let reset = Task { @ScreenActor in
             displayLink.stopRunning()
             screen.reset()
-        }.value
-        isRunning = false
+        }
+        screenReset = reset
+        await reset.value
+        if screenReset == reset { screenReset = nil }
     }
 }
