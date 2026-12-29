@@ -174,7 +174,10 @@ extension SRTSocketOption.Name {
     public static let mininputbw = Self(rawValue: "mininputbw", symbol: SRTO_MININPUTBW, restriction: .pre, type: .int64)
     /// The socket option corresponding to `SRTO_MINVERSION`.
     public static let minversion = Self(rawValue: "minversion", symbol: SRTO_MINVERSION, restriction: .pre, type: .int32)
-    /// The socket option corresponding to `SRTO_MSS`.
+    /// The maximum segment size in bytes (`SRTO_MSS`), negotiated with the peer.
+    ///
+    /// Outgoing messages carry up to seven 188-byte MPEG-TS packets after allowing
+    /// 44 bytes for headers. A write closes the connection if even one packet cannot fit.
     public static let mss = Self(rawValue: "mss", symbol: SRTO_MSS, restriction: .preBind, type: .int32)
     /// The socket option corresponding to `SRTO_NAKREPORT`.
     public static let nakreport = Self(rawValue: "nakreport", symbol: SRTO_NAKREPORT, restriction: .pre, type: .bool)
@@ -198,9 +201,9 @@ extension SRTSocketOption.Name {
     public static let rcvdata = Self(rawValue: "rcvdata", symbol: SRTO_RCVDATA, restriction: .none, type: .int32)
     /// The socket option corresponding to `SRTO_RCVLATENCY`.
     public static let rcvlatency = Self(rawValue: "rcvlatency", symbol: SRTO_RCVLATENCY, restriction: .pre, type: .int32)
-    /// The socket option corresponding to `SRTO_RCVSYN`.
+    /// Synchronous receive mode (`SRTO_RCVSYN`). Connected sockets require `false`.
     public static let rcvsyn = Self(rawValue: "rcvsyn", symbol: SRTO_RCVSYN, restriction: .post, type: .bool)
-    /// The socket option corresponding to `SRTO_RCVTIMEO`.
+    /// The receive wait limit in milliseconds (`SRTO_RCVTIMEO`). The default is `-1` for no limit.
     public static let rcvtimeo = Self(rawValue: "rcvtimeo", symbol: SRTO_RCVTIMEO, restriction: .post, type: .int32)
     /// The socket option corresponding to `SRTO_RENDEZVOUS`.
     public static let rendezvous = Self(rawValue: "rendezvous", symbol: SRTO_RENDEZVOUS, restriction: .pre, type: .bool)
@@ -218,9 +221,9 @@ extension SRTSocketOption.Name {
     public static let snddropdelay = Self(rawValue: "snddropdelay", symbol: SRTO_SNDDROPDELAY, restriction: .post, type: .int32)
     /// The socket option corresponding to `SRTO_SNDKMSTATE`.
     public static let sndkmstate = Self(rawValue: "sndkmstate", symbol: SRTO_SNDKMSTATE, restriction: .post, type: .int32)
-    /// The socket option corresponding to `SRTO_SNDSYN`.
+    /// Synchronous send mode (`SRTO_SNDSYN`). Connected sockets require `false`.
     public static let sndsyn = Self(rawValue: "sndsyn", symbol: SRTO_SNDSYN, restriction: .post, type: .bool)
-    /// The socket option corresponding to `SRTO_SNDTIMEO`.
+    /// The send wait limit in milliseconds (`SRTO_SNDTIMEO`). The default is `-1` for no limit.
     public static let sndtimeo = Self(rawValue: "sndtimeo", symbol: SRTO_SNDTIMEO, restriction: .post, type: .int32)
     /// The socket option corresponding to `SRTO_STATE`.
     public static let state = Self(rawValue: "state", symbol: SRTO_STATE, restriction: .none, type: .int32)

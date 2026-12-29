@@ -23,8 +23,6 @@ final class PlaybackViewModel: ObservableObject {
     private var receiverMonitor: Task<Void, Never>?
     private var receiver: SRTConnection?
     private var receiverStream: SRTStream?
-    private var receiverFinished = true
-    private var announcementTask: Task<Void, Never>?
     let preview: PreviewController = { let preview = PreviewController(); preview.renderer = .pip; return preview }()
     private var connectionTask: Task<Void, Never>?
     private var stopTask: Task<Void, Never>?
@@ -64,12 +62,11 @@ final class PlaybackViewModel: ObservableObject {
     func listen(port: Int) {
         guard !isBusy, readyState == .closed, (1...65535).contains(port) else { return }
         isBusy = true
-        receiverFinished = false
         if metricsEnabled { mcpMetrics.start() }
         let previousStop = stopTask
-        connectionTask = Task {
+        connectionTask = Task { [self] in
             await previousStop?.value
-            defer { isBusy = false; receiverFinished = true }
+            defer { isBusy = false }
             guard !Task.isCancelled else { return }
             stateTask?.cancel()
             session = nil
@@ -85,37 +82,41 @@ final class PlaybackViewModel: ObservableObject {
             await stream.attachAudioPlayer(audioPlayer)
             guard !Task.isCancelled else { return }
             readyState = .connecting
-            announcementTask = Task {
-                while await connection.uri == nil {
+            stateTask = Task {
+                for await status in await connection.status where status == .listening {
                     guard !Task.isCancelled else { return }
-                    try? await Task.sleep(for: .milliseconds(20))
+                    discovery.advertiseReceiver(port: port)
+                    isWaitingForSender = true
+                    isBusy = false
+                    return
                 }
-                guard !Task.isCancelled else { return }
-                discovery.advertiseReceiver(port: port)
-                isWaitingForSender = true
-                isBusy = false
             }
             do {
                 try await connection.connect(URL(string: "srt://:\(port)?mode=listener"))
-                announcementTask?.cancel()
+                stateTask?.cancel()
                 discovery.stopAdvertising()
                 guard !Task.isCancelled else { await connection.close(); return }
                 await stream.play()
+                guard !Task.isCancelled else { return }
                 isWaitingForSender = false
                 readyState = .open
+                stateTask = Task { [weak self] in
+                    for await status in await connection.status where status == .closed {
+                        guard let self, !Task.isCancelled else { return }
+                        self.receiverMonitor?.cancel()
+                        self.receiverSummary = nil
+                        self.mcpMetrics.stop()
+                        self.mcpFrames.clear()
+                        self.readyState = .closed
+                        await stream.removeOutput(self.mcpFrames)
+                        await stream.removeOutput(self.mcpMetrics)
+                        return
+                    }
+                }
                 receiverMonitor = Task { [weak self] in
                     while !Task.isCancelled {
                         guard let self else { return }
-                        if !(await connection.connected) {
-                            self.readyState = .closed
-                            self.mcpMetrics.stop()
-                            await stream.removeOutput(self.mcpFrames)
-                            await stream.removeOutput(self.mcpMetrics)
-                            self.mcpFrames.clear()
-                            self.receiverSummary = nil
-                            return
-                        }
-                        if let stats = await connection.performanceData {
+                        if let stats = await connection.performanceData, !Task.isCancelled {
                             self.receiverSummary = String(format: NSLocalizedString("SRT RX %.0f kbps · RTT %.1f ms · Lost packets %d", comment: "SRT receive metrics"), stats.mbpsRecvRate * 1000, stats.msRTT, stats.pktRcvLoss)
                         }
                         try? await Task.sleep(for: .seconds(1))
@@ -123,7 +124,7 @@ final class PlaybackViewModel: ObservableObject {
                 }
 
             } catch {
-                announcementTask?.cancel()
+                stateTask?.cancel()
                 discovery.stopAdvertising()
                 isWaitingForSender = false
                 readyState = .closed
@@ -147,7 +148,7 @@ final class PlaybackViewModel: ObservableObject {
         receiverMonitor = nil
         receiverSummary = nil
         discovery.stopAdvertising()
-        announcementTask?.cancel()
+        stateTask?.cancel()
         stopTask = Task {
             if let receiverStream {
                 await receiverStream.removeOutput(mcpFrames)
@@ -157,12 +158,7 @@ final class PlaybackViewModel: ObservableObject {
                 await session.stream.removeOutput(mcpFrames)
                 await session.stream.removeOutput(mcpMetrics)
             }
-            if let receiver {
-                while await receiver.uri == nil && !receiverFinished {
-                    try? await Task.sleep(for: .milliseconds(20))
-                }
-                await receiver.close()
-            }
+            await receiver?.close()
             try? await session?.close()
             await connection?.value
             mcpFrames.clear()

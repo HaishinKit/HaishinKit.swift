@@ -9,9 +9,7 @@ import Testing
         let connection = SRTConnection()
         let accepting = Task { try await listener.connect(URL(string: "srt://:10002")) }
         do {
-            for _ in 0..<100 where await listener.uri == nil {
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await listener.waitUntilListening()
             try await connection.connect(URL(string: "srt://127.0.0.1:10002?conntimeo=1000&rcvtimeo=2000"))
             try await accepting.value
             let stream = SRTStream(connection: connection)
