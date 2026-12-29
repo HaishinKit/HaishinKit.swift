@@ -29,7 +29,7 @@ final class RTPOpusPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         jitterBuffer.append(packet)
     }
 
-    func append(_ buffer: CMSampleBuffer, lambda: (RTPPacket) -> Void) {
+    func append(_ buffer: CMSampleBuffer, runID: UUID? = nil, lambda: (RTPPacket) -> Void) {
     }
 
     func append(_ buffer: AVAudioCompressedBuffer, when: AVAudioTime, lambda: (RTPPacket) -> Void) {

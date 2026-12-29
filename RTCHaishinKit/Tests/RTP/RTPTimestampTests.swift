@@ -43,6 +43,18 @@ import Testing
         #expect(timestamp.convert(CMTime(value: 511364509930833, timescale: 1000000000)) == 5991)
     }
 
+    @Test func onlyANewSendRunRebasesAnOverlappingVideoClock() {
+        var clock = RTPTimestamp(90_000)
+        let first = UUID()
+        let second = UUID()
+        for (frame, expected) in zip([0, 2, 1, 0], [0, 6000, 3000, 0]) {
+            #expect(clock.convert(CMTime(value: Int64(frame), timescale: 30), runID: first) == UInt32(expected))
+        }
+        #expect(clock.convert(.zero, runID: second) == 6001)
+        #expect(clock.convert(CMTime(value: 1, timescale: 30), runID: second) == 9001)
+        #expect(clock.convert(CMTime(value: 3, timescale: 30), runID: UUID()) == 15001)
+    }
+
     @Test func videoRetainsItsTimelineAcrossWrapAndInvalidTimes() {
         var timestamp = RTPTimestamp(90_000)
         #expect(timestamp.convert(CMTime.invalid) == nil)

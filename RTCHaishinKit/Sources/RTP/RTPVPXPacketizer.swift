@@ -75,7 +75,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         jitterBuffer.append(packet, now: now)
     }
 
-    func append(_ sample: CMSampleBuffer, lambda: (RTPPacket) -> Void) {
+    func append(_ sample: CMSampleBuffer, runID: UUID? = nil, lambda: (RTPPacket) -> Void) {
         guard sample.formatDescription?.mediaSubType.rawValue == codec.codecType,
               sample.presentationTimeStamp.isNumeric, let block = sample.dataBuffer else { return }
         let count = block.dataLength
@@ -87,7 +87,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         guard status == noErr else { return }
         let header = frameHeader(bytes)
         if case .invalid = header { return }
-        guard let time = sendTimestamp.convert(sample.presentationTimeStamp, rounding: .default) else { return }
+        guard let time = sendTimestamp.convert(sample.presentationTimeStamp, runID: runID, rounding: .default) else { return }
         send(bytes, keyframe: header.isKeyframe, time: time, lambda: lambda)
     }
 

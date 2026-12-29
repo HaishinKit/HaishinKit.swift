@@ -87,8 +87,8 @@ public actor RTCStream {
     private func startSending() {
         guard !outgoing.isRunning else { return }
         restartInput()
-        packets.start { [weak self] sample in
-            await self?.send(sample)
+        packets.start { [weak self, runID = UUID()] sample in
+            await self?.send(sample, runID: runID)
         }
         startEncoding()
     }
@@ -105,12 +105,12 @@ public actor RTCStream {
         startInput()
     }
 
-    private func send(_ sample: StreamSample) async {
+    private func send(_ sample: StreamSample, runID: UUID) async {
         for track in tracks {
             guard !Task.isCancelled else { return }
             switch sample {
             case .video(let video):
-                await track.send(video, from: self)
+                await track.send(video, from: self, runID: runID)
             case .audio(let audio, let when):
                 if let packet = audio as? AVAudioCompressedBuffer {
                     await track.send(packet, when: when, from: self)

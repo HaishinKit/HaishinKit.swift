@@ -25,9 +25,9 @@ public actor RTCMediaTrack: RTCStreamTrack {
         self.id = id
     }
 
-    func send(_ buffer: CMSampleBuffer, from stream: RTCStream) {
+    func send(_ buffer: CMSampleBuffer, from stream: RTCStream, runID: UUID) {
         guard !Task.isCancelled, self.stream === stream else { return }
-        track.send(buffer)
+        track.send(buffer, runID: runID)
     }
 
     func send(_ buffer: AVAudioCompressedBuffer, when: AVAudioTime, from stream: RTCStream) {

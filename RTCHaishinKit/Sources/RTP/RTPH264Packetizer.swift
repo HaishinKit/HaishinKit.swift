@@ -40,9 +40,9 @@ final class RTPH264Packetizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         jitterBuffer.append(packet)
     }
 
-    func append(_ buffer: CMSampleBuffer, lambda: (RTPPacket) -> Void) {
+    func append(_ buffer: CMSampleBuffer, runID: UUID? = nil, lambda: (RTPPacket) -> Void) {
         let nals = nalUnitReader.read(buffer)
-        guard !nals.isEmpty, let time = timestamp.convert(buffer.presentationTimeStamp) else { return }
+        guard !nals.isEmpty, let time = timestamp.convert(buffer.presentationTimeStamp, runID: runID) else { return }
         for i in 0..<nals.count {
             let marker = i == nals.count - 1
 

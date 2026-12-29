@@ -110,8 +110,8 @@ class RTCTrack: RTCChannel {
         rtcDeleteTrack(id)
     }
 
-    func send(_ buffer: CMSampleBuffer) {
-        packetizer?.append(buffer) { packet in
+    func send(_ buffer: CMSampleBuffer, runID: UUID) {
+        packetizer?.append(buffer, runID: runID) { packet in
             try? send(packet.data)
         }
     }

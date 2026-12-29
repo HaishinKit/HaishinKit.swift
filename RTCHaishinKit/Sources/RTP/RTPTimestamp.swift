@@ -5,7 +5,7 @@ import HaishinKit
 
 struct RTPTimestamp {
     private let rate: Double
-    private var video: (origin: CMTime, offset: UInt32, maxElapsed: UInt64)?
+    private var video: (runID: UUID?, origin: CMTime, offset: UInt32, maxElapsed: UInt64)?
     private var previousAudio: (host: Bool, ticks: Int64, timestamp: UInt32, duration: UInt32)?
 
     init(_ rate: Double) {
@@ -35,13 +35,12 @@ struct RTPTimestamp {
         return timestamp
     }
 
-    mutating func convert(_ time: CMTime, rounding: CMTimeRoundingMethod = .roundTowardZero) -> UInt32? {
+    mutating func convert(_ time: CMTime, runID: UUID? = nil, rounding: CMTimeRoundingMethod = .roundTowardZero) -> UInt32? {
         guard time.isNumeric else { return nil }
-        // Preserve reordered PTS within a run. Only a time before its origin
-        // starts a new timeline, one tick past the latest presentation.
+        // A retained track may resume with an earlier or identical clock origin.
         guard var video, time >= video.origin else {
             let offset = self.video.map { $0.offset &+ UInt32(truncatingIfNeeded: $0.maxElapsed) &+ 1 } ?? 0
-            self.video = (time, offset, 0)
+            self.video = (runID, time, offset, 0)
             return offset
         }
         let ticks: UInt64
@@ -53,6 +52,14 @@ struct RTPTimestamp {
             let elapsed = (time - video.origin).convertScale(CMTimeScale(rate), method: rounding)
             guard elapsed.isNumeric, elapsed.value >= 0 else { return nil }
             ticks = UInt64(elapsed.value)
+        }
+        // An explicit run boundary distinguishes a restart from reordered frames.
+        // Keep a source clock that advanced during the pause.
+        if video.runID != runID {
+            let elapsed = max(ticks, video.maxElapsed &+ 1)
+            let offset = video.offset &+ UInt32(truncatingIfNeeded: elapsed)
+            self.video = (runID, time, offset, 0)
+            return offset
         }
         video.maxElapsed = max(video.maxElapsed, ticks)
         self.video = video
