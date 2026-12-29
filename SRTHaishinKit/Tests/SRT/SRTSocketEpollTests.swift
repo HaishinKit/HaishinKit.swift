@@ -115,6 +115,24 @@ import Testing
         }
     }
 
+    @Test func timeoutOnAnotherConnectionPreservesPendingRead() async throws {
+        try await withConnectedSockets(port: 10034) { caller, peer in
+            // The caller has no receive deadline. The shared poll must handle a
+            // new deadline and retire both sockets of the other pair independently.
+            async let pending = Self.nextPacket(caller)
+            try await withConnectedSockets(port: 10035) { _, receiver in
+                try await receiver.setSocketOption(.init(name: .rcvtimeo, value: 150))
+                #expect(await Self.nextPacket(receiver) == nil)
+                #expect(await !receiver.isRunning)
+            }
+            let packet = Data([0x47, 0x01, 0x02])
+            try await peer.send(packet)
+            let received = await pending
+            #expect(received == packet)
+            #expect(await caller.status == .connected)
+        }
+    }
+
     @Test func sendTimeoutClearsBacklog() async throws {
         try await withConnectedSockets(port: 10011) { sender, _ in
             try await sender.setSocketOption(.init(name: .sndtimeo, value: 300))

@@ -164,9 +164,10 @@ The default of `-1` permits an indefinite wait. Changes apply to subsequent wait
 A timeout closes the connection. Stopping playback cancels its pending read and
 leaves the connection open.
 
-Network monitoring includes unsent payload bytes queued in Swift and in libsrt.
-Each connection can queue up to 64 MiB of unsent payload in Swift. If a new write
-would exceed this limit, the connection closes to prevent unbounded queue growth.
+Network monitoring includes unsent payload bytes in the Swift socket send queue
+and in libsrt. A write that would exceed the Swift socket queue's 64 MiB limit
+closes the connection. Both the limit and the measurement exclude data still
+buffered by the MPEG-TS writer.
 
 ### Session
 ```swift

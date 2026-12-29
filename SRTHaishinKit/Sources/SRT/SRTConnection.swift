@@ -136,8 +136,8 @@ public actor SRTConnection: NetworkConnection {
     /// - `srt://:9000?mode=listener` waits for a peer on the specified port.
     ///
     /// Connected sockets use nonblocking I/O, overriding `sndsyn` and `rcvsyn` in the URL.
-    /// A send or receive timeout closes the connection, as does exceeding the 64 MiB
-    /// queue limit for unsent payload in Swift.
+    /// A send or receive timeout closes the connection, as does a write that would
+    /// exceed the 64 MiB limit of the Swift socket send queue.
     /// Call ``close()`` to interrupt a listener that is already waiting for a peer.
     ///
     /// - Parameter uri: The SRT endpoint URL.

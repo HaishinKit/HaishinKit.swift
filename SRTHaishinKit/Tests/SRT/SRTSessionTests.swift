@@ -17,19 +17,26 @@ import Testing
         #expect(values == [.closed, .connecting, .closed])
     }
 
-    @Test func onlyPeerLossNotifiesTheCurrentSession() async throws {
-        let uri = try #require(URL(string: "srt://:10100"))
-        let session = SRTSession(uri: uri, mode: .playback, configuration: nil)
+    @Test(arguments: [StreamSessionMode.playback, .publish])
+    func onlyPeerLossNotifiesTheCurrentSession(_ mode: StreamSessionMode) async throws {
+        let port = mode == .playback ? 10100 : 10104
+        let uri = try #require(URL(string: "srt://:\(port)"))
+        let session = SRTSession(uri: uri, mode: mode, configuration: nil)
+        let stream = try #require(await session.stream as? SRTStream)
         let states = await session.readyState
         let (callbacks, events) = AsyncStream<Int>.makeStream()
         for attempt in 1...2 {
+            if mode == .publish {
+                await stream.setExpectedMedias([.video])
+            }
             let peer = SRTConnection()
             let accepting = Task { try await session.connect { events.yield(attempt) } }
             do {
                 try await session.connection.waitUntilListening()
-                try await peer.connect(URL(string: "srt://127.0.0.1:10100?conntimeo=1000"))
+                try await peer.connect(URL(string: "srt://127.0.0.1:\(port)?conntimeo=1000"))
                 try await accepting.value
                 try #require(await session.connected)
+                try #require(await stream.readyState == (mode == .publish ? .publishing : .playing))
                 if attempt == 1 {
                     try await session.close()
                 }
@@ -41,6 +48,7 @@ import Testing
                     try #require(values == [.connecting, .open, .closed])
                 }
                 #expect(await !session.connected)
+                #expect(await stream.readyState == .idle)
             } catch {
                 accepting.cancel()
                 await peer.close()
@@ -51,6 +59,33 @@ import Testing
         events.finish()
         let notifications = await callbacks.collect { _ in false }
         #expect(notifications == [2])
+    }
+
+    @Test func retryLimitAppliesToEachConnect() async throws {
+        // A short passphrase fails before contacting a peer.
+        let uri = try #require(URL(string: "srt://127.0.0.1:10105?passphrase=short"))
+        let statuses: AsyncStream<SRTSocketStatus>
+        let states: AsyncStream<StreamSessionReadyState>
+        do {
+            let session = SRTSession(uri: uri, mode: .playback, configuration: nil)
+            statuses = await session.connection.status
+            states = await session.readyState
+            for retries in [1, 0] {
+                await session.setMaxRetryCount(retries)
+                await #expect(throws: SRTConnection.Error.self) {
+                    try await session.connect { Issue.record("Failed setup reported a disconnect") }
+                }
+                if retries == 1 {
+                    let attempts = await statuses.collect { $0.count == 5 }
+                    try #require(attempts == [.closed, .connecting, .closed, .connecting, .closed])
+                }
+            }
+        }
+        // Releasing the session finishes the subscription, exposing any extra attempts.
+        let remaining = await statuses.collect { _ in false }
+        #expect(remaining == [.connecting, .closed])
+        let changes = await states.collect { $0.count == 5 }
+        #expect(changes == [.closed, .connecting, .closed, .connecting, .closed])
     }
 
     @Test func cancellingAcceptAllowsImmediateReuse() async throws {
