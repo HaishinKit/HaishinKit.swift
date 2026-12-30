@@ -372,6 +372,8 @@ public final actor MediaMixer {
     ///     share only a host clock, including a switch to or from a Core Media timestamp,
     ///     a jump of more than 16,384 input frames from the expected time starts a new
     ///     clock reference. The output timeline continues without padding the jump.
+    ///     If a device's sample counter jumps beyond that window while host time stays
+    ///     within it, the mixer measures the gap on the host clock and adopts the new counter.
     ///   - track: The audio track number. The default is zero.
     public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime, track: UInt8 = 0) {
         guard let pcm = audioBuffer as? AVAudioPCMBuffer else { return }

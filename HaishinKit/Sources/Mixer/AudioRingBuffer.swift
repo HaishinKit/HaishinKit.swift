@@ -109,37 +109,43 @@ final class AudioRingBuffer {
     private func append(frames: Int, sample: Int64?, hostFrame: Int64?, coreMedia: Bool,
                         mixingBuffer: AudioRingBuffer?, drain: (() -> Bool)?, write: (Int, Int) -> Bool) {
         guard frames > 0 else { return }
-        // Device sample counters and Core Media host timestamps have independent
-        // origins. Use a clock shared by consecutive inputs or assume continuity.
-        let gap: Int64
-        let overflow: Bool
-        let discontinuity: Bool
+        let window = UInt64(Self.bufferCounts * Self.numSamples)
+        // Small overlaps must not move the expected end backwards.
+        var sampleStart = sample.map { max($0, nextSample ?? $0) }
+        var hostStart = hostFrame.map { max($0, nextHostFrame ?? $0) }
+        var gap: Int64 = 0
         if let sample, let nextSample {
-            (gap, overflow) = sample.subtractingReportingOverflow(nextSample)
-            discontinuity = false
+            let (delta, overflow) = sample.subtractingReportingOverflow(nextSample)
+            // A device switch can change the counter origin while host time
+            // stays continuous. Keep the real host gap and rebase the counter.
+            if (overflow || delta.magnitude > window), let hostFrame, let nextHostFrame,
+               case let (hostGap, false) = hostFrame.subtractingReportingOverflow(nextHostFrame),
+               hostGap.magnitude <= window {
+                gap = hostGap
+                sampleStart = sample
+            } else {
+                guard !overflow else { return }
+                gap = delta
+            }
         } else if let hostFrame, let nextHostFrame {
-            (gap, overflow) = hostFrame.subtractingReportingOverflow(nextHostFrame)
-            // When bridging AVAudioTime and Core Media, a relative PTS and
-            // system uptime can differ by days. Keep the new host reference
-            // without padding that jump. Retain gaps on a single PTS timeline.
-            discontinuity = !(coreMedia && previousWasCoreMedia) &&
-                (overflow || gap.magnitude > UInt64(Self.bufferCounts * Self.numSamples))
-        } else {
-            (gap, overflow) = (0, false)
-            discontinuity = false
+            let (delta, overflow) = hostFrame.subtractingReportingOverflow(nextHostFrame)
+            // A relative PTS and system uptime can differ by days. Retain
+            // gaps on a single PTS timeline when no clock switch is involved.
+            if !(coreMedia && previousWasCoreMedia) && (overflow || delta.magnitude > window) {
+                hostStart = hostFrame
+            } else {
+                guard !overflow else { return }
+                gap = delta
+            }
         }
+        guard max(sampleStart ?? 0, hostStart ?? 0) <= Int64.max - Int64(frames) else { return }
         if drain == nil, frames >= outputBuffer.frameLength {
             reserveForMixing(frames: frames, sampleRate: inputFormat.sampleRate)
         }
         let capacity = Int(outputBuffer.frameLength)
-        // An overlapping timestamp does not undo PCM already accepted. Otherwise
-        // the following on-time buffer would introduce another gap.
-        let sampleStart = sample.map { max($0, nextSample ?? $0) }
-        let hostStart = discontinuity ? hostFrame : hostFrame.map { max($0, nextHostFrame ?? $0) }
-        guard !overflow || discontinuity, max(sampleStart ?? 0, hostStart ?? 0) <= Int64.max - Int64(frames) else { return }
         // Insert silence after previously queued PCM. A non-draining monitor
         // or mixer bus must keep room for the actual input in its finite ring.
-        var silence = discontinuity ? 0 : max(0, Int(gap))
+        var silence = max(0, Int(gap))
         if let mixingBuffer {
             // A secondary bus cannot drain during this append. Budget for both
             // the converted gap and the PCM. A bad timestamp must not allocate

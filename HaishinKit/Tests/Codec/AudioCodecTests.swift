@@ -79,6 +79,39 @@ import Testing
         #expect(try encode(chunkSize: frameCount) == expected)
     }
 
+    @Test func switchingResampledDevicesUsesTheContinuousHostClock() throws {
+        let mixer = AudioMixerBySingleTrack()
+        let mixed = AudioMixerBySingleTrackTests.Result()
+        mixer.delegate = mixed
+        mixer.settings = .init(sampleRate: 48_000)
+        let first = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
+        let second = try #require(AVAudioPCMBufferFactory.makeSinWave(16_000, numSamples: 4096))
+        // The two devices have the same frame counter but different rates and origins.
+        mixer.append(0, buffer: first, when: .init(hostTime: AVAudioTime.hostTime(forSeconds: 100), sampleTime: 480_000, atRate: 48_000))
+        mixer.settings.mainTrack = 1
+        let next = AVAudioTime.hostTime(forSeconds: 100 + 1024.0 / 48_000)
+        mixer.append(1, buffer: second, when: .init(hostTime: next, sampleTime: 480_000, atRate: 16_000))
+        try #require(mixed.times.count > 2)
+        #expect(mixed.times[1].sampleTime == 1_440_000)
+
+        func encode(useDeviceClocks: Bool) -> [AVAudioFramePosition] {
+            let encoder = HaishinKit.AudioCodec()
+            let output = Output()
+            encoder.delegate = output
+            encoder.startRunning()
+            defer { encoder.stopRunning() }
+            for (pcm, time) in zip(mixed.outputs, mixed.times) {
+                encoder.append(pcm, when: useDeviceClocks ? time : AVAudioTime(hostTime: time.hostTime))
+            }
+            return output.frames.map { $0.when.sampleTime }
+        }
+        let expected = encode(useDeviceClocks: false)
+        try #require(!expected.isEmpty)
+        let actual = encode(useDeviceClocks: true)
+        try #require(actual.count == expected.count)
+        #expect(actual == expected)
+    }
+
     @Test func deliversOwnedAACPacketsSynchronouslyWithAdvancedTimestamps() throws {
         let encoder = HaishinKit.AudioCodec()
         let output = Output()

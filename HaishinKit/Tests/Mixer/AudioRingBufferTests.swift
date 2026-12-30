@@ -57,6 +57,28 @@ import Testing
         #expect(ring.counts == 0)
     }
 
+    @Test(arguments: [false, true])
+    func deviceCounterJumpsUseTheSharedHostClock(backwards: Bool) throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let ring = try #require(AudioRingBuffer(format))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        pcm.frameLength = 1024
+        pcm.floatChannelData?[0].update(repeating: 1, count: 1024)
+        let first: Int64 = backwards ? 480_000 : 0
+        let second: Int64 = backwards ? 0 : 480_000
+        // Keep one missing packet across the switch, then detect a second
+        // missing packet using only the new device's sample clock.
+        ring.append(pcm, when: .init(hostTime: AVAudioTime.hostTime(forSeconds: 1), sampleTime: first, atRate: 48_000))
+        let host = AVAudioTime.hostTime(forSeconds: 1 + 2048.0 / 48_000)
+        ring.append(pcm, when: .init(hostTime: host, sampleTime: second, atRate: 48_000))
+        ring.append(pcm, when: .init(sampleTime: second + 2048, atRate: 48_000))
+        try #require(ring.counts == 5 * 1024)
+        for value in [Float(1), 0, 1, 0, 1] {
+            try #require(ring.render(1024, ioData: pcm.mutableAudioBufferList) == noErr)
+            #expect(pcm.floatChannelData?[0][0] == value)
+        }
+    }
+
     @Test func hostClockJumpsKeepPCMAndResumeGapDetection() throws {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let ring = try #require(AudioRingBuffer(format))
