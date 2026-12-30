@@ -26,9 +26,14 @@ public protocol StreamConvertible: Actor, MediaMixerOutput {
     /// Sets the sound transform value control.
     func setSoundTransform(_ soundTransfrom: SoundTransform) async
 
-    /// Limits the number of video frames waiting for processing from the mixer.
-    /// - Parameter videoInputBufferCounts: A positive limit keeps the newest waiting
-    ///   frames. A nonpositive value disables the limit. Audio is never counted.
+    /// Limits the number of uncompressed video frames waiting for this stream to process mixer input.
+    ///
+    /// The stream drops older waiting images before encoding and notifying its outputs.
+    /// Previews and recorders attached to the stream therefore miss those images.
+    /// Outputs attached directly to the mixer have independent delivery.
+    /// Direct calls to `append` bypass this limit. Audio and compressed packets are never counted.
+    /// - Parameter videoInputBufferCounts: A positive value keeps the newest waiting images
+    ///   as new images arrive. A nonpositive value disables the limit.
     func setVideoInputBufferCounts(_ videoInputBufferCounts: Int)
 
     /// Appends a CMSampleBuffer.

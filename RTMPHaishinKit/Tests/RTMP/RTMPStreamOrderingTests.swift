@@ -17,8 +17,27 @@ import Testing
         #expect(received == expected)
     }
 
+    @Test(arguments: [false, true])
+    func videoLimitAppliesOnlyToPendingMixerInput(direct: Bool) async throws {
+        let stream = RTMPStream(connection: RTMPConnection())
+        let output = Output()
+        await stream.addOutput(output)
+        await stream.setVideoInputBufferCounts(1)
+        let expected = try await submitBurst(to: stream, direct: direct)
+        await stream.input.flush()
+        output.frames.continuation.finish()
+        var received: [Frame] = []
+        for await frame in output.frames.stream { received.append(frame) }
+        // An attached recorder or preview sees all PCM and only the newest waiting image.
+        let filtered = expected.filter {
+            if case .audio = $0 { return true }
+            return false
+        }
+        #expect(received == (direct ? expected : filtered + expected.suffix(1)))
+    }
+
     // Hold the stream actor for the entire burst so every callback queues before delivery.
-    private func submitBurst(to stream: isolated RTMPStream) throws -> [Frame] {
+    private func submitBurst(to stream: isolated RTMPStream, direct: Bool = false) throws -> [Frame] {
         let mixer = MediaMixer(captureSessionMode: .manual)
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let audio = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
@@ -33,8 +52,14 @@ import Testing
             let pts = CMTime(value: Int64(index), timescale: 60)
             let timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 60), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
             let video = try CMSampleBuffer(imageBuffer: image, formatDescription: description, sampleTiming: timing)
-            stream.mixer(mixer, didOutput: audio, when: AVAudioTime(sampleTime: sampleTime, atRate: 48_000))
-            stream.mixer(mixer, didOutput: video)
+            let when = AVAudioTime(sampleTime: sampleTime, atRate: 48_000)
+            if direct {
+                stream.append(audio, when: when)
+                stream.append(video)
+            } else {
+                stream.mixer(mixer, didOutput: audio, when: when)
+                stream.mixer(mixer, didOutput: video)
+            }
             expected.append(.audio(sampleTime))
             expected.append(.video(pts))
         }
