@@ -11,8 +11,6 @@ final class VideoToolboxCodec {
     init() {}
     deinit { session?.invalidate() }
 
-    static let frameInterval: Double = 0.0
-
     private let pendingLifecycleInvalidation = PendingVideoToolboxInvalidation()
     private var applyingRegisteredConfiguration = false
     var usesStrictConfiguration: Bool { registeredOperation != nil }
@@ -29,11 +27,10 @@ final class VideoToolboxCodec {
         }
     }
     var passthrough = true
-    var frameInterval = VideoToolboxCodec.frameInterval
     private var startedAt: CMTime = .zero
     private var currentOutput: VideoCodecOutputHandler?
     private var invalidateSession = true
-    private var presentationTimeStamp: CMTime = .zero
+    private var frameRateController = VideoFrameRateController()
     private(set) var isRunning = false
     private(set) var inputFormat: CMFormatDescription? {
         didSet {
@@ -73,10 +70,11 @@ final class VideoToolboxCodec {
             if sampleBuffer.formatDescription?.isCompressed == true {
                 try session.convert(sampleBuffer, output: output)
             } else {
-                if useFrame(sampleBuffer.presentationTimeStamp) {
-                    try session.convert(sampleBuffer, output: output)
-                    presentationTimeStamp = sampleBuffer.presentationTimeStamp
-                }
+                let time = sampleBuffer.presentationTimeStamp
+                guard startedAt <= time,
+                      frameRateController.shouldEncode(time, minimumInterval: settings.frameInterval) else { return }
+                try session.convert(sampleBuffer, output: output)
+                if isRunning { frameRateController.didSubmit(time) }
             }
         } catch {
             logger.warn(error)
@@ -117,19 +115,6 @@ final class VideoToolboxCodec {
             }
         }
         return options
-    }
-
-    private func useFrame(_ presentationTimeStamp: CMTime) -> Bool {
-        guard startedAt <= presentationTimeStamp else {
-            return false
-        }
-        guard self.presentationTimeStamp < presentationTimeStamp else {
-            return false
-        }
-        guard Self.frameInterval < frameInterval else {
-            return true
-        }
-        return frameInterval <= presentationTimeStamp.seconds - self.presentationTimeStamp.seconds
     }
 
     /// Registered-mode notifications only touch synchronized pending state. Its operation is immutable after init.
@@ -200,7 +185,7 @@ extension VideoToolboxCodec: Runner {
         invalidateSession = true
         inputFormat = nil
         outputFormat = nil
-        presentationTimeStamp = .zero
+        frameRateController = .init()
         currentOutput = nil
         startedAt = .zero
         #if os(iOS) || os(tvOS) || os(visionOS)
@@ -269,7 +254,6 @@ extension VideoToolboxCodec: VideoCodecConvertible {
         settings = next
         applyingRegisteredConfiguration = false
         invalidateSession = invalidateSession || requiresRecreation
-        frameInterval = next.frameInterval
     }
 
     func convert(_ sampleBuffer: CMSampleBuffer, output: @escaping VideoCodecOutputHandler) throws {

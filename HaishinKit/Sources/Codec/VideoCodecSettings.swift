@@ -145,7 +145,12 @@ public struct VideoCodecSettings: Codable, Sendable {
     public var isLowLatencyRateControlEnabled: Bool
     /// Whether the legacy macOS VideoToolbox path requests a hardware encoder; other factories ignore this option.
     public var isHardwareAcceleratedEnabled: Bool
-    /// Minimum accepted input-frame interval, in seconds; zero disables interval-based throttling.
+    /// Minimum interval in seconds between images submitted to the encoder.
+    ///
+    /// The first eligible image needs no preceding interval. A positive value accepts
+    /// subsequent images at or beyond the interval measured from the last submitted image.
+    /// Zero disables throttling. The default VideoToolbox path still requires increasing
+    /// timestamps. Explicitly selected codecs apply their own timestamp requirements.
     public var frameInterval: Double = 0.0
     /// Expected frames per second. Nil leaves the legacy hint unset and uses 30 for registered common strategies.
     public var expectedFrameRate: Double?
@@ -254,9 +259,6 @@ public struct VideoCodecSettings: Codable, Sendable {
             logger.info("bitRate change from ", rhs.bitRate, " to ", bitRate)
             let option = VTSessionOption(key: bitRateMode.key, value: NSNumber(value: bitRate))
             _ = codec.session?.setOption(option)
-        }
-        if frameInterval != rhs.frameInterval {
-            codec.frameInterval = frameInterval
         }
         if expectedFrameRate != rhs.expectedFrameRate {
             let value = if let expectedFrameRate { expectedFrameRate } else { 0.0 }
