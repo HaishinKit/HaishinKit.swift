@@ -19,7 +19,7 @@ final class AudioRingBuffer {
     private var tail = 0
     private var nextSample: AVAudioFramePosition?
     private var nextHostFrame: AVAudioFramePosition?
-    private var previousHostOnly = false
+    private var previousWasCoreMedia = false
     private let inputFormat: AVAudioFormat
     private let inputBuffer: AVAudioPCMBuffer
     private var outputBuffer: AVAudioPCMBuffer
@@ -75,7 +75,7 @@ final class AudioRingBuffer {
               let position = Int64(exactly: (sampleBuffer.presentationTimeStamp.seconds * inputFormat.sampleRate).rounded()) else { return }
         let flags = sampleBuffer.formatDescription?.audioStreamBasicDescription?.mFormatFlags ?? 0
         let swap = flags & kLinearPCMFormatFlagIsBigEndian != 0 && inputFormat.commonFormat == .pcmFormatInt16
-        append(frames: sampleBuffer.numSamples, sample: nil, hostFrame: position, drain: drain) { offset, count in
+        append(frames: sampleBuffer.numSamples, sample: nil, hostFrame: position, coreMedia: true, drain: drain) { offset, count in
             inputBuffer.frameLength = AVAudioFrameCount(count)
             guard CMSampleBufferCopyPCMDataIntoAudioBufferList(
                 sampleBuffer, at: Int32(offset), frameCount: Int32(count), into: inputBuffer.mutableAudioBufferList
@@ -97,26 +97,34 @@ final class AudioRingBuffer {
             ? Int64(exactly: (AVAudioTime.seconds(forHostTime: when.hostTime) * inputFormat.sampleRate).rounded())
             : nil
         append(frames: Int(buffer.frameLength), sample: sample, hostFrame: hostFrame,
-               hostOnly: sample == nil && hostFrame != nil, drain: drain) { offset, count in
+               coreMedia: false, drain: drain) { offset, count in
             write(buffer, offset: offset, count: count)
         }
     }
 
     // Convert between bounded writes. The converter may retain a partial packet
     // in the ring, and a delegate can stop the codec during a drain.
-    private func append(frames: Int, sample: Int64?, hostFrame: Int64?, hostOnly: Bool = false,
+    private func append(frames: Int, sample: Int64?, hostFrame: Int64?, coreMedia: Bool,
                         drain: (() -> Bool)?, write: (Int, Int) -> Bool) {
         guard frames > 0 else { return }
         // Device sample counters and Core Media host timestamps have independent
         // origins. Use a clock shared by consecutive inputs or assume continuity.
         let gap: Int64
         let overflow: Bool
+        let discontinuity: Bool
         if let sample, let nextSample {
             (gap, overflow) = sample.subtractingReportingOverflow(nextSample)
+            discontinuity = false
         } else if let hostFrame, let nextHostFrame {
             (gap, overflow) = hostFrame.subtractingReportingOverflow(nextHostFrame)
+            // When bridging AVAudioTime and Core Media, a relative PTS and
+            // system uptime can differ by days. Keep the new host reference
+            // without padding that jump. Retain gaps on a single PTS timeline.
+            discontinuity = !(coreMedia && previousWasCoreMedia) &&
+                (overflow || gap.magnitude > UInt64(Self.bufferCounts * Self.numSamples))
         } else {
             (gap, overflow) = (0, false)
+            discontinuity = false
         }
         if drain == nil, frames >= outputBuffer.frameLength {
             reserveForMixing(frames: frames, sampleRate: inputFormat.sampleRate)
@@ -125,10 +133,6 @@ final class AudioRingBuffer {
         // An overlapping timestamp does not undo PCM already accepted. Otherwise
         // the following on-time buffer would introduce another gap.
         let sampleStart = sample.map { max($0, nextSample ?? $0) }
-        // A host-only AVAudioTime can switch between a relative clock and system
-        // uptime. Beyond one normal ring window, start measuring from the new
-        // position without expanding the jump into silence or losing queued PCM.
-        let discontinuity = (hostOnly || previousHostOnly) && (overflow || gap.magnitude > UInt64(Self.bufferCounts * Self.numSamples))
         let hostStart = discontinuity ? hostFrame : hostFrame.map { max($0, nextHostFrame ?? $0) }
         guard !overflow || discontinuity, max(sampleStart ?? 0, hostStart ?? 0) <= Int64.max - Int64(frames) else { return }
         // Insert silence after previously queued PCM. A non-draining monitor
@@ -154,7 +158,7 @@ final class AudioRingBuffer {
             offset += count
             nextSample = sampleStart.map { $0 + Int64(offset) }
             nextHostFrame = hostStart.map { $0 + Int64(offset) }
-            previousHostOnly = hostOnly
+            previousWasCoreMedia = coreMedia
             guard drain?() != false else { return }
         }
     }
@@ -209,6 +213,6 @@ final class AudioRingBuffer {
         tail = 0
         nextSample = nil
         nextHostFrame = nil
-        previousHostOnly = false
+        previousWasCoreMedia = false
     }
 }

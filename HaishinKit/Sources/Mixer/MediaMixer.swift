@@ -243,6 +243,9 @@ public final actor MediaMixer {
     /// Submit samples in track order. Audio is consumed before returning. Video
     /// can be retained by the mixer and its outputs. Do not modify or invalidate
     /// a submitted video sample or reuse its image storage while it is in use.
+    /// When switching between PCM sample buffers and `AVAudioTime`, the mixer compares
+    /// the presentation timestamp with the host time if available. Differences of more
+    /// than 16,384 input frames from the expected time start a new clock reference.
     /// - Parameters:
     ///   - sampleBuffer: The sample and its original timing.
     ///   - track: The input track number used for mixing.
@@ -361,9 +364,10 @@ public final actor MediaMixer {
     ///
     /// - Parameters:
     ///   - audioBuffer: PCM frames that remain valid for this call. Compressed audio is ignored.
-    ///   - when: The time of the first frame. Use one clock per track. When only host time is
-    ///     available, a jump of more than 16,384 input frames from the expected time starts a
-    ///     new input clock reference. The output timeline continues without padding the jump.
+    ///   - when: The time of the first frame. Use one clock per track. If consecutive inputs
+    ///     share only a host clock, including a switch to or from a Core Media timestamp,
+    ///     a jump of more than 16,384 input frames from the expected time starts a new
+    ///     clock reference. The output timeline continues without padding the jump.
     ///   - track: The audio track number. The default is zero.
     public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime, track: UInt8 = 0) {
         guard let pcm = audioBuffer as? AVAudioPCMBuffer else { return }

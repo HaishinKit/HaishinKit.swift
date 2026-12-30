@@ -118,6 +118,27 @@ import Testing
         #expect(result.outputs.map(isSilent) == [false, false, true, false, false])
     }
 
+    @Test(arguments: [false, true])
+    func switchingBetweenCoreMediaAndDeviceTimeKeepsPCM(coreMediaFirst: Bool) throws {
+        let mixer = AudioMixerBySingleTrack()
+        let result = Result()
+        mixer.delegate = result
+        let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
+        for (index, position) in [0, 481_024, 483_072, 0, 2048].enumerated() {
+            if index.isMultiple(of: 2) == coreMediaFirst {
+                let sample = try #require(pcm.makeSampleBuffer(.init(sampleTime: Int64(position), atRate: 48_000)))
+                mixer.append(0, buffer: sample)
+            } else {
+                let host = AVAudioTime.hostTime(forSeconds: Double(position) / 48_000)
+                let time = AVAudioTime(hostTime: host, sampleTime: Int64(index * 1024), atRate: 48_000)
+                mixer.append(0, buffer: pcm, when: time)
+            }
+        }
+        // Both clock changes preserve the signal. Only the short gaps need padding.
+        try #require(result.outputs.count == 7)
+        #expect(result.outputs.map(isSilent) == [false, false, true, false, false, true, false])
+    }
+
     @Test func resamplingAdvancesOnTheOutputClock() throws {
         let mixer = AudioMixerBySingleTrack()
         let result = Result()
