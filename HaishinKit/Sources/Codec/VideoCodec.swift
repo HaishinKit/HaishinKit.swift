@@ -12,7 +12,7 @@ final class VideoCodec {
     private var strategy: (any VideoCodecConvertible)?
     private var decodingCodec: VideoCodecType?
     private var running = false
-    private var frameRateController = VideoFrameRateController()
+    private var fpsController = FpsController()
     private let outputContext = VideoCodecOutputContext()
     private var currentOutput: VideoCodecOutputHandler?
     private var nextGeneration: Int64 = 0
@@ -54,7 +54,7 @@ final class VideoCodec {
                 strategy?.invalidate()
                 legacy.stopRunning()
                 strategy = replacement
-                frameRateController = .init()
+                fpsController = .init()
             }
         } else {
             guard settings.codecFactoryIdentifier == nil else { throw VideoCodecError.invalidConfiguration }
@@ -92,13 +92,13 @@ final class VideoCodec {
                 let time = sample.presentationTimeStamp
                 // Unthrottled registered codecs own their timestamp validation.
                 if settings.frameInterval > 0,
-                   !frameRateController.shouldEncode(time, minimumInterval: settings.frameInterval) { return }
+                   !fpsController.shouldEncode(time, minimumInterval: settings.frameInterval) { return }
                 let output = outputHandler(for: .encode, delegate)
                 let generation = nextGeneration
                 try strategy.convert(sample, output: output)
                 // A synchronous callback may have stopped or replaced the encoder.
                 if currentOutput != nil, generation == nextGeneration {
-                    frameRateController.didSubmit(time)
+                    fpsController.didSubmit(time)
                 }
             } else {
                 if decodingCodec != nil {
@@ -120,7 +120,7 @@ final class VideoCodec {
         strategy?.invalidate()
         strategy = nil
         decodingCodec = nil
-        frameRateController = .init()
+        fpsController = .init()
         legacy.stopRunning()
     }
 

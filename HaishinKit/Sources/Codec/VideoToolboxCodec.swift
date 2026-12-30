@@ -30,7 +30,7 @@ final class VideoToolboxCodec {
     private var startedAt: CMTime = .zero
     private var currentOutput: VideoCodecOutputHandler?
     private var invalidateSession = true
-    private var frameRateController = VideoFrameRateController()
+    private var fpsController = FpsController()
     private(set) var isRunning = false
     private(set) var inputFormat: CMFormatDescription? {
         didSet {
@@ -72,9 +72,9 @@ final class VideoToolboxCodec {
             } else {
                 let time = sampleBuffer.presentationTimeStamp
                 guard startedAt <= time,
-                      frameRateController.shouldEncode(time, minimumInterval: settings.frameInterval) else { return }
+                      fpsController.shouldEncode(time, minimumInterval: settings.frameInterval) else { return }
                 try session.convert(sampleBuffer, output: output)
-                if isRunning { frameRateController.didSubmit(time) }
+                if isRunning { fpsController.didSubmit(time) }
             }
         } catch {
             logger.warn(error)
@@ -185,7 +185,7 @@ extension VideoToolboxCodec: Runner {
         invalidateSession = true
         inputFormat = nil
         outputFormat = nil
-        frameRateController = .init()
+        fpsController = .init()
         currentOutput = nil
         startedAt = .zero
         #if os(iOS) || os(tvOS) || os(visionOS)

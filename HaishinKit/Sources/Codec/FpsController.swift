@@ -1,7 +1,7 @@
 import CoreMedia
 
 /// Tracks the last image submitted to an encoder on its serial executor.
-struct VideoFrameRateController {
+struct FpsController {
     private var lastPresentationTime: CMTime?
 
     func shouldEncode(_ time: CMTime, minimumInterval: Double) -> Bool {

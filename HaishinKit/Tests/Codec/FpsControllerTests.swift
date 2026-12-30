@@ -4,9 +4,9 @@ import Testing
 
 @testable import HaishinKit
 
-@Suite struct VideoFrameRateControllerTests {
+@Suite struct FpsControllerTests {
     @Test func exactFractionalIntervalsAtALargeTimeOrigin() {
-        var controller = VideoFrameRateController()
+        var controller = FpsController()
         let interval = 1001.0 / 30_000
         #expect(!controller.shouldEncode(.invalid, minimumInterval: interval))
         #expect(!controller.shouldEncode(.indefinite, minimumInterval: interval))
@@ -16,6 +16,21 @@ import Testing
         let boundary = start + CMTime(value: 3003, timescale: 90_000)
         #expect(!controller.shouldEncode(early, minimumInterval: interval))
         #expect(controller.shouldEncode(boundary, minimumInterval: interval))
+    }
+
+    @Test func minimumIntervalAtFiftyFramesPerSecond() {
+        for (inputRate, expectedCount): (CMTimeScale, Int) in [(50, 50), (60, 30), (100, 50)] {
+            var controller = FpsController()
+            var count = 0
+            for index in 0..<inputRate {
+                let time = CMTime(value: Int64(index), timescale: inputRate)
+                if controller.shouldEncode(time, minimumInterval: 1.0 / 50) {
+                    controller.didSubmit(time)
+                    count += 1
+                }
+            }
+            #expect(count == expectedCount)
+        }
     }
 
     @Test func legacyVideoToolboxAcceptsZeroAndExactFrameIntervalsAcrossRestarts() throws {
