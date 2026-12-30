@@ -56,9 +56,11 @@ final class VideoToolboxCodec {
             return
         }
         do {
+            let isCompressed = sampleBuffer.formatDescription?.isCompressed == true
+            guard isCompressed || sampleBuffer.imageBuffer != nil else { return }
             inputFormat = sampleBuffer.formatDescription
             if invalidateSession {
-                if sampleBuffer.formatDescription?.isCompressed == true {
+                if isCompressed {
                     session = try VTSessionMode.decompression.makeSession(self)
                 } else {
                     session = try VTSessionMode.compression.makeSession(self)
@@ -67,7 +69,7 @@ final class VideoToolboxCodec {
             guard let session, let output = currentOutput else {
                 return
             }
-            if sampleBuffer.formatDescription?.isCompressed == true {
+            if isCompressed {
                 try session.convert(sampleBuffer, output: output)
             } else {
                 let time = sampleBuffer.presentationTimeStamp

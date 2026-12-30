@@ -147,8 +147,10 @@ public struct VideoCodecSettings: Codable, Sendable {
     public var isHardwareAcceleratedEnabled: Bool
     /// Minimum interval in seconds between images submitted to the encoder.
     ///
-    /// The first eligible image needs no preceding interval. A positive value accepts
-    /// subsequent images at or beyond the interval measured from the last submitted image.
+    /// The first eligible image in each timestamp epoch needs no preceding interval.
+    /// A positive value accepts subsequent images at or beyond the interval measured
+    /// from the last submitted image. For example, a 20 ms minimum accepts every other
+    /// image from evenly spaced 60 fps input, yielding 30 fps.
     /// Zero disables throttling. The default VideoToolbox path still requires increasing
     /// timestamps. Explicitly selected codecs apply their own timestamp requirements.
     public var frameInterval: Double = 0.0
