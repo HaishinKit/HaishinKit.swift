@@ -19,7 +19,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
     private var pictureID: UInt16 = 0
     private var lastReceivedTimestamp: UInt32?
     private var extendedTimestamp: Int64 = 0
-    private var sendOrigin: CMTime?
+    private var sendTimestamp = RTPTimestamp(90000)
     private var frame = Data()
     private var frameTimestamp: UInt32?
     private var expectedSequence: UInt16?
@@ -75,7 +75,7 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
         jitterBuffer.append(packet, now: now)
     }
 
-    func append(_ sample: CMSampleBuffer, lambda: (RTPPacket) -> Void) {
+    func append(_ sample: CMSampleBuffer, runID: UUID? = nil, lambda: (RTPPacket) -> Void) {
         guard sample.formatDescription?.mediaSubType.rawValue == codec.codecType,
               sample.presentationTimeStamp.isNumeric, let block = sample.dataBuffer else { return }
         let count = block.dataLength
@@ -85,13 +85,10 @@ final class RTPVPXPacketizer<T: RTPPacketizerDelegate>: RTPPacketizer {
             CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count, destination: pointer.baseAddress!)
         }
         guard status == noErr else { return }
-        let origin = sendOrigin ?? sample.presentationTimeStamp
-        let elapsed = (sample.presentationTimeStamp - origin).convertScale(90000, method: .default)
-        guard elapsed.isNumeric, elapsed.value >= 0 else { return }
         let header = frameHeader(bytes)
         if case .invalid = header { return }
-        sendOrigin = origin
-        send(bytes, keyframe: header.isKeyframe, time: UInt32(truncatingIfNeeded: elapsed.value), lambda: lambda)
+        guard let time = sendTimestamp.convert(sample.presentationTimeStamp, runID: runID, rounding: .default) else { return }
+        send(bytes, keyframe: header.isKeyframe, time: time, lambda: lambda)
     }
 
     private func send(_ bytes: Data, keyframe: Bool, time: UInt32, lambda: (RTPPacket) -> Void) {

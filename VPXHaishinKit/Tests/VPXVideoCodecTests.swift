@@ -172,15 +172,19 @@ import VPXHaishinKit
         for codec: VideoCodecType in [.vp8, .vp9] {
             let outgoing = OutgoingStream()
             try outgoing.setVideoSettings(.init(videoSize: .init(width: 64, height: 48), bitRate: 300_000, codec: codec))
-            let output = outgoing.videoOutputStream
-            let read = Task { var packets: [CMSampleBuffer] = []; for await sample in output { packets.append(sample) }; return packets }
-            outgoing.startRunning()
+            let output = AsyncStream<CMSampleBuffer>.makeStream()
+            outgoing.startRunning { sample in
+                if case .video(let buffer) = sample { output.continuation.yield(buffer) }
+            }
             for index in 0..<4 {
-                outgoing.append(video: try frame(index: index, width: 128, height: 96, bgra: true))
+                outgoing.append(try frame(index: index, width: 128, height: 96, bgra: true))
             }
             let statistics = try #require(outgoing.videoEncodingStatistics)
+            await outgoing.flush()
             outgoing.stopRunning()
-            let packets = await read.value
+            output.continuation.finish()
+            var packets: [CMSampleBuffer] = []
+            for await packet in output.stream { packets.append(packet) }
             #expect(packets.count == 4)
             #expect(statistics.totalBytes == packets.reduce(Int64(0)) { $0 + Int64($1.totalSampleSize) })
             #expect(statistics.totalOutputBuffers == Int64(packets.count))

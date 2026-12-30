@@ -196,14 +196,14 @@ public final class VideoDeviceUnit: DeviceUnit {
 @available(tvOS 17.0, *)
 final class VideoCaptureUnitDataOutput: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let track: UInt8
-    private let videoMixer: VideoMixer<VideoCaptureUnit>
+    private let videoMixer: VideoMixer
 
-    init(track: UInt8, videoMixer: VideoMixer<VideoCaptureUnit>) {
+    init(track: UInt8, videoMixer: VideoMixer) {
         self.track = track
         self.videoMixer = videoMixer
     }
 
     func captureOutput(_ captureOutput: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        videoMixer.append(track, sampleBuffer: sampleBuffer)
+        videoMixer.capture(track, sampleBuffer: sampleBuffer)
     }
 }

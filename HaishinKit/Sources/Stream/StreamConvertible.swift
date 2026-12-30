@@ -26,7 +26,14 @@ public protocol StreamConvertible: Actor, MediaMixerOutput {
     /// Sets the sound transform value control.
     func setSoundTransform(_ soundTransfrom: SoundTransform) async
 
-    /// Sets the video input buffer counts.
+    /// Limits the number of uncompressed video frames waiting for this stream to process mixer input.
+    ///
+    /// The stream drops older waiting images before encoding and notifying its outputs.
+    /// Previews and recorders attached to the stream therefore miss those images.
+    /// Outputs attached directly to the mixer have independent delivery.
+    /// Direct calls to `append` bypass this limit. Audio and compressed packets are never counted.
+    /// - Parameter videoInputBufferCounts: A positive value keeps the newest waiting images
+    ///   as new images arrive. A nonpositive value disables the limit.
     func setVideoInputBufferCounts(_ videoInputBufferCounts: Int)
 
     /// Appends a CMSampleBuffer.
@@ -54,6 +61,7 @@ public protocol StreamConvertible: Actor, MediaMixerOutput {
 }
 
 package protocol _Stream: StreamConvertible {
+    nonisolated var input: MediaQueue<StreamSample> { get }
     func didReceive(_ buffer: CMSampleBuffer)
     func didReceive(_ buffer: AVAudioBuffer, when: AVAudioTime)
     var incoming: IncomingStream { get }
@@ -63,11 +71,34 @@ package protocol _Stream: StreamConvertible {
 }
 
 extension _Stream {
+    package nonisolated func startInput() {
+        input.start(on: self) { stream, sample in
+            stream.process(sample)
+        }
+    }
+
+    package func startEncoding() {
+        outgoing.startRunning(on: self) { stream, sample in
+            stream.process(sample)
+        }
+    }
+
+    private func process(_ sample: StreamSample) {
+        switch sample {
+        case .video(let video):
+            append(video)
+        case .audio(let audio, let when):
+            append(audio, when: when)
+        }
+    }
+
     package func didReceive(_ buffer: CMSampleBuffer) {
+        guard !Task.isCancelled else { return }
         append(buffer)
     }
 
     package func didReceive(_ buffer: AVAudioBuffer, when: AVAudioTime) {
+        guard !Task.isCancelled else { return }
         append(buffer, when: when)
     }
 
@@ -90,7 +121,7 @@ extension _Stream {
     }
 
     public func setVideoInputBufferCounts(_ videoInputBufferCounts: Int) {
-        outgoing.videoInputBufferCounts = videoInputBufferCounts
+        input.setVideoLimit(videoInputBufferCounts)
     }
 
     public func setSoundTransform(_ soundTransform: SoundTransform) async {

@@ -31,22 +31,26 @@ import Testing
         #expect(weakConnection == nil)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
-    func handshakeDurationIsRetainedUntilNextAttempt(fragmented: Bool) async throws {
+    private func listen(on queue: DispatchQueue) async throws -> (NWListener, AsyncStream<NWConnection>, String) {
         let listener = try NWListener(using: .tcp)
-        let queue = DispatchQueue(label: "RTMPConnectionTests.handshake")
         let (states, stateUpdates) = AsyncStream<NWListener.State>.makeStream()
         let (peers, newPeers) = AsyncStream<NWConnection>.makeStream()
         listener.stateUpdateHandler = { state in stateUpdates.yield(state) }
         listener.newConnectionHandler = { peer in newPeers.yield(peer) }
         listener.start(queue: queue)
-        defer { listener.cancel() }
         for await state in states {
             if case .ready = state { break }
             if case .failed(let error) = state { throw error }
         }
         let port = try #require(listener.port)
-        let url = "rtmp://127.0.0.1:\(port.rawValue)/live"
+        return (listener, peers, "rtmp://127.0.0.1:\(port.rawValue)/live")
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func handshakeDurationIsRetainedUntilNextAttempt(fragmented: Bool) async throws {
+        let queue = DispatchQueue(label: "RTMPConnectionTests.handshake")
+        let (listener, peers, url) = try await listen(on: queue)
+        defer { listener.cancel() }
         let connection = RTMPConnection()
         var connections = peers.makeAsyncIterator()
         let packetSize = RTMPHandshake.sigSize
@@ -89,17 +93,93 @@ import Testing
         _ = await secondAttempt.result
     }
 
-    private func receive(_ count: Int, from peer: NWConnection) async throws {
-        let received = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int, any Error>) in
-            peer.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: data?.count ?? 0)
-                }
+    @Test(.timeLimit(.minutes(1)))
+    func socketAndStreamPreserveMessageOrder() async throws {
+        let queue = DispatchQueue(label: "RTMPConnectionTests.order")
+        let (listener, peers, url) = try await listen(on: queue)
+        defer { listener.cancel() }
+        let connection = RTMPConnection()
+        let attempt = Task { try await connection.connect(url) }
+        var connections = peers.makeAsyncIterator()
+        let peer = try #require(await connections.next())
+        peer.start(queue: queue)
+        defer { peer.cancel() }
+        let packetSize = RTMPHandshake.sigSize
+        try await receive(1 + packetSize, from: peer)
+        var handshake = Data(count: 1 + 2 * packetSize)
+        handshake[0] = RTMPHandshake.protocolVersion
+        try await send(handshake, to: peer)
+        try await receive(packetSize, from: peer)
+
+        // Leave the connect response pending to isolate our burst from automatic commands.
+        let header = try await receive(1 + RTMPChunkType.zero.headerSize, from: peer)
+        let length = header[4...6].reduce(0) { ($0 << 8) | Int($1) }
+        try await receive(length + (length - 1) / RTMPChunkMessageHeader.chunkSize, from: peer)
+        let padding = String(repeating: "x", count: RTMPChunkMessageHeader.chunkSize)
+        let messages = (0..<128).map { index in
+            RTMPDataMessage(streamId: 1, objectEncoding: .amf0, timestamp: UInt32(index), handlerName: "frame", arguments: [padding, index])
+        }
+        let buffer = RTMPChunkBuffer()
+        var expected = Data()
+        // The second control packet spans two chunks at the old size. The
+        // new payload fits the original allocation only without its header.
+        let resizes = [RTMPSetChunkSizeMessage(size: 2), RTMPSetChunkSizeMessage(size: 140)]
+        for resize in resizes {
+            for chunk in buffer.putMessage(.zero, chunkStreamId: RTMPChunkStreamId.control.rawValue, message: resize) {
+                expected.append(chunk)
+            }
+            buffer.chunkSize = Int(resize.size)
+        }
+        for message in messages {
+            for chunk in buffer.putMessage(.zero, chunkStreamId: RTMPChunkStreamId.data.rawValue, message: message) {
+                expected.append(chunk)
             }
         }
-        try #require(received == count)
+        let sender = RTMPStream(connection: connection)
+        for resize in resizes { connection.doOutput(.zero, chunkStreamId: .control, message: resize) }
+        await sender.submitTestBurst(messages)
+        let received = try await receive(expected.count, from: peer)
+        #expect(received == expected)
+
+        // Register exactly once on this connection before the peer sends stream events.
+        let stream = RTMPStream(connection: RTMPConnection())
+        await connection.addStream(stream)
+        let statuses = await stream.status
+        var events = Data()
+        var codes: [String] = []
+        for index in 0..<128 {
+            let full = index.isMultiple(of: 2)
+            let message = RTMPUserControlMessage(event: full ? .bufferFull : .bufferEmpty, value: 0)
+            codes.append((full ? RTMPStream.Code.bufferFull : .bufferEmpty).rawValue)
+            for chunk in buffer.putMessage(.zero, chunkStreamId: RTMPChunkStreamId.control.rawValue, message: message) {
+                events.append(chunk)
+            }
+        }
+        try await send(events, to: peer)
+        var observed: [String] = []
+        for await status in statuses.prefix(codes.count) { observed.append(status.code) }
+        #expect(observed == codes)
+        try await connection.close()
+        _ = await attempt.result
+    }
+
+    @discardableResult
+    private func receive(_ count: Int, from peer: NWConnection) async throws -> Data {
+        let received = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, any Error>) in
+                peer.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: data ?? Data())
+                    }
+                }
+            }
+        } onCancel: {
+            peer.cancel()
+        }
+        try #require(received.count == count)
+        return received
     }
 
     private func send(_ data: Data, to peer: NWConnection) async throws {
@@ -111,6 +191,14 @@ import Testing
                     continuation.resume()
                 }
             })
+        }
+    }
+}
+
+private extension RTMPStream {
+    func submitTestBurst(_ messages: [RTMPDataMessage]) {
+        for message in messages {
+            doOutput(.zero, chunkStreamId: .data, message: message)
         }
     }
 }

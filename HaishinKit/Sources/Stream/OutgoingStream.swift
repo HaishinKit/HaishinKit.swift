@@ -5,11 +5,6 @@ import Foundation
 package final class OutgoingStream {
     package private(set) var isRunning = false
 
-    /// The asynchronous sequence for audio output.
-    package var audioOutputStream: AsyncStream<(AVAudioBuffer, AVAudioTime)> {
-        return audioCodec.outputStream
-    }
-
     /// Specifies the audio compression properties.
     package var audioSettings: AudioCodecSettings {
         get {
@@ -22,11 +17,6 @@ package final class OutgoingStream {
 
     /// The audio input format.
     package private(set) var audioInputFormat: CMFormatDescription?
-
-    /// The asynchronous sequence for video output.
-    package var videoOutputStream: AsyncStream<CMSampleBuffer> {
-        return videoCodec.outputStream
-    }
 
     /// Specifies the video compression properties.
     package var videoSettings: VideoCodecSettings {
@@ -41,32 +31,12 @@ package final class OutgoingStream {
 
     package func setVideoSettings(_ settings: VideoCodecSettings) throws { try videoCodec.configure(settings) }
 
-    /// Specifies the video buffering count.
-    package var videoInputBufferCounts = -1
-
-    /// The asynchronous sequence for video input buffer.
-    package var videoInputStream: AsyncStream<CMSampleBuffer> {
-        if 0 < videoInputBufferCounts {
-            return AsyncStream(CMSampleBuffer.self, bufferingPolicy: .bufferingNewest(videoInputBufferCounts)) { continuation in
-                self.videoInputContinuation = continuation
-            }
-        } else {
-            return AsyncStream { continuation in
-                self.videoInputContinuation = continuation
-            }
-        }
-    }
-
     /// The video input format.
     package private(set) var videoInputFormat: CMFormatDescription?
 
     private var audioCodec = AudioCodec()
     private var videoCodec = VideoCodec()
-    private var videoInputContinuation: AsyncStream<CMSampleBuffer>.Continuation? {
-        didSet {
-            oldValue?.finish()
-        }
-    }
+    private var delivery: CodecDelivery?
 
     /// Create a new instance.
     package init() {
@@ -80,7 +50,7 @@ package final class OutgoingStream {
             audioCodec.append(sampleBuffer)
         case .video:
             videoInputFormat = sampleBuffer.formatDescription
-            videoInputContinuation?.yield(sampleBuffer)
+            videoCodec.append(sampleBuffer)
         default:
             break
         }
@@ -92,30 +62,39 @@ package final class OutgoingStream {
         audioCodec.append(audioBuffer, when: when)
     }
 
-    /// Appends a video buffer.
-    package func append(video sampleBuffer: CMSampleBuffer) {
-        videoCodec.append(sampleBuffer)
+    func startRunning<Receiver: Actor>(on receiver: Receiver, _ consume: @escaping @Sendable (isolated Receiver, StreamSample) -> Void) {
+        start { $0.start(on: receiver, consume) }
     }
-}
 
-extension OutgoingStream: Runner {
-    // MARK: Runner
-    package func startRunning() {
-        guard !isRunning else {
-            return
-        }
+    package func startRunning(_ consume: @escaping @Sendable (StreamSample) async -> Void) {
+        start { $0.start(consume) }
+    }
+
+    private func start(_ configure: (MediaQueue<StreamSample>) -> Void) {
+        guard !isRunning else { return }
+        let delivery = CodecDelivery()
+        configure(delivery.queue)
+        self.delivery = delivery
+        videoCodec.delegate = delivery
+        audioCodec.delegate = delivery
         videoCodec.startRunning()
         audioCodec.startRunning()
         isRunning = true
     }
 
+    /// Wait for packets already emitted by the codecs, without forcing a native drain.
+    package func flush(isolation: isolated (any Actor)? = #isolation) async {
+        await delivery?.queue.flush()
+    }
+
     package func stopRunning() {
-        guard isRunning else {
-            return
-        }
+        guard isRunning else { return }
         isRunning = false
         videoCodec.stopRunning()
         audioCodec.stopRunning()
-        videoInputContinuation = nil
+        videoCodec.delegate = nil
+        audioCodec.delegate = nil
+        delivery?.queue.cancel()
+        delivery = nil
     }
 }

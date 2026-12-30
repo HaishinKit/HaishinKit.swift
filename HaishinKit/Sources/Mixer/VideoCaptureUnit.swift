@@ -6,22 +6,8 @@ final class VideoCaptureUnit: CaptureUnit {
         case multiCamNotSupported
     }
 
-    let lockQueue = DispatchQueue(label: "com.haishinkit.HaishinKit.VideoCaptureUnit.lock")
-
+    var lockQueue: DispatchQueue { input.queue }
     private(set) var isSuspended = false
-
-    var mixerSettings: VideoMixerSettings {
-        get {
-            return videoMixer.settings
-        }
-        set {
-            videoMixer.settings = newValue
-        }
-    }
-
-    var inputFormats: [UInt8: CMFormatDescription] {
-        return videoMixer.inputFormats
-    }
 
     #if os(iOS) || os(tvOS) || os(macOS)
     var isTorchEnabled = false {
@@ -54,12 +40,6 @@ final class VideoCaptureUnit: CaptureUnit {
     }
     #endif
 
-    @AsyncStreamedFlow
-    var inputs: AsyncStream<(UInt8, CMSampleBuffer)>
-
-    @AsyncStreamedFlow
-    var output: AsyncStream<CMSampleBuffer>
-
     var dynamicRangeMode: DynamicRangeMode = .sdr {
         didSet {
             guard dynamicRangeMode != oldValue, #available(tvOS 17.0, *) else {
@@ -72,12 +52,6 @@ final class VideoCaptureUnit: CaptureUnit {
             }
         }
     }
-
-    private lazy var videoMixer = {
-        var videoMixer = VideoMixer<VideoCaptureUnit>()
-        videoMixer.delegate = self
-        return videoMixer
-    }()
 
     #if os(tvOS)
     private var _devices: [UInt8: Any] = [:]
@@ -95,20 +69,17 @@ final class VideoCaptureUnit: CaptureUnit {
     #endif
 
     private let session: (any CaptureSessionConvertible)
+    let input = VideoMixer()
 
-    init(_ session: (some CaptureSessionConvertible)) {
+    init(_ session: some CaptureSessionConvertible) {
         self.session = session
-    }
-
-    func append(_ track: UInt8, buffer: CMSampleBuffer) {
-        videoMixer.append(track, sampleBuffer: buffer)
     }
 
     @available(tvOS 17.0, *)
     func attachVideo(_ track: UInt8, device: AVCaptureDevice?, configuration: VideoDeviceConfigurationBlock?) throws {
         try session.configuration { _ in
             session.detachCapture(devices[track])
-            videoMixer.reset(track)
+            input.reset(track)
             devices[track] = nil
             if let device {
                 if hasDevice && session.isMultiCamSessionEnabled == false {
@@ -139,7 +110,7 @@ final class VideoCaptureUnit: CaptureUnit {
 
     @available(tvOS 17.0, *)
     func makeDataOutput(_ track: UInt8) -> VideoCaptureUnitDataOutput {
-        return .init(track: track, videoMixer: videoMixer)
+        return .init(track: track, videoMixer: input)
     }
 
     @available(tvOS 17.0, *)
@@ -165,18 +136,6 @@ final class VideoCaptureUnit: CaptureUnit {
     }
 
     func finish() {
-        _inputs.finish()
-        _output.finish()
-    }
-}
-
-extension VideoCaptureUnit: VideoMixerDelegate {
-    // MARK: VideoMixerDelegate
-    func videoMixer(_ videoMixer: VideoMixer<VideoCaptureUnit>, track: UInt8, didInput sampleBuffer: CMSampleBuffer) {
-        _inputs.yield((track, sampleBuffer))
-    }
-
-    func videoMixer(_ videoMixer: VideoMixer<VideoCaptureUnit>, didOutput sampleBuffer: CMSampleBuffer) {
-        _output.yield(sampleBuffer)
+        input.finish()
     }
 }

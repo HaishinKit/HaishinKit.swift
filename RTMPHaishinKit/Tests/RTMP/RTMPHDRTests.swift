@@ -7,13 +7,13 @@ import VideoToolbox
 @testable import RTMPHaishinKit
 
 @Suite struct RTMPHDRTests {
-    @Test func sdrVideoRoundTrip() async throws {
-        try await videoRoundTrip(hdr: false, codedFramesX: false)
+    @Test func sdrVideoRoundTrip() throws {
+        try videoRoundTrip(hdr: false, codedFramesX: false)
     }
 
     @Test(.enabled(if: Self.supportsHEVCHardwareEncoding, "Requires HEVC hardware encoding"), arguments: [false, true])
-    func hlgVideoRoundTrip(codedFramesX: Bool) async throws {
-        try await videoRoundTrip(hdr: true, codedFramesX: codedFramesX)
+    func hlgVideoRoundTrip(codedFramesX: Bool) throws {
+        try videoRoundTrip(hdr: true, codedFramesX: codedFramesX)
     }
 
     private static var supportsHEVCHardwareEncoding: Bool {
@@ -28,7 +28,7 @@ import VideoToolbox
         }
     }
 
-    private func videoRoundTrip(hdr: Bool, codedFramesX: Bool) async throws {
+    private func videoRoundTrip(hdr: Bool, codedFramesX: Bool) throws {
         let input = try makeInput(hdr: hdr)
         let inputFormat = try #require(input.formatDescription)
         #expect(!inputFormat.isCompressed)
@@ -39,17 +39,14 @@ import VideoToolbox
             profileLevel: (hdr ? kVTProfileLevel_HEVC_Main10_AutoLevel : kVTProfileLevel_H264_Baseline_AutoLevel) as String,
             allowFrameReordering: false
         )
-        let encodedOutput = encoder.outputStream
+        let encodedOutput = RTMPVideoToolboxTestOutput()
+        encoder.setOutput { encodedOutput.append($0) }
         encoder.startRunning()
         encoder.append(input)
         let compressionSession = try #require(encoder.session) as! VTCompressionSession
         #expect(VTCompressionSessionCompleteFrames(compressionSession, untilPresentationTimeStamp: .invalid) == noErr)
         encoder.stopRunning()
-        var encodedFrames: [CMSampleBuffer] = []
-        for await frame in encodedOutput {
-            encodedFrames.append(frame)
-        }
-        let encoded = try #require(encodedFrames.first)
+        let encoded = try #require(encodedOutput.snapshot.first)
         let encodedFormat = try #require(encoded.formatDescription)
         #expect(encodedFormat.isCompressed)
         #expect(encodedFormat.isHDR == hdr)
@@ -78,17 +75,14 @@ import VideoToolbox
             #expect(received.presentationTimeStamp == CMTime(value: 1, timescale: 30))
         }
         let decoder = VideoToolboxCodec()
-        let decodedOutput = decoder.outputStream
+        let decodedOutput = RTMPVideoToolboxTestOutput()
+        decoder.setOutput { decodedOutput.append($0) }
         decoder.startRunning()
         decoder.append(received)
         let decompressionSession = try #require(decoder.session) as! VTDecompressionSession
         #expect(VTDecompressionSessionWaitForAsynchronousFrames(decompressionSession) == noErr)
         decoder.stopRunning()
-        var decodedFrames: [CMSampleBuffer] = []
-        for await frame in decodedOutput {
-            decodedFrames.append(frame)
-        }
-        let decoded = try #require(decodedFrames.first)
+        let decoded = try #require(decodedOutput.snapshot.first)
         let decodedFormat = try #require(decoded.formatDescription)
         #expect(!decodedFormat.isCompressed)
         #expect(decodedFormat.isHDR == hdr)

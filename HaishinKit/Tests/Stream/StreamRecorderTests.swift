@@ -5,6 +5,20 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct StreamRecorderTests {
+    @Test func trackSelectionMatchesPublicGetters() async {
+        let recorder = StreamRecorder()
+        let tracks = recorder.trackSelection
+        #expect(tracks.videoTrackId == .max)
+        #expect(tracks.audioTrackId == .max)
+        await recorder.selectTrack(2, mediaType: .video)
+        await recorder.selectTrack(nil, mediaType: .audio)
+        await recorder.selectTrack(3, mediaType: .metadata)
+        #expect(tracks.videoTrackId == 2)
+        #expect(tracks.audioTrackId == nil)
+        #expect(await recorder.videoTrackId == tracks.videoTrackId)
+        #expect(await recorder.audioTrackId == tracks.audioTrackId)
+    }
+
     @Test func startRunning_nil() async throws {
         let recorder = StreamRecorder()
         try await recorder.startRecording(nil)
@@ -55,6 +69,7 @@ import Testing
     @Test(arguments: [([0, 1, 2, 3], [0, 1, 2, 3]), ([0, 2, 1, 1, 2, 3], [0, 2, 3])])
     func recording_dropsOutOfOrderVideo(timestamps: [Int], expected: [Int]) async throws {
         let recorder = StreamRecorder()
+        let mixer = MediaMixer(captureSessionMode: .manual)
         let settings: [AVMediaType: [String: any Sendable]] = [
             .video: [
                 AVVideoCodecKey: AVVideoCodecType.h264,
@@ -91,9 +106,9 @@ import Testing
                     sampleTimingArray: &timing,
                     sampleBufferOut: &timedSampleBuffer
                 ) == noErr)
-                await recorder.append(try #require(timedSampleBuffer))
+                recorder.mixer(mixer, didOutput: try #require(timedSampleBuffer))
                 // Pace input so encoder backpressure does not drop frames under test.
-                try await Task.sleep(nanoseconds: 30_000_000)
+                if timestamp != timestamps.last { try await Task.sleep(nanoseconds: 30_000_000) }
             }
             #expect(try await recorder.stopRecording() == url)
             #expect(await errorCount.value == 0)

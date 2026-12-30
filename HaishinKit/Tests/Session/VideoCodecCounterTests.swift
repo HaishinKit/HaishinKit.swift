@@ -15,8 +15,8 @@ import Testing
         var settings = VideoCodecSettings(codec: VideoCodecCounterTestFactory.codec, codecFactoryIdentifier: first.identifier)
         try codec.configure(settings)
         #expect(codec.totalBytes == nil)
-        let stream = codec.outputStream
-        let read = Task { var sizes: [Int] = []; for await sample in stream { sizes.append(sample.totalSampleSize) }; return sizes }
+        let output = VideoCodecTestOutput()
+        codec.delegate = output
         codec.startRunning()
         codec.append(try frame())
         #expect(codec.totalBytes == 0)
@@ -46,11 +46,10 @@ import Testing
         #expect(replaced.generation != original.generation)
         codec.stopRunning()
         #expect(codec.totalBytes == nil)
-        #expect(await read.value == [10, 20, 40])
+        #expect(output.snapshot.map(\.totalSampleSize) == [10, 20, 40])
 
-        let restartedStream = codec.outputStream
-        let restartedRead = Task { var sizes: [Int] = []; for await sample in restartedStream { sizes.append(sample.totalSampleSize) }; return sizes }
         codec.startRunning()
+        try #require(codec.delegate === output)
         codec.append(try frame())
         outputs.emit(2, sample: try packet(bytes: 999))
         outputs.emit(3, sample: try packet(bytes: 50))
@@ -58,7 +57,68 @@ import Testing
         #expect(codec.totalOutputBuffers == 1)
         #expect(codec.encodingStatistics?.generation != replaced.generation)
         codec.stopRunning()
-        #expect(await restartedRead.value == [50])
+        #expect(output.snapshot.map(\.totalSampleSize) == [10, 20, 40, 50])
+    }
+
+    @Test func replacingDelegateRejectsOldCallbacksAndDoesNotRetainReceiver() async throws {
+        let outputs = VideoCodecTestOutputQueue()
+        let factory = VideoCodecCounterTestFactory(identifier: UUID().uuidString, outputs: outputs)
+        try await VideoCodecRegistry.shared.register(factory)
+        let codec = VideoCodec()
+        try codec.configure(.init(codec: VideoCodecCounterTestFactory.codec, codecFactoryIdentifier: factory.identifier))
+        codec.startRunning()
+        defer { codec.stopRunning() }
+        let original = VideoCodecTestOutput()
+        codec.delegate = original
+        codec.append(try frame())
+        var replacement: VideoCodecTestOutput? = VideoCodecTestOutput()
+        codec.delegate = replacement
+        codec.append(try frame(index: 1))
+        outputs.emit(0, sample: try packet(bytes: 999))
+        outputs.emit(1, sample: try packet(bytes: 10))
+        #expect(original.snapshot.isEmpty)
+        #expect(replacement?.snapshot.map(\.totalSampleSize) == [10])
+        #expect(codec.totalBytes == 10)
+        replacement = nil
+        #expect(codec.delegate == nil)
+        outputs.emit(1, sample: try packet(bytes: 999))
+        #expect(codec.totalBytes == 10)
+    }
+
+    @Test(arguments: [true, false])
+    func reentrantOutputIsSerializedAndCanBeInvalidated(invalidate: Bool) throws {
+        let context = VideoCodecOutputContext()
+        let outputs = VideoCodecTestOutputQueue()
+        let second = try packet(bytes: 20)
+        let third = try packet(bytes: 30)
+        let output = VideoCodecTestOutput { receiver in
+            #expect(context.snapshot?.totalBytes == 10)
+            outputs.emit(0, sample: second)
+            outputs.emit(0, sample: third)
+            #expect(receiver.snapshot.count == 1)
+            if invalidate { context.invalidate() }
+        }
+        outputs.append(context.makeHandler(generation: 1, operation: .encode, delegate: output))
+        outputs.emit(0, sample: try packet(bytes: 10))
+        #expect(output.snapshot.map(\.totalSampleSize) == (invalidate ? [10] : [10, 20, 30]))
+    }
+
+    @Test func replacementCannotOvertakeAnInFlightCallback() throws {
+        let context = VideoCodecOutputContext()
+        let replacement = VideoCodecTestOutput()
+        let sample = try packet(bytes: 20)
+        let original = VideoCodecTestOutput { _ in
+            context.invalidate()
+            let handler = context.makeHandler(generation: 2, operation: .encode, delegate: replacement)
+            handler(sample)
+            #expect(replacement.snapshot.isEmpty)
+        }
+        let handler = context.makeHandler(generation: 1, operation: .encode, delegate: original)
+        handler(try packet(bytes: 10))
+        handler(try packet(bytes: 999))
+        #expect(original.snapshot.map(\.totalSampleSize) == [10])
+        #expect(replacement.snapshot.map(\.totalSampleSize) == [20])
+        #expect(context.snapshot?.totalBytes == 20)
     }
 
     @Test func concurrentOutputUsesOneAtomicCounterSnapshot() async throws {
@@ -67,8 +127,8 @@ import Testing
         try await VideoCodecRegistry.shared.register(factory)
         let codec = VideoCodec()
         try codec.configure(.init(codec: VideoCodecCounterTestFactory.codec, codecFactoryIdentifier: factory.identifier))
-        let stream = codec.outputStream
-        let read = Task { var count = 0; for await _ in stream { count += 1 }; return count }
+        let output = VideoCodecTestOutput()
+        codec.delegate = output
         codec.startRunning()
         codec.append(try frame())
         let sample = try packet(bytes: 10)
@@ -79,16 +139,18 @@ import Testing
         #expect(statistics.totalBytes == 1000)
         #expect(statistics.totalOutputBuffers == 100)
         codec.stopRunning()
-        #expect(await read.value == 100)
+        #expect(output.snapshot.count == 100)
     }
 
     @Test func legacyVideoToolboxUsesTheSameOutputCounter() async throws {
-        let codec = VideoCodec()
-        try codec.configure(.init(videoSize: .init(width: 64, height: 48)))
-        let stream = codec.outputStream
-        codec.startRunning()
-        defer { codec.stopRunning() }
-        for index in 1...3 { codec.append(try frame(index: index, width: 64, height: 48)) }
+        let outgoing = OutgoingStream()
+        try outgoing.setVideoSettings(.init(videoSize: .init(width: 64, height: 48)))
+        let (stream, continuation) = AsyncStream<CMSampleBuffer>.makeStream()
+        outgoing.startRunning { sample in
+            if case .video(let buffer) = sample { continuation.yield(buffer) }
+        }
+        defer { outgoing.stopRunning() }
+        for index in 1...3 { outgoing.append(try frame(index: index, width: 64, height: 48)) }
         let packets = try await withThrowingTaskGroup(of: [CMSampleBuffer].self) { group in
             group.addTask {
                 var result: [CMSampleBuffer] = []
@@ -100,7 +162,7 @@ import Testing
             return try await #require(group.next())
         }
         #expect(packets.count == 3)
-        let statistics = try #require(codec.encodingStatistics)
+        let statistics = try #require(outgoing.videoEncodingStatistics)
         #expect(statistics.totalBytes == packets.reduce(Int64(0)) { $0 + Int64($1.totalSampleSize) })
         #expect(statistics.totalOutputBuffers == 3)
     }
@@ -112,8 +174,8 @@ import Testing
         try await VideoCodecRegistry.shared.register(VideoCodecDecoderTestFactory(identifier: UUID().uuidString, codec: firstType, outputs: outputs))
         try await VideoCodecRegistry.shared.register(VideoCodecDecoderTestFactory(identifier: UUID().uuidString, codec: secondType, outputs: outputs))
         let codec = VideoCodec()
-        let stream = codec.outputStream
-        let read = Task { var timestamps: [CMTime] = []; for await sample in stream { timestamps.append(sample.presentationTimeStamp) }; return timestamps }
+        let output = VideoCodecTestOutput()
+        codec.delegate = output
         codec.startRunning()
         codec.append(try packet(bytes: 10, type: firstType))
         outputs.emit(0, sample: try frame(index: 1))
@@ -124,7 +186,7 @@ import Testing
         #expect(codec.totalBytes == nil)
         #expect(codec.totalOutputBuffers == nil)
         codec.stopRunning()
-        #expect(await read.value == [CMTime(value: 1, timescale: 30), CMTime(value: 2, timescale: 30)])
+        #expect(output.snapshot.map(\.presentationTimeStamp) == [CMTime(value: 1, timescale: 30), CMTime(value: 2, timescale: 30)])
     }
 
     @Test func normalIncomingSelectionPreservesBuiltinDecoderWhileExplicitRegistrySelectionRemainsAvailable() async throws {

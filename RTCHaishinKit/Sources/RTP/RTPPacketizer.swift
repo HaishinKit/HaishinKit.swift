@@ -1,5 +1,6 @@
 import AVFAudio
 import CoreMedia
+import Foundation
 
 protocol RTPPacketizerDelegate: AnyObject {
     func packetizer(_ packetizer: some RTPPacketizer, didOutput buffer: CMSampleBuffer)
@@ -15,7 +16,7 @@ protocol RTPPacketizer {
 
     func append(_ packet: RTPPacket)
 
-    func append(_ buffer: CMSampleBuffer, lambda: (RTPPacket) -> Void)
+    func append(_ buffer: CMSampleBuffer, runID: UUID?, lambda: (RTPPacket) -> Void)
 
     func append(_ buffer: AVAudioCompressedBuffer, when: AVAudioTime, lambda: (RTPPacket) -> Void)
 }

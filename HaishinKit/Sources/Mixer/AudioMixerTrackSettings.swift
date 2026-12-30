@@ -30,21 +30,17 @@ public struct AudioMixerTrackSettings: Codable, Sendable {
         self.channelMap = channelMap
     }
 
-    func apply(_ converter: AVAudioConverter?, oldValue: AudioMixerTrackSettings) {
-        guard let converter else {
-            return
-        }
-        if downmix != oldValue.downmix {
+    func apply(_ converter: AVAudioConverter?, defaultMap: [NSNumber], oldValue: AudioMixerTrackSettings? = nil) {
+        guard let converter else { return }
+        if downmix != oldValue?.downmix {
             converter.downmix = downmix
         }
-        if channelMap != oldValue.channelMap {
-            if let channelMap = validatedChannelMap(converter) {
-                converter.channelMap = channelMap.map { NSNumber(value: $0) }
-            }
-        }
+        guard downmix != oldValue?.downmix || channelMap != oldValue?.channelMap else { return }
+        // Removing an override must restore the original layout on a live converter.
+        converter.channelMap = validatedChannelMap(converter)?.map { NSNumber(value: $0) } ?? defaultMap
     }
 
-    func validatedChannelMap(_ converter: AVAudioConverter) -> [Int]? {
+    private func validatedChannelMap(_ converter: AVAudioConverter) -> [Int]? {
         guard let channelMap, channelMap.count == converter.outputFormat.channelCount else {
             return nil
         }

@@ -47,15 +47,15 @@ public final class AudioDeviceUnit: DeviceUnit {
 @available(tvOS 17.0, *)
 final class AudioDeviceUnitDataOutput: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     private let track: UInt8
-    private let audioMixer: any AudioMixer
+    private let input: AudioMixerInput
 
-    init(track: UInt8, audioMixer: any AudioMixer) {
+    init(track: UInt8, input: AudioMixerInput) {
         self.track = track
-        self.audioMixer = audioMixer
+        self.input = input
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        audioMixer.append(track, buffer: sampleBuffer)
+        input.capture(track, buffer: sampleBuffer)
     }
 }
 

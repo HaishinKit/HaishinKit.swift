@@ -8,6 +8,40 @@ import Testing
 @ScreenActor
 @Suite struct VideoObjectContainerTests {
     @Test(arguments: [false, true])
+    func staleVideoIsClearedAcrossOffscreenRuns(modeChange: Bool) throws {
+        let source = Screen()
+        source.size = .init(width: 64, height: 64)
+        source.backgroundColor = CGColor(gray: 1, alpha: 1)
+        let white = try #require(source.makeSampleBuffer(.init(timestamp: 1, targetTimestamp: 1.03)))
+        let screen = Screen()
+        screen.size = source.size
+        screen.backgroundColor = CGColor(gray: 0, alpha: 1)
+        let group = ScreenObjectContainer()
+        try group.addChild(VideoScreenObject())
+        try screen.addChild(group)
+        screen.append(0, buffer: white)
+        func brightness(_ time: Double) throws -> Float {
+            let sample = try #require(screen.makeSampleBuffer(.init(timestamp: time, targetTimestamp: time + 0.03)))
+            return linearPixel(try #require(sample.imageBuffer))[0]
+        }
+        try #require(screen.prepareVideo(generation: 1))
+        #expect(try brightness(2) > 0.8)
+        // A tick without a new frame in the same run should still show the last image.
+        try #require(screen.prepareVideo(generation: 1))
+        #expect(try brightness(3) > 0.8)
+        if modeChange {
+            try #require(screen.prepareVideo(generation: 3))
+            #expect(!screen.prepareVideo(generation: 1))
+        } else {
+            screen.reset()
+            try #require(screen.prepareVideo(generation: 1))
+        }
+        #expect(try brightness(4) < 0.05)
+        screen.append(0, buffer: white)
+        #expect(try brightness(5) > 0.8)
+    }
+
+    @Test(arguments: [false, true])
     func hdrMixerPreservesSourceColorimetry(hdrInput: Bool) throws {
         var buffer: CVPixelBuffer?
         let format = hdrInput ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_32BGRA

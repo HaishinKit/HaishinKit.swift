@@ -13,8 +13,11 @@ package final actor IncomingStream {
     private lazy var mediaLink = MediaLink()
     private lazy var audioCodec = AudioCodec()
     private lazy var videoCodec = VideoCodec()
+    private var delivery: CodecDelivery?
+    private var playback: Task<Void, Never>?
+    private var playbackTransition: Task<Void, Never>?
     private weak var stream: (any _Stream)?
-    private var audioPlayerNode: AudioPlayerNode?
+    private(set) var audioPlayerNode: AudioPlayerNode?
     private var bufferTime: TimeInterval = 0
 
     /// Creates a new instance.
@@ -45,10 +48,9 @@ package final actor IncomingStream {
     }
 
     /// Starts playback with a configuration captured by the requesting stream.
-    package func startRunning(bufferTime: TimeInterval) {
-        guard !isRunning else { return }
-        self.bufferTime = bufferTime
-        startRunning()
+    package func startRunning(bufferTime: TimeInterval) async {
+        if !isRunning { self.bufferTime = bufferTime }
+        await startRunning()
     }
 
     /// Attaches an audio player.
@@ -56,50 +58,87 @@ package final actor IncomingStream {
         await audioPlayerNode?.detach()
         audioPlayerNode = await audioPlayer?.makePlayerNode()
         await audioPlayerNode?.setBufferTime(bufferTime)
+        if isRunning { await audioPlayerNode?.startRunning() }
         await mediaLink.setAudioPlayer(audioPlayerNode)
     }
 }
 
 extension IncomingStream: AsyncRunner {
     // MARK: AsyncRunner
-    public func startRunning() {
+    public func startRunning() async {
         guard !isRunning else {
+            await playbackTransition?.value
             return
         }
-        audioCodec.settings.format = .pcm
-        videoCodec.startRunning()
-        audioCodec.startRunning()
         isRunning = true
-        Task { [bufferTime] in
-            await mediaLink.setBufferTime(bufferTime)
-            await mediaLink.startRunning()
-            for await video in await mediaLink.dequeue {
-                await stream?.didReceive(video)
+        let delivery = CodecDelivery()
+        self.delivery = delivery
+        // A new run must wait for both the display clock and player node to reset.
+        playbackTransition = Task { [playbackTransition] in
+            await playbackTransition?.value
+            guard self.delivery === delivery else { return }
+            await startPlayback(delivery)
+        }
+        await playbackTransition?.value
+    }
+
+    private func startPlayback(_ delivery: CodecDelivery) async {
+        delivery.queue.start { [weak self] sample in
+            await self?.didDecode(sample)
+        }
+        audioCodec.settings.format = .pcm
+        audioCodec.delegate = delivery
+        videoCodec.delegate = delivery
+        audioCodec.startRunning()
+        videoCodec.startRunning()
+        await mediaLink.setBufferTime(bufferTime)
+        guard self.delivery === delivery else { return }
+        await audioPlayerNode?.setBufferTime(bufferTime)
+        guard self.delivery === delivery else { return }
+        let frames = await mediaLink.dequeue
+        guard self.delivery === delivery else { return }
+        playback = Task { [weak stream] in
+            for await frame in frames {
+                guard !Task.isCancelled else { break }
+                await stream?.didReceive(frame)
             }
         }
-        Task {
-            for await video in videoCodec.outputStream {
-                await mediaLink.enqueue(video)
-            }
-        }
-        Task { [bufferTime] in
-            await audioPlayerNode?.setBufferTime(bufferTime)
-            await audioPlayerNode?.startRunning()
-            for await audio in audioCodec.outputStream {
-                await audioPlayerNode?.enqueue(audio.0, when: audio.1)
-                await stream?.didReceive(audio.0, when: audio.1)
-            }
+        await mediaLink.startRunning()
+        guard self.delivery === delivery else { return }
+        await audioPlayerNode?.startRunning()
+    }
+
+    private func didDecode(_ sample: StreamSample) async {
+        guard isRunning, !Task.isCancelled else { return }
+        switch sample {
+        case .video(let video):
+            await mediaLink.enqueue(video)
+        case .audio(let audio, let when):
+            await audioPlayerNode?.enqueue(audio, when: when)
+            guard !Task.isCancelled else { return }
+            await stream?.didReceive(audio, when: when)
         }
     }
 
-    public func stopRunning() {
+    public func stopRunning() async {
         guard isRunning else {
+            await playbackTransition?.value
             return
         }
+        isRunning = false
+        delivery?.queue.cancel()
+        delivery = nil
+        playback?.cancel()
+        playback = nil
         videoCodec.stopRunning()
         audioCodec.stopRunning()
-        Task { await mediaLink.stopRunning() }
-        Task { await audioPlayerNode?.stopRunning() }
-        isRunning = false
+        videoCodec.delegate = nil
+        audioCodec.delegate = nil
+        playbackTransition = Task { [playbackTransition, mediaLink, audioPlayerNode] in
+            await playbackTransition?.value
+            await mediaLink.stopRunning()
+            await audioPlayerNode?.stopRunning()
+        }
+        await playbackTransition?.value
     }
 }

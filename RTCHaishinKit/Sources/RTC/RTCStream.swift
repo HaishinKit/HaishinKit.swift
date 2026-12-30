@@ -20,9 +20,11 @@ public actor RTCStream {
     /// The readiness state reported by the stream.
     public private(set) var readyState: StreamReadyState = .idle
     /// The selected mixer video track. `UInt8.max` selects mixed output; `nil` disables video delivery.
-    public private(set) var videoTrackId: UInt8? = UInt8.max
+    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
     /// The selected mixer audio track. `UInt8.max` selects mixed output; `nil` disables audio delivery.
-    public private(set) var audioTrackId: UInt8? = UInt8.max
+    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
+    package nonisolated let trackSelection = MixerTrackSelection()
+    package nonisolated let input = MediaQueue<StreamSample>(isVideo: { $0.isImage })
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing: OutgoingStream = {
         var stream = OutgoingStream()
@@ -34,14 +36,19 @@ public actor RTCStream {
     private var direction: RTCDirection = .inactive
     nonisolated let videoSendState = RTCVideoSendState()
     private var negotiatedVideoCodec: VideoCodecType?
-    private var sendingTasks: [Task<Void, Never>] = []
+    private nonisolated let received = MediaQueue<StreamSample>()
+    private let packets = MediaQueue<StreamSample>()
 
     /// Creates a WebRTC media stream with default encoding settings.
     public init() {
+        startInput()
     }
 
     /// Starts sending, receiving, or both. Inactive/unknown stops both pipelines.
     /// Reapplying a direction does not create additional encoder consumers.
+    /// Enabling sending discards pending preview frames. Changing between two
+    /// sending directions preserves queued media.
+    /// - Parameter direction: Media flow relative to the local peer.
     public func setDirection(_ direction: RTCDirection) async {
         self.direction = direction
         switch direction {
@@ -54,7 +61,15 @@ public actor RTCStream {
         switch direction {
         case .recvonly, .sendrecv:
             await incoming.startRunning()
+            guard self.direction == direction else { return }
+            received.start(on: incoming) { incoming, sample in
+                switch sample {
+                case .video(let buffer): incoming.append(buffer)
+                case .audio(let buffer, let when): incoming.append(buffer, when: when)
+                }
+            }
         default:
+            received.cancel()
             await incoming.stopRunning()
         }
     }
@@ -62,6 +77,7 @@ public actor RTCStream {
     /// Removes associated tracks and stops both media pipelines.
     /// This method does not close the peer connection.
     public func close() async {
+        if !outgoing.isRunning { restartInput() }
         await setDirection(.inactive)
         for track in tracks {
             await track.detach(from: self)
@@ -70,39 +86,38 @@ public actor RTCStream {
     }
 
     private func startSending() {
-        guard sendingTasks.isEmpty else { return }
-        outgoing.startRunning()
-        // Obtain the streams before launching consumers so a later restart cannot
-        // replace their continuations before the tasks have started.
-        let audioOutput = outgoing.audioOutputStream
-        let videoOutput = outgoing.videoOutputStream
-        let videoInput = outgoing.videoInputStream
-        sendingTasks = [
-            Task {
-                for await audio in audioOutput {
-                    guard !Task.isCancelled else { break }
-                    append(audio.0, when: audio.1)
-                }
-            },
-            Task {
-                for await video in videoOutput {
-                    guard !Task.isCancelled else { break }
-                    append(video)
-                }
-            },
-            Task {
-                for await video in videoInput {
-                    guard !Task.isCancelled else { break }
-                    outgoing.append(video: video)
-                }
-            }
-        ]
+        guard !outgoing.isRunning else { return }
+        restartInput()
+        packets.start { [weak self, runID = UUID()] sample in
+            await self?.send(sample, runID: runID)
+        }
+        startEncoding()
     }
 
     private func stopSending() {
-        sendingTasks.forEach { $0.cancel() }
-        sendingTasks.removeAll()
+        guard outgoing.isRunning else { return }
+        restartInput()
         outgoing.stopRunning()
+        packets.cancel()
+    }
+
+    private func restartInput() {
+        input.cancel()
+        startInput()
+    }
+
+    private func send(_ sample: StreamSample, runID: UUID) async {
+        for track in tracks {
+            guard !Task.isCancelled else { return }
+            switch sample {
+            case .video(let video):
+                await track.send(video, from: self, runID: runID)
+            case .audio(let audio, let when):
+                if let packet = audio as? AVAudioCompressedBuffer {
+                    await track.send(packet, when: when, from: self)
+                }
+            }
+        }
     }
 
     func addTrack(_ track: RTCMediaTrack) {
@@ -129,10 +144,12 @@ extension RTCStream: _Stream {
     // Decoded remote media is playback output, never microphone/camera input.
     // Feeding it back through append would encode and send it to the peer again.
     package func didReceive(_ buffer: CMSampleBuffer) {
+        guard !Task.isCancelled else { return }
         outputs.forEach { $0.stream(self, didOutput: buffer) }
     }
 
     package func didReceive(_ buffer: AVAudioBuffer, when: AVAudioTime) {
+        guard !Task.isCancelled else { return }
         outputs.forEach { $0.stream(self, didOutput: buffer, when: when) }
     }
 
@@ -187,18 +204,14 @@ extension RTCStream: _Stream {
         switch sampleBuffer.formatDescription?.mediaType {
         case .video:
             if sampleBuffer.formatDescription?.isCompressed == true {
-                Task {
-                    for track in tracks {
-                        await track.send(sampleBuffer, from: self)
-                    }
-                }
+                packets.append(.video(sampleBuffer))
             } else {
                 outgoing.append(sampleBuffer)
                 outputs.forEach { $0.stream(self, didOutput: sampleBuffer) }
             }
         case .audio:
             if sampleBuffer.formatDescription?.isCompressed == true {
-                Task { await incoming.append(sampleBuffer) }
+                received.append(.video(sampleBuffer))
             } else {
                 outgoing.append(sampleBuffer)
             }
@@ -221,11 +234,7 @@ extension RTCStream: _Stream {
             outgoing.append(audioBuffer, when: when)
             outputs.forEach { $0.stream(self, didOutput: audioBuffer, when: when) }
         case let audioBuffer as AVAudioCompressedBuffer:
-            Task {
-                for track in tracks {
-                    await track.send(audioBuffer, when: when, from: self)
-                }
-            }
+            packets.append(.audio(audioBuffer, when))
         default:
             break
         }
@@ -243,19 +252,15 @@ extension RTCStream: RTCTrackDelegate {
     }
 
     nonisolated func track(_ track: RTCTrack, didOutput buffer: CMSampleBuffer) {
-        Task {
-            await incoming.append(buffer)
-        }
+        received.append(.video(buffer))
     }
 
     nonisolated func track(_ track: RTCTrack, didOutput buffer: AVAudioCompressedBuffer, when: AVAudioTime) {
-        Task {
-            await incoming.append(buffer, when: when)
-        }
+        received.append(.audio(buffer, when))
     }
 }
 
-extension RTCStream: MediaMixerOutput {
+extension RTCStream: MediaMixerOutput, MixerTrackSelectionProviding {
     // MARK: MediaMixerOutput
     /// Selects a mixer track for the specified media type.
     ///
@@ -263,23 +268,16 @@ extension RTCStream: MediaMixerOutput {
     ///   - id: The track ID, `UInt8.max` for mixed output, or `nil` to disable delivery.
     ///   - mediaType: The audio or video media type to configure. Other types are ignored.
     public func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {
-        switch mediaType {
-        case .audio:
-            audioTrackId = id
-        case .video:
-            videoTrackId = id
-        default:
-            break
-        }
+        trackSelection.selectTrack(id, mediaType: mediaType)
     }
 
     /// Receives a video buffer from a mixer and schedules it for processing by the stream.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-        Task { await append(sampleBuffer) }
+        input.append(.video(sampleBuffer))
     }
 
     /// Receives a PCM audio buffer and its timestamp from a mixer and schedules them for processing.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
-        Task { await append(buffer, when: when) }
+        input.append(.audio(buffer, when))
     }
 }

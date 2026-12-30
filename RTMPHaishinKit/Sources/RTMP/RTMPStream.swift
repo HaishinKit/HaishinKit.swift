@@ -13,7 +13,11 @@ import AppKit
 typealias View = NSView
 #endif
 
-/// An object that provides the interface to control a one-way channel over an RTMPConnection.
+/// Publishes or plays a one-way media stream over an RTMP connection.
+///
+/// Mixer callbacks are delivered in submission order, including while previewing
+/// before publishing. Direct calls to `append` run on the stream actor. Keep
+/// sample storage read-only and use increasing timestamps within each track.
 public actor RTMPStream {
     /// The playback buffering duration, in seconds. The default is zero.
     ///
@@ -34,7 +38,7 @@ public actor RTMPStream {
     ///   while a playback request or playback is active.
     public func setBufferTime(_ seconds: TimeInterval) async throws {
         guard seconds.isFinite, (0...1).contains(seconds) else { throw Error.invalidBufferTime }
-        guard readyState != .play, readyState != .playing else { throw Error.invalidState }
+        guard !isStartingPlayback, readyState != .play, readyState != .playing else { throw Error.invalidState }
         bufferTime = seconds
     }
 
@@ -222,8 +226,10 @@ public actor RTMPStream {
     /// The stream's name used for FMLE-compatible sequences.
     public private(set) var fcPublishName: String?
 
-    public private(set) var videoTrackId: UInt8? = UInt8.max
-    public private(set) var audioTrackId: UInt8? = UInt8.max
+    /// A video source ID, `UInt8.max` for mixed video, or `nil` to disable video delivery.
+    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
+    /// Only `UInt8.max` delivers mixed audio. Source IDs and `nil` disable audio delivery.
+    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
 
     private var isPaused = false
     private var startedAt = Date() {
@@ -233,12 +239,19 @@ public actor RTMPStream {
     }
     package var outputs: [any StreamOutput] = []
     private var frameCount: UInt16 = 0
-    private var audioBuffer: AVAudioCompressedBuffer?
     private var howToPublish: RTMPStream.HowToPublish = .live
+    private var timeoutTask: Task<Void, Never>?
     private var continuation: CheckedContinuation<RTMPResponse, any Swift.Error>? {
         didSet {
+            timeoutTask?.cancel()
             if continuation == nil {
                 expectedResponse = nil
+                timeoutTask = nil
+            } else {
+                timeoutTask = Task { [weak self, requestTimeout] in
+                    do { try await Task.sleep(nanoseconds: requestTimeout * 1_000_000) } catch { return }
+                    await self?.timeOut()
+                }
             }
         }
     }
@@ -250,9 +263,20 @@ public actor RTMPStream {
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private var statusContinuation: AsyncStream<RTMPStatus>.Continuation?
     private(set) var id: UInt32 = RTMPStream.defaultID
+    package nonisolated let trackSelection = MixerTrackSelection()
+    package nonisolated let input = MediaQueue<StreamSample>(isVideo: { $0.isImage })
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
     private weak var connection: RTMPConnection?
+    private var isStartingPlayback = false
+    private var sessionGeneration: UInt64 = 0
+    private var isClosing = false
+
+    private func timeOut() {
+        guard !Task.isCancelled else { return }
+        continuation?.resume(throwing: Error.requestTimedOut)
+        continuation = nil
+    }
 
     private var audioFormat: AVAudioFormat? {
         didSet {
@@ -265,12 +289,6 @@ public actor RTMPStream {
                     return
                 }
                 doOutput(oldValue == nil ? .zero : .one, chunkStreamId: .audio, message: message)
-            case .playing:
-                if let audioFormat {
-                    audioBuffer = AVAudioCompressedBuffer(format: audioFormat, packetCapacity: 1, maximumPacketSize: 1024 * Int(audioFormat.channelCount))
-                } else {
-                    audioBuffer = nil
-                }
             default:
                 break
             }
@@ -301,6 +319,7 @@ public actor RTMPStream {
         self.connection = connection
         self.fcPublishName = fcPublishName
         self.requestTimeout = connection.requestTimeout
+        startInput()
         Task {
             await connection.addStream(self)
             if await connection.connected {
@@ -314,6 +333,11 @@ public actor RTMPStream {
     }
 
     /// Plays a live stream from a server.
+    /// - Parameter arguments: The stream name followed by optional server arguments.
+    ///   Omit the name to stop active playback.
+    /// - Returns: The server response to the play or close request.
+    /// - Throws: `Error.invalidState` if startup is interrupted or the stream is busy,
+    ///   or a request error if the server rejects the command or times out.
     public func play(_ arguments: (any Sendable)?...) async throws -> RTMPResponse {
         guard let name = arguments.first as? String else {
             switch readyState {
@@ -324,6 +348,9 @@ public actor RTMPStream {
                 throw Error.invalidState
             }
         }
+        guard readyState == .idle, !isStartingPlayback, !isClosing else { throw Error.invalidState }
+        let generation = sessionGeneration
+        isStartingPlayback = true
         do {
             audioFormat = nil
             videoFormat = nil
@@ -331,19 +358,14 @@ public actor RTMPStream {
             vpxConfiguration = nil
             audioTimestamp.clear()
             videoTimestamp.clear()
-            let playbackBufferTime = bufferTime
+            await incoming.startRunning(bufferTime: bufferTime)
+            guard generation == sessionGeneration else { throw Error.invalidState }
+            isStartingPlayback = false
             let response = try await withCheckedThrowingContinuation { continuation in
+                // A peer can respond as soon as observers see the play request.
                 readyState = .play
                 expectedResponse = Code.playStart
                 self.continuation = continuation
-                Task {
-                    await incoming.startRunning(bufferTime: playbackBufferTime)
-                    try? await Task.sleep(nanoseconds: requestTimeout * 1_000_000)
-                    self.continuation.map {
-                        $0.resume(throwing: Error.requestTimedOut)
-                    }
-                    self.continuation = nil
-                }
                 doOutput(.zero, chunkStreamId: .command, message: RTMPCommandMessage(
                     streamId: id,
                     transactionId: 0,
@@ -353,12 +375,15 @@ public actor RTMPStream {
                     arguments: arguments
                 ))
             }
+            guard generation == sessionGeneration, readyState == .play else { throw Error.invalidState }
             startedAt = .init()
             readyState = .playing
             info.resourceName = name
             return response
         } catch {
-            Task { await incoming.stopRunning() }
+            guard generation == sessionGeneration else { throw error }
+            await incoming.stopRunning()
+            guard generation == sessionGeneration else { throw error }
             outgoing.stopRunning()
             readyState = .idle
             throw error
@@ -381,6 +406,12 @@ public actor RTMPStream {
     }
 
     /// Sends streaming audio, video and data messages using generated stream metadata.
+    /// - Parameters:
+    ///   - name: The stream name, or `nil` to stop publishing.
+    ///   - type: The publishing mode.
+    /// - Returns: The server response to the publish or close request.
+    /// - Throws: `Error.invalidState` if startup is interrupted or the stream is busy,
+    ///   or a request error if the server rejects the command or times out.
     public func publish(_ name: String?, type: RTMPStream.HowToPublish = .live) async throws -> RTMPResponse {
         try await publish(name, type: type, metadata: { $0 })
     }
@@ -395,6 +426,9 @@ public actor RTMPStream {
     ///     or nil to skip that message. An empty object sends an empty metadata message.
     ///     The callback runs synchronously on the stream actor, once per successful publish call.
     ///     It is not retained for later calls and is not invoked when name is nil or publishing fails.
+    /// - Returns: The server response to the publish or close request.
+    /// - Throws: `Error.invalidState` if the connection closes during startup or the stream
+    ///   is busy, or a request error if the server rejects the command or times out.
     public func publish(_ name: String?, type: RTMPStream.HowToPublish = .live, metadata: @Sendable (AMFObject) -> AMFObject?) async throws -> RTMPResponse {
         guard let name else {
             switch readyState {
@@ -404,9 +438,10 @@ public actor RTMPStream {
                 throw Error.invalidState
             }
         }
-        guard readyState != .publish else {
+        guard readyState == .idle, !isStartingPlayback, !isClosing else {
             throw Error.invalidState
         }
+        let generation = sessionGeneration
         do {
             audioFormat = nil
             videoFormat = nil
@@ -418,13 +453,6 @@ public actor RTMPStream {
                 readyState = .publish
                 expectedResponse = Code.publishStart
                 self.continuation = continuation
-                Task {
-                    try? await Task.sleep(nanoseconds: requestTimeout * 1_000_000)
-                    self.continuation.map {
-                        $0.resume(throwing: Error.requestTimedOut)
-                    }
-                    self.continuation = nil
-                }
                 doOutput(.zero, chunkStreamId: .command, message: RTMPCommandMessage(
                     streamId: id,
                     transactionId: 0,
@@ -434,6 +462,8 @@ public actor RTMPStream {
                     arguments: [name, type.rawValue]
                 ))
             }
+            await input.flush()
+            guard generation == sessionGeneration, readyState == .publish else { throw Error.invalidState }
             info.resourceName = name
             howToPublish = type
             startedAt = .init()
@@ -443,37 +473,46 @@ public actor RTMPStream {
             if let metadata {
                 try? send("@setDataFrame", arguments: "onMetaData", metadata)
             }
-            outgoing.startRunning()
-            Task {
-                for await audio in outgoing.audioOutputStream {
-                    append(audio.0, when: audio.1)
-                }
-            }
-            Task {
-                for await video in outgoing.videoOutputStream {
-                    append(video)
-                }
-            }
-            Task {
-                for await video in outgoing.videoInputStream {
-                    outgoing.append(video: video)
-                }
-            }
+            startEncoding()
             return response
         } catch {
-            readyState = .idle
+            if generation == sessionGeneration { readyState = .idle }
             throw error
         }
     }
 
-    /// Stops playing or publishing and makes available other uses.
+    /// Stops playback or publishing and releases the active media pipelines.
+    ///
+    /// Stop submitting input before closing. This call waits for accepted input
+    /// and packets already emitted by the codecs. A native encoder may still
+    /// have pending frames, and delivery to the remote peer is not guaranteed.
+    /// Closing interrupts a pending pause or resume. Wait for the response
+    /// before starting another session.
+    /// - Returns: The server's response to the close request.
+    /// - Throws: `Error.invalidState` for an inactive or busy stream, or a
+    ///   request error if the server rejects the command or the request times out.
     public func close() async throws -> RTMPResponse {
-        guard readyState == .playing || readyState == .publishing else {
+        guard !isClosing, readyState == .playing || readyState == .publishing else {
             throw Error.invalidState
         }
+        isClosing = true
+        defer { isClosing = false }
+        let generation = sessionGeneration
+        // A pause request must never prevent connection teardown or lose its waiter.
+        continuation?.resume(throwing: Error.invalidState)
+        continuation = nil
+        isPaused = false
+        await input.finish()
+        await outgoing.flush()
         outgoing.stopRunning()
+        await incoming.stopRunning()
         av1Configuration = nil
         vpxConfiguration = nil
+        guard generation == sessionGeneration else {
+            readyState = .idle
+            startInput()
+            throw Error.invalidState
+        }
         return try await withCheckedThrowingContinuation { continutation in
             self.continuation = continutation
             switch readyState {
@@ -484,14 +523,6 @@ public actor RTMPStream {
             default:
                 break
             }
-            Task {
-                await incoming.stopRunning()
-                try? await Task.sleep(nanoseconds: requestTimeout * 1_000_000)
-                self.continuation.map {
-                    $0.resume(throwing: Error.requestTimedOut)
-                }
-                self.continuation = nil
-            }
             doOutput(.zero, chunkStreamId: .command, message: RTMPCommandMessage(
                 streamId: id,
                 transactionId: 0,
@@ -501,6 +532,7 @@ public actor RTMPStream {
                 arguments: []
             ))
             readyState = .idle
+            startInput()
         }
     }
 
@@ -570,21 +602,18 @@ public actor RTMPStream {
         ))
     }
 
-    /// Pauses playback a  stream or not.
+    /// Requests a playback state change.
+    /// - Parameter paused: True to pause playback, false to resume it.
+    /// - Returns: The server's acknowledgment of the requested state.
+    /// - Throws: `Error.invalidState` when inactive, busy or interrupted by close,
+    ///   or a request error if the server rejects the command or times out.
     public func pause(_ paused: Bool) async throws -> RTMPResponse {
-        guard readyState == .playing else {
+        guard readyState == .playing, !isClosing, continuation == nil else {
             throw Error.invalidState
         }
-        let response = try await withCheckedThrowingContinuation { continuation in
-            expectedResponse = isPaused ? Code.pauseNotify : Code.unpauseNotify
+        return try await withCheckedThrowingContinuation { continuation in
+            expectedResponse = paused ? Code.pauseNotify : Code.unpauseNotify
             self.continuation = continuation
-            Task {
-                try? await Task.sleep(nanoseconds: requestTimeout * 1_000_000)
-                self.continuation.map {
-                    $0.resume(throwing: Error.requestTimedOut)
-                }
-                self.continuation = nil
-            }
             doOutput(.zero, chunkStreamId: .command, message: RTMPCommandMessage(
                 streamId: id,
                 transactionId: 0,
@@ -594,8 +623,6 @@ public actor RTMPStream {
                 arguments: [paused, floor(startedAt.timeIntervalSinceNow * -1000)]
             ))
         }
-        isPaused = paused
-        return response
     }
 
     /// Pauses or resumes playback of a stream.
@@ -604,13 +631,10 @@ public actor RTMPStream {
     }
 
     func doOutput(_ type: RTMPChunkType, chunkStreamId: RTMPChunkStreamId, message: some RTMPMessage) {
-        Task {
-            let length = await connection?.doOutput(type, chunkStreamId: chunkStreamId, message: message) ?? 0
-            info.byteCount += length
-        }
+        info.byteCount += connection?.doOutput(type, chunkStreamId: chunkStreamId, message: message) ?? 0
     }
 
-    func dispatch(_ message: some RTMPMessage, type: RTMPChunkType) {
+    func dispatch(_ message: some RTMPMessage, type: RTMPChunkType) async {
         info.byteCount += message.payload.count
         switch message {
         case let message as RTMPCommandMessage:
@@ -623,6 +647,9 @@ public actor RTMPStream {
                     // 1. NetStream.Play.Rest
                     // 2. NetStream.Play.Start
                     if let code = response.status?.code, expectedResponse?.rawValue == code {
+                        // Apply the response before another actor turn can start a new request.
+                        if expectedResponse == .pauseNotify { isPaused = true }
+                        if expectedResponse == .unpauseNotify { isPaused = false }
                         continuation?.resume(returning: response)
                         continuation = nil
                     }
@@ -637,9 +664,9 @@ public actor RTMPStream {
                 logger.info(message)
             }
         case let message as RTMPAudioMessage:
-            append(message, type: type)
+            await append(message, type: type)
         case let message as RTMPVideoMessage:
-            append(message, type: type)
+            await append(message, type: type)
         case let message as RTMPDataMessage:
             switch message.handlerName {
             case "onMetaData":
@@ -682,16 +709,48 @@ public actor RTMPStream {
         }
     }
 
-    func deleteStream() async {
+    func closeFromConnection() async {
+        // A connection can close during decoder startup, while waiting for
+        // a server reply or while draining the preview queue after acknowledgement.
+        guard !isClosing else {
+            // A pending closeStream reply cannot arrive after socket teardown.
+            sessionGeneration &+= 1
+            continuation?.resume(throwing: Error.invalidState)
+            continuation = nil
+            return
+        }
+        if isStartingPlayback || readyState == .play || readyState == .publish {
+            isClosing = true
+            defer { isClosing = false }
+            sessionGeneration &+= 1
+            continuation?.resume(throwing: Error.invalidState)
+            continuation = nil
+            if isStartingPlayback || readyState == .play {
+                isStartingPlayback = false
+                await incoming.stopRunning()
+            }
+            readyState = .idle
+            return
+        }
+        if fcPublishName == nil || readyState == .playing {
+            _ = try? await close()
+            return
+        }
         guard let fcPublishName, readyState == .publishing else {
             return
         }
+        isClosing = true
+        defer { isClosing = false }
+        await input.finish()
+        await outgoing.flush()
         outgoing.stopRunning()
+        readyState = .idle
+        startInput()
         async let _ = try? connection?.call("FCUnpublish", arguments: fcPublishName)
         async let _ = try? connection?.call("deleteStream", arguments: id)
     }
 
-    private func append(_ message: RTMPAudioMessage, type: RTMPChunkType) {
+    private func append(_ message: RTMPAudioMessage, type: RTMPChunkType) async {
         audioTimestamp.update(message, chunkType: type)
         guard message.codec.isSupported, message.payload.count >= message.codec.headerSize else {
             return
@@ -703,20 +762,20 @@ public actor RTMPStream {
             if audioFormat == nil {
                 audioFormat = message.makeAudioFormat()
             }
-            if let audioBuffer, message.payload.count > message.codec.headerSize {
+            if let audioFormat, message.payload.count > message.codec.headerSize {
                 // Keep bytes and time stable until the asynchronous decoder consumes them.
-                let packet = AVAudioCompressedBuffer(format: audioBuffer.format, packetCapacity: 1,
+                let packet = AVAudioCompressedBuffer(format: audioFormat, packetCapacity: 1,
                     maximumPacketSize: message.payload.count - message.codec.headerSize)
                 message.copyMemory(packet)
                 let timestamp = audioTimestamp.value
-                Task { await incoming.append(packet, when: timestamp) }
+                await incoming.append(packet, when: timestamp)
             }
         default:
             break
         }
     }
 
-    private func append(_ message: RTMPVideoMessage, type: RTMPChunkType) {
+    private func append(_ message: RTMPVideoMessage, type: RTMPChunkType) async {
         videoTimestamp.update(message, chunkType: type)
         let timestamp = videoTimestamp.value
         guard RTMPTagType.video.headerSize <= message.payload.count && message.isSupported else {
@@ -752,8 +811,7 @@ public actor RTMPStream {
                     videoFormat = configuration.record.makeFormatDescription(codec: configuration.codec,
                         inBand: Data(message.payload.dropFirst(5)))
                 }
-                let videoFormat = videoFormat
-                Task { await incoming.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat) }
+                await incoming.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat)
             case RTMPVideoPacketType.sequenceEnd.rawValue:
                 av1Configuration = nil
                 vpxConfiguration = nil
@@ -768,8 +826,7 @@ public actor RTMPStream {
                 vpxConfiguration = nil
                 videoFormat = message.makeFormatDescription()
             case RTMPAVCPacketType.nal.rawValue:
-                let videoFormat = videoFormat
-                Task { await incoming.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat) }
+                await incoming.append(message, presentationTimeStamp: timestamp, formatDesciption: videoFormat)
             default:
                 break
             }
@@ -833,6 +890,7 @@ extension RTMPStream: _Stream {
         switch sampleBuffer.formatDescription?.mediaType {
         case .video:
             if sampleBuffer.formatDescription?.isCompressed == true {
+                guard readyState == .publishing else { return }
                 do {
                     let codec = sampleBuffer.formatDescription.map { VideoCodecType(rawValue: $0.mediaSubType.rawValue) }
                     let usesPresentationTime = codec.map { [.av1, .vp8, .vp9].contains($0) } == true
@@ -877,9 +935,14 @@ extension RTMPStream: _Stream {
         }
     }
 
+    /// Appends audio for preview or publishing. Compressed packets require an active publication.
+    /// - Parameters:
+    ///   - audioBuffer: PCM for encoding or one compressed audio packet.
+    ///   - when: The packet's increasing host or sample time.
     public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
         switch audioBuffer {
         case let audioBuffer as AVAudioCompressedBuffer:
+            guard readyState == .publishing else { return }
             do {
                 let timedelta = try audioTimestamp.update(when)
                 audioFormat = audioBuffer.format
@@ -906,24 +969,29 @@ extension RTMPStream: _Stream {
     }
 }
 
-extension RTMPStream: MediaMixerOutput {
+extension RTMPStream: MediaMixerOutput, MixerTrackSelectionProviding {
     // MARK: MediaMixerOutput
+    /// Selects the mixer output for a media type.
+    /// - Parameters:
+    ///   - id: Use `UInt8.max` for mixed output or `nil` to disable delivery. Source IDs select video only.
+    ///   - mediaType: Audio or video. Other media types are ignored.
     public func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {
-        switch mediaType {
-        case .audio:
-            audioTrackId = id
-        case .video:
-            videoTrackId = id
-        default:
-            break
-        }
+        trackSelection.selectTrack(id, mediaType: mediaType)
     }
-
+    /// Queues a mixer frame for preview and, while publishing, encoding.
+    /// - Parameters:
+    ///   - mixer: The source mixer.
+    ///   - sampleBuffer: A frame whose backing storage stays read-only after submission.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-        Task { await append(sampleBuffer) }
+        input.append(.video(sampleBuffer))
     }
 
+    /// Queues mixer audio in the same FIFO as video.
+    /// - Parameters:
+    ///   - mixer: The source mixer.
+    ///   - buffer: PCM whose backing storage stays read-only after submission.
+    ///   - when: The audio timestamp.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
-        Task { await append(buffer, when: when) }
+        input.append(.audio(buffer, when))
     }
 }

@@ -10,17 +10,18 @@ final class AudioRingBuffer {
 
     var counts: Int {
         if tail <= head {
-            return head - tail + skip
+            return head - tail
         }
-        return Int(outputBuffer.frameLength) - tail + head + skip
+        return Int(outputBuffer.frameLength) - tail + head
     }
 
     private var head = 0
     private var tail = 0
-    private var skip = 0
-    private var sampleTime: AVAudioFramePosition = 0
-    private var inputFormat: AVAudioFormat
-    private var inputBuffer: AVAudioPCMBuffer
+    private var nextSample: AVAudioFramePosition?
+    private var nextHostFrame: AVAudioFramePosition?
+    private var previousWasCoreMedia = false
+    private let inputFormat: AVAudioFormat
+    private let inputBuffer: AVAudioPCMBuffer
     private var outputBuffer: AVAudioPCMBuffer
 
     init?(_ inputFormat: AVAudioFormat, bufferCounts: UInt32 = AudioRingBuffer.bufferCounts) {
@@ -28,7 +29,9 @@ final class AudioRingBuffer {
             let inputBuffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: Self.numSamples) else {
             return nil
         }
-        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: Self.numSamples * bufferCounts) else {
+        // Keep one frame free so matching head and tail always denotes an empty ring.
+        guard bufferCounts > 0, bufferCounts <= (UInt32.max - 1) / Self.numSamples,
+              let outputBuffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: Self.numSamples * bufferCounts + 1) else {
             return nil
         }
         self.inputFormat = inputFormat
@@ -41,189 +44,191 @@ final class AudioRingBuffer {
         return inNumberFrames <= counts
     }
 
-    func append(_ sampleBuffer: CMSampleBuffer) {
-        guard sampleBuffer.dataReadiness == .ready else {
-            return
-        }
-        let targetSampleTime: CMTimeValue
-        if sampleBuffer.presentationTimeStamp.timescale == Int32(inputBuffer.format.sampleRate) {
-            targetSampleTime = sampleBuffer.presentationTimeStamp.value
-        } else {
-            targetSampleTime = Int64(Double(sampleBuffer.presentationTimeStamp.value) * inputBuffer.format.sampleRate / Double(sampleBuffer.presentationTimeStamp.timescale))
-        }
-        if sampleTime == 0 {
-            sampleTime = targetSampleTime
-        }
-        if outputBuffer.frameLength < sampleBuffer.numSamples {
-            skip += sampleBuffer.numSamples
-            return
-        }
-        if inputBuffer.frameLength < sampleBuffer.numSamples {
-            if let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: AVAudioFrameCount(sampleBuffer.numSamples)) {
-                self.inputBuffer = buffer
-            }
-        }
-        inputBuffer.frameLength = AVAudioFrameCount(sampleBuffer.numSamples)
-        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
-            sampleBuffer,
-            at: 0,
-            frameCount: Int32(sampleBuffer.numSamples),
-            into: inputBuffer.mutableAudioBufferList
-        )
-        if status == noErr && kLinearPCMFormatFlagIsBigEndian == ((sampleBuffer.formatDescription?.audioStreamBasicDescription?.mFormatFlags ?? 0) & kLinearPCMFormatFlagIsBigEndian) {
-            if inputFormat.isInterleaved {
-                switch inputFormat.commonFormat {
-                case .pcmFormatInt16:
-                    let length = sampleBuffer.dataBuffer?.dataLength ?? 0
-                    var image = vImage_Buffer(data: inputBuffer.mutableAudioBufferList[0].mBuffers.mData, height: 1, width: vImagePixelCount(length / 2), rowBytes: length)
+    // Secondary tracks cannot drain until the next main-track render. Keep
+    // space for one long converted interval plus the normal buffering window.
+    // Size by the interval, not the accumulated lag behind a stalled main track.
+    private func reserveForMixing(frames: Int, sampleRate: Double) {
+        guard frames > 0, sampleRate > 0 else { return }
+        let converted = (Double(frames) * inputFormat.sampleRate / sampleRate).rounded(.up)
+        let window = Int(Self.numSamples * Self.bufferCounts)
+        let capacity = Int(outputBuffer.frameLength)
+        let buffered = counts
+        // A previous conversion may complete a partial packet during this append.
+        let required = converted + Double(Self.numSamples)
+        guard required + Double(min(buffered, window)) >= Double(capacity),
+              let size = AVAudioFrameCount(exactly: required + Double(window) + 1),
+              let larger = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: size) else { return }
+        larger.frameLength = size
+        let previous = outputBuffer
+        let first = min(buffered, capacity - tail)
+        let start = tail
+        outputBuffer = larger
+        head = 0
+        tail = 0
+        if first > 0 { _ = write(previous, offset: start, count: first) }
+        if buffered > first { _ = write(previous, offset: 0, count: buffered - first) }
+    }
+
+    func append(_ sampleBuffer: CMSampleBuffer, mixingBuffer: AudioRingBuffer? = nil, drain: (() -> Bool)? = nil) {
+        guard sampleBuffer.dataReadiness == .ready, sampleBuffer.presentationTimeStamp.isNumeric,
+              sampleBuffer.numSamples <= Int32.max,
+              let position = Int64(exactly: (sampleBuffer.presentationTimeStamp.seconds * inputFormat.sampleRate).rounded()) else { return }
+        let flags = sampleBuffer.formatDescription?.audioStreamBasicDescription?.mFormatFlags ?? 0
+        let swap = flags & kLinearPCMFormatFlagIsBigEndian != 0 && inputFormat.commonFormat == .pcmFormatInt16
+        append(frames: sampleBuffer.numSamples, sample: nil, hostFrame: position, coreMedia: true,
+               mixingBuffer: mixingBuffer, drain: drain) { offset, count in
+            inputBuffer.frameLength = AVAudioFrameCount(count)
+            guard CMSampleBufferCopyPCMDataIntoAudioBufferList(
+                sampleBuffer, at: Int32(offset), frameCount: Int32(count), into: inputBuffer.mutableAudioBufferList
+            ) == noErr else { return false }
+            if swap {
+                for plane in UnsafeMutableAudioBufferListPointer(inputBuffer.mutableAudioBufferList) {
+                    let length = Int(plane.mDataByteSize)
+                    var image = vImage_Buffer(data: plane.mData, height: 1, width: vImagePixelCount(length / 2), rowBytes: length)
                     vImageByteSwap_Planar16U(&image, &image, vImage_Flags(kvImageNoFlags))
-                default:
-                    break
                 }
             }
+            return write(inputBuffer, offset: 0, count: count)
         }
-        skip = max(Int(targetSampleTime - sampleTime), 0)
-        sampleTime += Int64(skip)
-        append(inputBuffer)
     }
 
-    func append(_ audioPCMBuffer: AVAudioPCMBuffer, when: AVAudioTime) {
-        if sampleTime == 0 {
-            sampleTime = when.sampleTime
+    func append(_ buffer: AVAudioPCMBuffer, when: AVAudioTime, mixingBuffer: AudioRingBuffer? = nil,
+                drain: (() -> Bool)? = nil) {
+        let sample = when.isSampleTimeValid ? when.sampleTime : nil
+        let hostFrame = when.isHostTimeValid
+            ? Int64(exactly: (AVAudioTime.seconds(forHostTime: when.hostTime) * inputFormat.sampleRate).rounded())
+            : nil
+        append(frames: Int(buffer.frameLength), sample: sample, hostFrame: hostFrame,
+               coreMedia: false, mixingBuffer: mixingBuffer, drain: drain) { offset, count in
+            write(buffer, offset: offset, count: count)
         }
-        if inputBuffer.frameLength < audioPCMBuffer.frameLength {
-            if let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: audioPCMBuffer.frameCapacity) {
-                self.inputBuffer = buffer
-            }
-        }
-        inputBuffer.frameLength = audioPCMBuffer.frameLength
-        _ = inputBuffer.copy(audioPCMBuffer)
-        skip = Int(max(when.sampleTime - sampleTime, 0))
-        sampleTime += Int64(skip)
-        append(inputBuffer)
     }
 
-    func render(_ inNumberFrames: UInt32, ioData: UnsafeMutablePointer<AudioBufferList>?, offset: Int = 0) -> OSStatus {
-        if 0 < skip {
-            let numSamples = min(Int(inNumberFrames), skip)
-            guard let bufferList = UnsafeMutableAudioBufferListPointer(ioData) else {
-                return -1
-            }
-            if inputFormat.isInterleaved {
-                let channelCount = Int(inputFormat.channelCount)
-                switch inputFormat.commonFormat {
-                case .pcmFormatInt16:
-                    bufferList[0].mData?.assumingMemoryBound(to: Int16.self).advanced(by: offset * channelCount).update(repeating: 0, count: numSamples)
-                case .pcmFormatInt32:
-                    bufferList[0].mData?.assumingMemoryBound(to: Int32.self).advanced(by: offset * channelCount).update(repeating: 0, count: numSamples)
-                case .pcmFormatFloat32:
-                    bufferList[0].mData?.assumingMemoryBound(to: Float32.self).advanced(by: offset * channelCount).update(repeating: 0, count: numSamples)
-                default:
-                    break
-                }
+    // Convert between bounded writes. The converter may retain a partial packet
+    // in the ring, and a delegate can stop the codec during a drain.
+    private func append(frames: Int, sample: Int64?, hostFrame: Int64?, coreMedia: Bool,
+                        mixingBuffer: AudioRingBuffer?, drain: (() -> Bool)?, write: (Int, Int) -> Bool) {
+        guard frames > 0 else { return }
+        let window = UInt64(Self.bufferCounts * Self.numSamples)
+        // Small overlaps must not move the expected end backwards.
+        var sampleStart = sample.map { max($0, nextSample ?? $0) }
+        var hostStart = hostFrame.map { max($0, nextHostFrame ?? $0) }
+        var gap: Int64 = 0
+        if let sample, let nextSample {
+            let (delta, overflow) = sample.subtractingReportingOverflow(nextSample)
+            // A device switch can change the counter origin while host time
+            // stays continuous. Keep the real host gap and rebase the counter.
+            if (overflow || delta.magnitude > window), let hostFrame, let nextHostFrame,
+               case let (hostGap, false) = hostFrame.subtractingReportingOverflow(nextHostFrame),
+               hostGap.magnitude <= window {
+                gap = hostGap
+                sampleStart = sample
             } else {
-                for i in 0..<Int(inputFormat.channelCount) {
-                    switch inputFormat.commonFormat {
-                    case .pcmFormatInt16:
-                        bufferList[i].mData?.assumingMemoryBound(to: Int16.self).advanced(by: offset).update(repeating: 0, count: numSamples)
-                    case .pcmFormatInt32:
-                        bufferList[i].mData?.assumingMemoryBound(to: Int32.self).advanced(by: offset).update(repeating: 0, count: numSamples)
-                    case .pcmFormatFloat32:
-                        bufferList[i].mData?.assumingMemoryBound(to: Float32.self).advanced(by: offset).update(repeating: 0, count: numSamples)
-                    default:
-                        break
-                    }
+                guard !overflow else { return }
+                gap = delta
+            }
+        } else if let hostFrame, let nextHostFrame {
+            let (delta, overflow) = hostFrame.subtractingReportingOverflow(nextHostFrame)
+            // A relative PTS and system uptime can differ by days. Retain
+            // gaps on a single PTS timeline when no clock switch is involved.
+            if !(coreMedia && previousWasCoreMedia) && (overflow || delta.magnitude > window) {
+                hostStart = hostFrame
+            } else {
+                guard !overflow else { return }
+                gap = delta
+            }
+        }
+        guard max(sampleStart ?? 0, hostStart ?? 0) <= Int64.max - Int64(frames) else { return }
+        if drain == nil, frames >= outputBuffer.frameLength {
+            reserveForMixing(frames: frames, sampleRate: inputFormat.sampleRate)
+        }
+        let capacity = Int(outputBuffer.frameLength)
+        // Insert silence after previously queued PCM. A non-draining monitor
+        // or mixer bus must keep room for the actual input in its finite ring.
+        var silence = max(0, Int(gap))
+        if let mixingBuffer {
+            // A secondary bus cannot drain during this append. Budget for both
+            // the converted gap and the PCM. A bad timestamp must not allocate
+            // arbitrarily many seconds of silence ahead of the real samples.
+            let second = UInt32(exactly: inputFormat.sampleRate.rounded(.up)) ?? 0
+            silence = min(silence, Int(max(Self.bufferCounts * Self.numSamples, second)))
+            mixingBuffer.reserveForMixing(frames: frames + silence, sampleRate: inputFormat.sampleRate)
+        }
+        if drain == nil { silence = min(silence, capacity - 1 - counts - frames) }
+        if silence > 0 {
+            inputBuffer.frameLength = inputBuffer.frameCapacity
+            for plane in UnsafeMutableAudioBufferListPointer(inputBuffer.mutableAudioBufferList) {
+                if let data = plane.mData { memset(data, 0, Int(plane.mDataByteSize)) }
+            }
+            while silence > 0 {
+                let count = min(silence, Int(Self.numSamples))
+                guard counts + count < capacity, self.write(inputBuffer, offset: 0, count: count) else { return }
+                silence -= count
+                guard drain?() != false else { return }
+            }
+        }
+        var offset = 0
+        while offset < frames {
+            let count = min(frames - offset, Int(Self.numSamples))
+            guard counts + count < capacity, write(offset, count) else { return }
+            offset += count
+            nextSample = sampleStart.map { $0 + Int64(offset) }
+            nextHostFrame = hostStart.map { $0 + Int64(offset) }
+            previousWasCoreMedia = coreMedia
+            guard drain?() != false else { return }
+        }
+    }
+
+    private func write(_ buffer: AVAudioPCMBuffer, offset: Int, count: Int) -> Bool {
+        let bytesPerFrame = Int(inputFormat.streamDescription.pointee.mBytesPerFrame)
+        let capacity = Int(outputBuffer.frameLength)
+        let first = min(count, capacity - head)
+        let destination = UnsafeMutableAudioBufferListPointer(outputBuffer.mutableAudioBufferList)
+        return withExtendedLifetime(buffer) {
+            // audioBufferList exposes the byte lengths for the valid frames in each plane.
+            let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: buffer.audioBufferList))
+            guard source.count == destination.count, bytesPerFrame > 0 else { return false }
+            for index in source.indices {
+                guard let data = source[index].mData, let target = destination[index].mData,
+                      (offset + count) * bytesPerFrame <= Int(source[index].mDataByteSize) else { return false }
+                let start = data.advanced(by: offset * bytesPerFrame)
+                memcpy(target.advanced(by: head * bytesPerFrame), start, first * bytesPerFrame)
+                if first < count {
+                    memcpy(target, start.advanced(by: first * bytesPerFrame), (count - first) * bytesPerFrame)
                 }
             }
-            skip -= numSamples
-            if 0 < inNumberFrames - UInt32(numSamples) {
-                return render(inNumberFrames - UInt32(numSamples), ioData: ioData, offset: numSamples)
-            }
-            return noErr
+            head = (head + count) % capacity
+            return true
         }
-        let numSamples = min(Int(inNumberFrames), Int(outputBuffer.frameLength) - tail)
-        guard let bufferList = UnsafeMutableAudioBufferListPointer(ioData), head != tail else {
-            return -1
-        }
-        if inputFormat.isInterleaved {
-            let channelCount = Int(inputFormat.channelCount)
-            switch inputFormat.commonFormat {
-            case .pcmFormatInt16:
-                memcpy(bufferList[0].mData?.advanced(by: offset * channelCount * 2), outputBuffer.int16ChannelData?[0].advanced(by: tail * channelCount), numSamples * channelCount * 2)
-            case .pcmFormatInt32:
-                memcpy(bufferList[0].mData?.advanced(by: offset * channelCount * 4), outputBuffer.int32ChannelData?[0].advanced(by: tail * channelCount), numSamples * channelCount * 4)
-            case .pcmFormatFloat32:
-                memcpy(bufferList[0].mData?.advanced(by: offset * channelCount * 4), outputBuffer.floatChannelData?[0].advanced(by: tail * channelCount), numSamples * channelCount * 4)
-            default:
-                break
+    }
+
+    func render(_ inNumberFrames: UInt32, ioData: UnsafeMutablePointer<AudioBufferList>?) -> OSStatus {
+        let source = UnsafeMutableAudioBufferListPointer(outputBuffer.mutableAudioBufferList)
+        guard let destination = UnsafeMutableAudioBufferListPointer(ioData), destination.count == source.count,
+              isDataAvailable(inNumberFrames) else { return -1 }
+        let bytesPerFrame = Int(inputFormat.streamDescription.pointee.mBytesPerFrame)
+        let capacity = Int(outputBuffer.frameLength)
+        let frames = Int(inNumberFrames)
+        let first = min(frames, capacity - tail)
+        for index in source.indices {
+            guard let data = source[index].mData, let target = destination[index].mData,
+                  Int(inNumberFrames) * bytesPerFrame <= Int(destination[index].mDataByteSize) else { return -1 }
+            if first > 0 {
+                memcpy(target, data.advanced(by: tail * bytesPerFrame), first * bytesPerFrame)
             }
-        } else {
-            for i in 0..<Int(inputFormat.channelCount) {
-                switch inputFormat.commonFormat {
-                case .pcmFormatInt16:
-                    memcpy(bufferList[i].mData?.advanced(by: offset * 2), outputBuffer.int16ChannelData?[i].advanced(by: tail), numSamples * 2)
-                case .pcmFormatInt32:
-                    memcpy(bufferList[i].mData?.advanced(by: offset * 4), outputBuffer.int32ChannelData?[i].advanced(by: tail), numSamples * 4)
-                case .pcmFormatFloat32:
-                    memcpy(bufferList[i].mData?.advanced(by: offset * 4), outputBuffer.floatChannelData?[i].advanced(by: tail), numSamples * 4)
-                default:
-                    break
-                }
+            if first < frames {
+                memcpy(target.advanced(by: first * bytesPerFrame), data, (frames - first) * bytesPerFrame)
             }
         }
-        tail += numSamples
-        if tail == outputBuffer.frameLength {
-            tail = 0
-            if 0 < inNumberFrames - UInt32(numSamples) {
-                return render(inNumberFrames - UInt32(numSamples), ioData: ioData, offset: numSamples)
-            }
-        }
+        tail = (tail + frames) % capacity
         return noErr
     }
 
     func reset() {
         head = 0
         tail = 0
-        skip = 0
-        sampleTime = 0
-    }
-
-    @inline(__always)
-    private func append(_ audioPCMBuffer: AVAudioPCMBuffer, offset: Int = 0) {
-        let numSamples = min(Int(audioPCMBuffer.frameLength) - offset, Int(outputBuffer.frameLength) - head)
-        if inputFormat.isInterleaved {
-            let channelCount = Int(inputFormat.channelCount)
-            switch inputFormat.commonFormat {
-            case .pcmFormatInt16:
-                memcpy(outputBuffer.int16ChannelData?[0].advanced(by: head * channelCount), audioPCMBuffer.int16ChannelData?[0].advanced(by: offset * channelCount), numSamples * channelCount * 2)
-            case .pcmFormatInt32:
-                memcpy(outputBuffer.int32ChannelData?[0].advanced(by: head * channelCount), audioPCMBuffer.int32ChannelData?[0].advanced(by: offset * channelCount), numSamples * channelCount * 4)
-            case .pcmFormatFloat32:
-                memcpy(outputBuffer.floatChannelData?[0].advanced(by: head * channelCount), audioPCMBuffer.floatChannelData?[0].advanced(by: offset * channelCount), numSamples * channelCount * 4)
-            default:
-                break
-            }
-        } else {
-            for i in 0..<Int(inputFormat.channelCount) {
-                switch inputFormat.commonFormat {
-                case .pcmFormatInt16:
-                    memcpy(outputBuffer.int16ChannelData?[i].advanced(by: head), audioPCMBuffer.int16ChannelData?[i].advanced(by: offset), numSamples * 2)
-                case .pcmFormatInt32:
-                    memcpy(outputBuffer.int32ChannelData?[i].advanced(by: head), audioPCMBuffer.int32ChannelData?[i].advanced(by: offset), numSamples * 4)
-                case .pcmFormatFloat32:
-                    memcpy(outputBuffer.floatChannelData?[i].advanced(by: head), audioPCMBuffer.floatChannelData?[i].advanced(by: offset), numSamples * 4)
-                default:
-                    break
-                }
-            }
-        }
-        head += numSamples
-        sampleTime += Int64(numSamples)
-        if head == outputBuffer.frameLength {
-            head = 0
-            if 0 < Int(audioPCMBuffer.frameLength) - numSamples {
-                append(audioPCMBuffer, offset: numSamples)
-            }
-        }
+        nextSample = nil
+        nextHostFrame = nil
+        previousWasCoreMedia = false
     }
 }
