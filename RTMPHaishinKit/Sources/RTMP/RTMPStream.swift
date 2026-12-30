@@ -227,9 +227,9 @@ public actor RTMPStream {
     public private(set) var fcPublishName: String?
 
     /// A video source ID, `UInt8.max` for mixed video, or `nil` to disable video delivery.
-    public private(set) var videoTrackId: UInt8? = UInt8.max
+    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
     /// Only `UInt8.max` delivers mixed audio. Source IDs and `nil` disable audio delivery.
-    public private(set) var audioTrackId: UInt8? = UInt8.max
+    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
 
     private var isPaused = false
     private var startedAt = Date() {
@@ -263,6 +263,7 @@ public actor RTMPStream {
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private var statusContinuation: AsyncStream<RTMPStatus>.Continuation?
     private(set) var id: UInt32 = RTMPStream.defaultID
+    package nonisolated let trackSelection = MixerTrackSelection()
     package nonisolated let input = MediaQueue<StreamSample>(isVideo: { $0.isImage })
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
@@ -968,21 +969,14 @@ extension RTMPStream: _Stream {
     }
 }
 
-extension RTMPStream: MediaMixerOutput {
+extension RTMPStream: MediaMixerOutput, MixerTrackSelectionProviding {
     // MARK: MediaMixerOutput
     /// Selects the mixer output for a media type.
     /// - Parameters:
     ///   - id: Use `UInt8.max` for mixed output or `nil` to disable delivery. Source IDs select video only.
     ///   - mediaType: Audio or video. Other media types are ignored.
     public func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {
-        switch mediaType {
-        case .audio:
-            audioTrackId = id
-        case .video:
-            videoTrackId = id
-        default:
-            break
-        }
+        trackSelection.selectTrack(id, mediaType: mediaType)
     }
     /// Queues a mixer frame for preview and, while publishing, encoding.
     /// - Parameters:

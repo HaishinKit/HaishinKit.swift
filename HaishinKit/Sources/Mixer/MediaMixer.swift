@@ -124,7 +124,7 @@ public final actor MediaMixer {
     /// Whether the mixer is accepting captured and manually supplied samples.
     public private(set) var isRunning = false
 
-    private var outputs: [any MediaMixerOutput] = []
+    private var outputs: [(output: any MediaMixerOutput, tracks: MixerTrackSelection?)] = []
     private var subscriptions: [Task<Void, Never>] = []
     private var isInBackground = false
     private var renderingTask: Task<Void, Never>?
@@ -377,15 +377,16 @@ public final actor MediaMixer {
 
     /// Adds an output observer.
     public func addOutput(_ output: some MediaMixerOutput) {
-        guard !outputs.contains(where: { $0 === output }) else {
+        guard !outputs.contains(where: { $0.output === output }) else {
             return
         }
-        outputs.append(output)
+        let tracks = (output as? any MixerTrackSelectionProviding)?.trackSelection
+        outputs.append((output, tracks))
     }
 
     /// Removes an output observer.
     public func removeOutput(_ output: some MediaMixerOutput) {
-        if let index = outputs.firstIndex(where: { $0 === output }) {
+        if let index = outputs.firstIndex(where: { $0.output === output }) {
             outputs.remove(at: index)
         }
     }
@@ -411,7 +412,9 @@ public final actor MediaMixer {
     }
 
     private func deliverRenderedVideo(_ sample: CMSampleBuffer) async {
-        for output in outputs where await output.videoTrackId == UInt8.max {
+        for (output, tracks) in outputs {
+            let track = if let tracks { tracks.videoTrackId } else { await output.videoTrackId }
+            guard track == UInt8.max else { continue }
             guard !Task.isCancelled else { return }
             output.mixer(self, didOutput: sample)
         }
@@ -434,8 +437,8 @@ public final actor MediaMixer {
                 await appendToScreen(frame)
             }
         }
-        for output in outputs {
-            let track = await output.videoTrackId
+        for (output, tracks) in outputs {
+            let track = if let tracks { tracks.videoTrackId } else { await output.videoTrackId }
             guard !Task.isCancelled else { return }
             if track == UInt8.max {
                 if frame.modeGeneration == videoModeGeneration, let mixed = frame.output {
@@ -448,7 +451,9 @@ public final actor MediaMixer {
     }
 
     private func deliver(_ frame: AudioMixerInput.Frame) async {
-        for output in outputs where await output.audioTrackId == UInt8.max {
+        for (output, tracks) in outputs {
+            let track = if let tracks { tracks.audioTrackId } else { await output.audioTrackId }
+            guard track == UInt8.max else { continue }
             guard !Task.isCancelled else { return }
             output.mixer(self, didOutput: frame.buffer, when: frame.when)
         }

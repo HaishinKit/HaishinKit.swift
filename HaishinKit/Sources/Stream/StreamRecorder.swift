@@ -91,8 +91,10 @@ public actor StreamRecorder {
     public private(set) var isRecording = false
     /// The the movie fragment interval in sec.
     public private(set) var movieFragmentInterval: Double?
-    public private(set) var videoTrackId: UInt8? = UInt8.max
-    public private(set) var audioTrackId: UInt8? = UInt8.max
+    /// Video source ID, `UInt8.max` for mixed video, or `nil` to disable video delivery.
+    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
+    /// Only `UInt8.max` selects mixed audio. Other IDs and `nil` disable audio delivery.
+    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
 
     #if os(macOS) && !targetEnvironment(macCatalyst)
     /// The default file save location.
@@ -106,6 +108,7 @@ public actor StreamRecorder {
     }()
     #endif
 
+    package nonisolated let trackSelection = MixerTrackSelection()
     private nonisolated let samples = MediaQueue<CMSampleBuffer>()
     private var isStopping = false
     private var isReadyForStartWriting: Bool {
@@ -240,15 +243,12 @@ public actor StreamRecorder {
         return writer.outputURL
     }
 
+    /// Selects a mixer track for recording.
+    /// - Parameters:
+    ///   - id: Use `UInt8.max` for mixed output or `nil` to disable delivery. Source IDs select video only.
+    ///   - mediaType: Audio or video. Other media types leave the selection unchanged.
     public func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {
-        switch mediaType {
-        case .audio:
-            audioTrackId = id
-        case .video:
-            videoTrackId = id
-        default:
-            break
-        }
+        trackSelection.selectTrack(id, mediaType: mediaType)
     }
 
     private func makeOutputURL(_ url: URL?) -> URL {
@@ -380,7 +380,7 @@ extension StreamRecorder: StreamOutput {
     }
 }
 
-extension StreamRecorder: MediaMixerOutput {
+extension StreamRecorder: MediaMixerOutput, MixerTrackSelectionProviding {
     // MARK: MediaMixerOutput
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
         samples.append(sampleBuffer)

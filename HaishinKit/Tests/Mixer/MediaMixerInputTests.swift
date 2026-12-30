@@ -82,6 +82,69 @@ struct MediaMixerInputTests {
         await mixer.stopRunning()
     }
 
+    @Test func mixerReadsLiveTracksWithoutCallingAsyncGetters() async throws {
+        final class SelectedOutput: MediaMixerOutput, MixerTrackSelectionProviding {
+            let trackSelection = MixerTrackSelection()
+            let video = AsyncStream<CMTime>.makeStream()
+            let audio = AsyncStream<AVAudioFramePosition>.makeStream()
+
+            var videoTrackId: UInt8? {
+                get async {
+                    Issue.record("Mixer queried the video track asynchronously")
+                    return trackSelection.videoTrackId
+                }
+            }
+
+            var audioTrackId: UInt8? {
+                get async {
+                    Issue.record("Mixer queried the audio track asynchronously")
+                    return trackSelection.audioTrackId
+                }
+            }
+
+            func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {
+                trackSelection.selectTrack(id, mediaType: mediaType)
+            }
+
+            func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
+                video.continuation.yield(sampleBuffer.presentationTimeStamp)
+            }
+
+            func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
+                audio.continuation.yield(when.sampleTime)
+            }
+        }
+
+        let mixer = MediaMixer(captureSessionMode: .manual)
+        let selected = SelectedOutput()
+        // The last output is the delivery barrier, including when the first is disabled.
+        let observer = Output()
+        await mixer.addOutput(selected)
+        await mixer.addOutput(observer)
+        await mixer.startRunning()
+        var video = observer.video.stream.makeAsyncIterator()
+        var audio = observer.audio.stream.makeAsyncIterator()
+        let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
+        let tracks: [UInt8?] = [.max, nil, 1, 0, .max]
+        for (index, track) in tracks.enumerated() {
+            selected.selectTrack(track, mediaType: .video)
+            selected.selectTrack(track, mediaType: .audio)
+            await mixer.append(try makeImage(Int64(index)))
+            await mixer.append(pcm, when: AVAudioTime(sampleTime: Int64(index * 1024), atRate: 48_000))
+            _ = try #require(await video.next())
+            _ = try #require(await audio.next())
+        }
+        await mixer.stopRunning()
+        selected.video.continuation.finish()
+        selected.audio.continuation.finish()
+        var times: [CMTime] = []
+        var positions: [AVAudioFramePosition] = []
+        for await time in selected.video.stream { times.append(time) }
+        for await position in selected.audio.stream { positions.append(position) }
+        #expect(times == [0, 3, 4].map { CMTime(value: $0, timescale: 60) })
+        #expect(positions == [0, 4096])
+    }
+
     @Test func mutedVideoRetimesTheLastImageWithoutChangingTheSelectedTrack() async throws {
         let mixer = MediaMixer(captureSessionMode: .manual)
         let mixed = Output()

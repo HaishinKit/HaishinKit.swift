@@ -26,13 +26,14 @@ public actor SRTStream {
     /// reports `.publishing` or `.playing`. A failed or cancelled start returns to `.idle`.
     @Published public private(set) var readyState: StreamReadyState = .idle
     /// The selected mixer video track. `UInt8.max` selects mixed output; `nil` disables video delivery.
-    public private(set) var videoTrackId: UInt8? = UInt8.max
+    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
     /// The selected mixer audio track. `UInt8.max` selects mixed output; `nil` disables audio delivery.
-    public private(set) var audioTrackId: UInt8? = UInt8.max
+    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
     package var outputs: [any StreamOutput] = []
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private lazy var writer = TSWriter()
     private lazy var reader = TSReader()
+    package nonisolated let trackSelection = MixerTrackSelection()
     package nonisolated let input = MediaQueue<StreamSample>(isVideo: { $0.isImage })
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
@@ -237,7 +238,7 @@ extension SRTStream: _Stream {
     }
 }
 
-extension SRTStream: MediaMixerOutput {
+extension SRTStream: MediaMixerOutput, MixerTrackSelectionProviding {
     // MARK: MediaMixerOutput
     /// Selects a mixer track for the specified media type.
     ///
@@ -245,14 +246,7 @@ extension SRTStream: MediaMixerOutput {
     ///   - id: The track ID, `UInt8.max` for mixed output, or `nil` to disable delivery.
     ///   - mediaType: The audio or video media type to configure. Other types are ignored.
     public func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {
-        switch mediaType {
-        case .audio:
-            audioTrackId = id
-        case .video:
-            videoTrackId = id
-        default:
-            break
-        }
+        trackSelection.selectTrack(id, mediaType: mediaType)
     }
 
     /// Receives a video buffer from a mixer and schedules it for processing by the stream.
