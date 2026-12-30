@@ -84,10 +84,7 @@ final class AudioMixerByMultiTrack: AudioMixer {
             inSourceFormat = buffer.formatDescription
         }
         guard let input = self.track(for: track) else { return }
-        if track != settings.mainTrack, let rate = buffer.formatDescription?.audioStreamBasicDescription?.mSampleRate {
-            buffers[track]?.reserveForMixing(frames: buffer.numSamples, sampleRate: rate)
-        }
-        input.append(buffer)
+        input.append(buffer, mixingBuffer: track == settings.mainTrack ? nil : buffers[track])
     }
 
     func append(_ track: UInt8, buffer: AVAudioPCMBuffer, when: AVAudioTime) {
@@ -95,10 +92,7 @@ final class AudioMixerByMultiTrack: AudioMixer {
             inSourceFormat = buffer.format.formatDescription
         }
         guard let input = self.track(for: track) else { return }
-        if track != settings.mainTrack {
-            buffers[track]?.reserveForMixing(frames: Int(buffer.frameLength), sampleRate: buffer.format.sampleRate)
-        }
-        input.append(buffer, when: when)
+        input.append(buffer, when: when, mixingBuffer: track == settings.mainTrack ? nil : buffers[track])
     }
 
     private func tryToSetupAudioNodes() {

@@ -47,7 +47,7 @@ final class AudioRingBuffer {
     // Secondary tracks cannot drain until the next main-track render. Keep
     // space for one long converted interval plus the normal buffering window.
     // Size by the interval, not the accumulated lag behind a stalled main track.
-    func reserveForMixing(frames: Int, sampleRate: Double) {
+    private func reserveForMixing(frames: Int, sampleRate: Double) {
         guard frames > 0, sampleRate > 0 else { return }
         let converted = (Double(frames) * inputFormat.sampleRate / sampleRate).rounded(.up)
         let window = Int(Self.numSamples * Self.bufferCounts)
@@ -69,13 +69,14 @@ final class AudioRingBuffer {
         if buffered > first { _ = write(previous, offset: 0, count: buffered - first) }
     }
 
-    func append(_ sampleBuffer: CMSampleBuffer, drain: (() -> Bool)? = nil) {
+    func append(_ sampleBuffer: CMSampleBuffer, mixingBuffer: AudioRingBuffer? = nil, drain: (() -> Bool)? = nil) {
         guard sampleBuffer.dataReadiness == .ready, sampleBuffer.presentationTimeStamp.isNumeric,
               sampleBuffer.numSamples <= Int32.max,
               let position = Int64(exactly: (sampleBuffer.presentationTimeStamp.seconds * inputFormat.sampleRate).rounded()) else { return }
         let flags = sampleBuffer.formatDescription?.audioStreamBasicDescription?.mFormatFlags ?? 0
         let swap = flags & kLinearPCMFormatFlagIsBigEndian != 0 && inputFormat.commonFormat == .pcmFormatInt16
-        append(frames: sampleBuffer.numSamples, sample: nil, hostFrame: position, coreMedia: true, drain: drain) { offset, count in
+        append(frames: sampleBuffer.numSamples, sample: nil, hostFrame: position, coreMedia: true,
+               mixingBuffer: mixingBuffer, drain: drain) { offset, count in
             inputBuffer.frameLength = AVAudioFrameCount(count)
             guard CMSampleBufferCopyPCMDataIntoAudioBufferList(
                 sampleBuffer, at: Int32(offset), frameCount: Int32(count), into: inputBuffer.mutableAudioBufferList
@@ -91,13 +92,14 @@ final class AudioRingBuffer {
         }
     }
 
-    func append(_ buffer: AVAudioPCMBuffer, when: AVAudioTime, drain: (() -> Bool)? = nil) {
+    func append(_ buffer: AVAudioPCMBuffer, when: AVAudioTime, mixingBuffer: AudioRingBuffer? = nil,
+                drain: (() -> Bool)? = nil) {
         let sample = when.isSampleTimeValid ? when.sampleTime : nil
         let hostFrame = when.isHostTimeValid
             ? Int64(exactly: (AVAudioTime.seconds(forHostTime: when.hostTime) * inputFormat.sampleRate).rounded())
             : nil
         append(frames: Int(buffer.frameLength), sample: sample, hostFrame: hostFrame,
-               coreMedia: false, drain: drain) { offset, count in
+               coreMedia: false, mixingBuffer: mixingBuffer, drain: drain) { offset, count in
             write(buffer, offset: offset, count: count)
         }
     }
@@ -105,7 +107,7 @@ final class AudioRingBuffer {
     // Convert between bounded writes. The converter may retain a partial packet
     // in the ring, and a delegate can stop the codec during a drain.
     private func append(frames: Int, sample: Int64?, hostFrame: Int64?, coreMedia: Bool,
-                        drain: (() -> Bool)?, write: (Int, Int) -> Bool) {
+                        mixingBuffer: AudioRingBuffer?, drain: (() -> Bool)?, write: (Int, Int) -> Bool) {
         guard frames > 0 else { return }
         // Device sample counters and Core Media host timestamps have independent
         // origins. Use a clock shared by consecutive inputs or assume continuity.
@@ -137,7 +139,15 @@ final class AudioRingBuffer {
         guard !overflow || discontinuity, max(sampleStart ?? 0, hostStart ?? 0) <= Int64.max - Int64(frames) else { return }
         // Insert silence after previously queued PCM. A non-draining monitor
         // or mixer bus must keep room for the actual input in its finite ring.
-        var silence = discontinuity ? 0 : Int(gap)
+        var silence = discontinuity ? 0 : max(0, Int(gap))
+        if let mixingBuffer {
+            // A secondary bus cannot drain during this append. Budget for both
+            // the converted gap and the PCM. A bad timestamp must not allocate
+            // arbitrarily many seconds of silence ahead of the real samples.
+            let second = UInt32(exactly: inputFormat.sampleRate.rounded(.up)) ?? 0
+            silence = min(silence, Int(max(Self.bufferCounts * Self.numSamples, second)))
+            mixingBuffer.reserveForMixing(frames: frames + silence, sampleRate: inputFormat.sampleRate)
+        }
         if drain == nil { silence = min(silence, capacity - 1 - counts - frames) }
         if silence > 0 {
             inputBuffer.frameLength = inputBuffer.frameCapacity

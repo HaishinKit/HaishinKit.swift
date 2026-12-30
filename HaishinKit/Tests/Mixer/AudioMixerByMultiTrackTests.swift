@@ -84,6 +84,42 @@ import Testing
         }
     }
 
+    @Test(arguments: [8192, 24_576, 480_000], [false, true])
+    func secondaryPCMAfterAGapRetainsTheLastPacket(gap: Int, coreMedia: Bool) throws {
+        let mixer = AudioMixerByMultiTrack()
+        let result = Result()
+        mixer.delegate = result
+        func appendSecondary(_ pcm: AVAudioPCMBuffer, at position: Int) throws {
+            let time = AVAudioTime(sampleTime: Int64(position), atRate: 48_000)
+            if coreMedia {
+                mixer.append(1, buffer: try #require(pcm.makeSampleBuffer(time)))
+            } else {
+                mixer.append(1, buffer: pcm, when: time)
+            }
+        }
+        let silence = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000)).muted(true)
+        let packet = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
+        let signal = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000, numSamples: 12_288))
+        mixer.append(0, buffer: silence, when: .init(sampleTime: 0, atRate: 48_000))
+        try appendSecondary(packet, at: 1024)
+        mixer.append(0, buffer: silence, when: .init(sampleTime: 1024, atRate: 48_000))
+        try appendSecondary(signal, at: 2048 + gap)
+        let padding = min(gap, 48_000)
+        let tail = (1024 - padding % 1024) % 1024
+        if tail > 0 {
+            let end = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000, numSamples: tail))
+            try appendSecondary(end, at: 2048 + gap + 12_288)
+        }
+        for position in stride(from: 2048, to: 2048 + padding + 12_288 + tail, by: 1024) {
+            mixer.append(0, buffer: silence, when: .init(sampleTime: Int64(position), atRate: 48_000))
+        }
+        #expect(result.error == nil)
+        try #require(result.outputs.count == 2 + (padding + tail) / 1024 + 12)
+        for (index, buffer) in result.outputs.enumerated() {
+            #expect(try hasSignal(buffer) == (index == 1 || index >= 2 + padding / 1024))
+        }
+    }
+
     @Test func secondaryPCMIncludesTheFramesAlreadyWaitingForMixing() throws {
         try checkSecondaryPCM(frameCount: 16_384, channels: 2, interleaved: false, prefix: 4096)
     }
@@ -121,17 +157,18 @@ import Testing
         for (index, pcm) in result.outputs.enumerated() {
             #expect(result.times[index].sampleTime == Int64(index * 1024))
             #expect(pcm.frameLength == 1024)
-            let count = Int(pcm.frameLength)
-            let hasSignal: Bool
-            if let floats = pcm.floatChannelData {
-                hasSignal = UnsafeBufferPointer(start: floats[0], count: count).contains { abs($0) > 0.01 }
-            } else {
-                let integers = try #require(pcm.int16ChannelData)
-                hasSignal = UnsafeBufferPointer(start: integers[0], count: count).contains { $0.magnitude > 327 }
-            }
-            #expect(hasSignal == (index > 0))
+            #expect(try hasSignal(pcm) == (index > 0))
         }
         #expect(result.outputs.count == 1 + total / 1024)
+    }
+
+    private func hasSignal(_ pcm: AVAudioPCMBuffer) throws -> Bool {
+        let count = Int(pcm.frameLength)
+        if let floats = pcm.floatChannelData {
+            return UnsafeBufferPointer(start: floats[0], count: count).contains { abs($0) > 0.01 }
+        }
+        let integers = try #require(pcm.int16ChannelData)
+        return UnsafeBufferPointer(start: integers[0], count: count).contains { $0.magnitude > 327 }
     }
 
     @Test func mutedSecondaryTrackStaysMutedAfterMainFormatChange() throws {

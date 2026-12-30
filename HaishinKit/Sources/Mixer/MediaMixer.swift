@@ -48,7 +48,11 @@ public final actor MediaMixer {
     /// The capture session mode.
     public let captureSessionMode: CaptureSessionMode
 
-    /// The feature to mix multiple audio tracks. For example, it is possible to mix .appAudio and .micAudio from ReplayKit.
+    /// Indicates whether the mixer combines multiple audio tracks, such as ReplayKit app and microphone audio.
+    ///
+    /// The main track drives rendering. When a secondary track has a gap, the mixer pads
+    /// at most one second or 16,384 input frames, whichever is longer, per submission.
+    /// This bounds the silence queued ahead of the submitted PCM while the main track waits.
     public let isMultiTrackAudioMixingEnabled: Bool
 
     /// The dynamic range mode.

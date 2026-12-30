@@ -56,18 +56,18 @@ final class AudioMixerTrack<T: AudioMixerTrackDelegate> {
         self.outputFormat = outputFormat
     }
 
-    func append(_ sampleBuffer: CMSampleBuffer) {
+    func append(_ sampleBuffer: CMSampleBuffer, mixingBuffer: AudioRingBuffer? = nil) {
         inSourceFormat = sampleBuffer.formatDescription
         if !audioTime.hasAnchor {
             audioTime.anchor(sampleBuffer.presentationTimeStamp, sampleRate: outputFormat.sampleRate)
         }
-        ringBuffer?.append(sampleBuffer, drain: resample)
+        ringBuffer?.append(sampleBuffer, mixingBuffer: mixingBuffer, drain: resample)
     }
 
-    func append(_ audioBuffer: AVAudioPCMBuffer, when: AVAudioTime) {
+    func append(_ audioBuffer: AVAudioPCMBuffer, when: AVAudioTime, mixingBuffer: AudioRingBuffer? = nil) {
         inSourceFormat = audioBuffer.format.formatDescription
         audioTime.anchor(when, sampleRate: outputFormat.sampleRate)
-        ringBuffer?.append(audioBuffer, when: when, drain: resample)
+        ringBuffer?.append(audioBuffer, when: when, mixingBuffer: mixingBuffer, drain: resample)
     }
 
     @inline(__always)
