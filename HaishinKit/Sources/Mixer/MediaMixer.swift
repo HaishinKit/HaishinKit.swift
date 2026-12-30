@@ -361,7 +361,9 @@ public final actor MediaMixer {
     ///
     /// - Parameters:
     ///   - audioBuffer: PCM frames that remain valid for this call. Compressed audio is ignored.
-    ///   - when: The time of the first frame.
+    ///   - when: The time of the first frame. Use one clock per track. When only host time is
+    ///     available, a jump of more than 16,384 input frames from the expected time starts a
+    ///     new input clock reference. The output timeline continues without padding the jump.
     ///   - track: The audio track number. The default is zero.
     public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime, track: UInt8 = 0) {
         guard let pcm = audioBuffer as? AVAudioPCMBuffer else { return }

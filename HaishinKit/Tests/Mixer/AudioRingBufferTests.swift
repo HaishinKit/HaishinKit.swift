@@ -57,6 +57,33 @@ import Testing
         #expect(ring.counts == 0)
     }
 
+    @Test func hostClockJumpsKeepPCMAndResumeGapDetection() throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let ring = try #require(AudioRingBuffer(format))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        output.frameLength = 1024
+        var packets: [Float] = []
+        // The first jump completes a partial packet. Each jump is followed by a real gap.
+        for (position, frames, value) in [(0, 512, 1), (480_000, 512, 2), (481_536, 1024, 3),
+                                           (0, 1024, 4), (2048, 1024, 5)] {
+            pcm.frameLength = AVAudioFrameCount(frames)
+            pcm.floatChannelData?[0].update(repeating: Float(value), count: frames)
+            let when = AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: Double(position) / 48_000))
+            ring.append(pcm, when: when) {
+                while ring.isDataAvailable(1024) {
+                    guard ring.render(1024, ioData: output.mutableAudioBufferList) == noErr,
+                          let samples = output.floatChannelData?[0] else { return false }
+                    packets.append(samples[0])
+                    packets.append(samples[1023])
+                }
+                return packets.count <= 12
+            }
+        }
+        #expect(packets == [1, 2, 0, 0, 3, 3, 4, 4, 0, 0, 5, 5])
+        #expect(ring.counts == 0)
+    }
+
     @Test func longInputWrapsWithAPartialPacketAlreadyQueued() throws {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let ring = try #require(AudioRingBuffer(format, bufferCounts: 3))
