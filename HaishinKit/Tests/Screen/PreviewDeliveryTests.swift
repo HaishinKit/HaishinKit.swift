@@ -65,7 +65,8 @@ import Testing
     }
 
     @MainActor
-    @Test func previewPreservesCompressedSamplesAndOnlyReplacesImages() async throws {
+    @Test(arguments: [false, true])
+    func previewPreservesCompressedSamplesAndOnlyReplacesImages(replaceDuringDelivery: Bool) async throws {
         let url = try #require(Bundle.module.url(forResource: "SampleVideo_360x240_5mb", withExtension: "mp4"))
         let asset = AVURLAsset(url: url)
         let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
@@ -83,18 +84,25 @@ import Testing
             if sample.dataBuffer != nil { payloads += 1 }
         }
         try #require(payloads == 2)
+        let lastPacket = try #require(packets.last)
         let latest = try #require(CMVideoSampleBufferFactory.makeSampleBuffer(width: 16, height: 16))
         let frames = MediaQueue<CMSampleBuffer>.preview()
         var received: [CMSampleBuffer] = []
-        frames.startIsolated {
+        frames.startIsolated { [weak frames] sample in
             MainActor.preconditionIsolated()
-            received.append($0)
+            received.append(sample)
+            if replaceDuringDelivery, sample === lastPacket {
+                // The image behind this packet has not reached the display layer yet.
+                frames?.append(latest)
+            }
         }
         for packet in packets {
             frames.append(packet)
             frames.append(try #require(CMVideoSampleBufferFactory.makeSampleBuffer(width: 16, height: 16)))
         }
-        frames.append(latest)
+        if !replaceDuringDelivery { frames.append(latest) }
+        // Keep admission open while the packet callback submits the replacement.
+        await frames.flush()
         await frames.finish()
         #expect(received.elementsEqual(packets + [latest], by: { $0 === $1 }))
     }

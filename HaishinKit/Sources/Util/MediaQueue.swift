@@ -34,7 +34,7 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         install { inbox in
             Task {
                 while await inbox.waitForWork(isolation: isolation) {
-                    inbox.drain(consume)
+                    inbox.drain(forPreview: true, consume)
                     // A continuous producer must still give the renderer a turn.
                     if inbox.hasPendingItems { await Task.yield() }
                 }
@@ -158,8 +158,14 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
             }
         }
 
-        func takeBatch() -> [Item] {
+        func takeBatch(forPreview: Bool = false) -> [Item] {
             lock.withLock {
+                // Keep a waiting image replaceable while earlier packets or markers are delivered.
+                if forPreview, videoCount > 0, let image = pending.firstIndex(where: \.isVideo), image > 0 {
+                    let prefix = Array(pending[..<image])
+                    pending.removeFirst(image)
+                    return prefix
+                }
                 defer { pending = []; videoCount = 0 }
                 return pending
             }
@@ -169,8 +175,8 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
             drain { consume(receiver, $0) }
         }
 
-        func drain(_ consume: (Element) -> Void) {
-            for item in takeBatch() {
+        func drain(forPreview: Bool = false, _ consume: (Element) -> Void) {
+            for item in takeBatch(forPreview: forPreview) {
                 switch item {
                 case .value(let value, _):
                     if !Task.isCancelled { consume(value) }
