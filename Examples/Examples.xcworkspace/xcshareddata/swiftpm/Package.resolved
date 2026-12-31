@@ -65,11 +65,11 @@
       }
     },
     {
-      "identity" : "lottiehaishinkit",
+      "identity" : "lottiescreenobjects",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/HaishinKit/LottieHaishinKit.git",
+      "location" : "https://github.com/HaishinKit/LottieScreenObjects.git",
       "state" : {
-        "revision" : "eaef69719399ae04558ecafd82b6b0aed6d89328"
+        "revision" : "5cf3ee614e2eb8e88db75872ae994acdb24e96ec"
       }
     },
     {

@@ -19,7 +19,7 @@ It also offers common processing across each module.
 | RTCHaishinKit | Provides the WebRTC WHEP/WHIP protocol stack. Currently in alpha. |
 | MoQTHaishinKit | Provides the MoQT protocol stack. Currently in alpha. |
 
-For animation overlays, use [LottieHaishinKit](https://github.com/HaishinKit/LottieHaishinKit) or [PAGHaishinKit](https://github.com/HaishinKit/PAGHaishinKit) as separate Swift packages.
+For animation overlays, use [LottieScreenObjects](https://github.com/HaishinKit/LottieScreenObjects) or [PAGScreenObjects](https://github.com/HaishinKit/PAGScreenObjects) as separate Swift packages.
 
 ## 🎨 Features
 The following features are available:

@@ -14,7 +14,7 @@ struct SampleLicenseButton: View {
                             NavigationLink(String(localized: "Software codecs", table: "SampleLicenses")) {
                                 SoftwareCodecLicenseView()
                             }
-                            #if canImport(PAGHaishinKit)
+                            #if canImport(PAGScreenObjects)
                             NavigationLink("PAG") {
                                 ScrollView { Text(verbatim: pagNotices).textSelection(.enabled).padding() }
                             }
@@ -46,7 +46,7 @@ struct SampleLicenseButton: View {
             }
     }
 
-    #if canImport(PAGHaishinKit)
+    #if canImport(PAGScreenObjects)
     private var pagNotices: String {
         guard let url = Bundle.main.url(forResource: "PAGNotices.generated", withExtension: "txt") else { return "Missing PAG notices" }
         return (try? String(contentsOf: url, encoding: .utf8)) ?? "Missing PAG notices"

@@ -34,7 +34,7 @@ maintenance and streaming compatibility testing.
 - **Screen Capture** ✨Supports ReplayKit(iOS) and ScreenCaptureKit(macOS) api.
 - **Video mixing** ✨Possible to display any text or bitmap on a video during broadcasting or viewing. This allows for various applications such as watermarking and time display.
 
-Optional animation overlays are available as separate Swift packages through [LottieHaishinKit](https://github.com/HaishinKit/LottieHaishinKit) and [PAGHaishinKit](https://github.com/HaishinKit/PAGHaishinKit).
+Optional animation overlays are available as separate Swift packages through [LottieScreenObjects](https://github.com/HaishinKit/LottieScreenObjects) and [PAGScreenObjects](https://github.com/HaishinKit/PAGScreenObjects).
 
 ## 🌏 Requirements
 
@@ -67,7 +67,7 @@ The package declares Swift tools version 6.0. The review and release workflows o
 - If an issue occurs, please check whether it also happens in the examples app.
 - [System codec inspector](HaishinKit/Sources/Docs.docc/codec-support.md): VideoToolbox and AudioConverter reports in the iOS, macOS, tvOS and visionOS samples.
 - **macOS simultaneous publishing:** Add any number of destinations in **Publish**, each with its own encoder settings and start/stop controls. RTMP/RTMPS uses a URL and key; SRT caller and WHIP use complete URLs. SRT uses AAC with H.264/HEVC; WHIP uses Opus with H.264. SRT listener and WHIP authentication are unsupported in the sample. Outputs encode separately; resource use grows with their number.
-- [Optional PAG animations](https://github.com/HaishinKit/PAGHaishinKit) are available through the opt-in iOS and macOS example workspace.
+- [Optional PAG animations](https://github.com/HaishinKit/PAGScreenObjects) are available through the opt-in iOS and macOS example workspace.
 - [Apple TV studio](Examples/tvOS/README.md): Bonjour SRT send/receive, test signals, and Continuity Camera (tvOS 17+).
 
 The macOS example below publishes a test-signal ScreenObject and receives it over SRT, without a camera.

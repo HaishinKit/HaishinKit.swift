@@ -47,7 +47,7 @@ struct SceneEditorView: View {
     @State private var pendingSceneID: String?
     @State private var importKind: StudioLayer.Kind = .image
     @State private var importing = false
-    #if canImport(PAGHaishinKit)
+    #if canImport(PAGScreenObjects)
     @State private var importingPAG = false
     #endif
     @State private var deletingScene = false
@@ -127,7 +127,7 @@ struct SceneEditorView: View {
                             importKind = .image
                             importing = true
                         }
-                        #if canImport(PAGHaishinKit)
+                        #if canImport(PAGScreenObjects)
                         Button("PAG…", systemImage: "film.stack") { importingPAG = true }
                         #endif
                         Button(String(localized: "Video file…"), systemImage: "film") {
@@ -145,7 +145,7 @@ struct SceneEditorView: View {
                                 .secondary
                             ).padding(12)
                         }
-                        #if canImport(PAGHaishinKit)
+                        #if canImport(PAGScreenObjects)
                         if let filename = model.pagFilename {
                             HStack {
                                 Button(filename) { model.selectedObjectID = model.pagID }
@@ -222,7 +222,7 @@ struct SceneEditorView: View {
         } message: { Text("This changes the mixer output immediately, including any live streams.") }
         .onAppear { sceneName = model.scene.name }
         .onChange(of: model.selectedSceneID) { _, _ in sceneName = model.scene.name }
-        #if canImport(PAGHaishinKit)
+        #if canImport(PAGScreenObjects)
         .fileImporter(isPresented: $importingPAG, allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url): model.addPAG(url)
@@ -336,7 +336,7 @@ struct SceneObjectInspector: View {
                 Text(String(localized: "Use Return or Apply to save changes. Drag objects to move; drag the bottom-right handle to resize."))
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                #if canImport(PAGHaishinKit)
+                #if canImport(PAGScreenObjects)
                 if let id = model.pagID, model.selectedObjectID == id {
                     Text(SamplePAGFile.editingMessage).font(.callout).foregroundStyle(.secondary)
                 } else {
@@ -480,7 +480,7 @@ struct SceneOutlineView: View {
     @State private var editingObject = false
     @State private var importKind: StudioLayer.Kind = .image
     @State private var importing = false
-    #if canImport(PAGHaishinKit)
+    #if canImport(PAGScreenObjects)
     @State private var importingPAG = false
     #endif
     @State private var addingSceneID: String?
@@ -513,7 +513,7 @@ struct SceneOutlineView: View {
                                 .font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        #if canImport(PAGHaishinKit)
+                        #if canImport(PAGScreenObjects)
                         if isCurrent, let filename = model.pagFilename {
                             HStack {
                                 Button(filename) { model.selectedObjectID = model.pagID; editingObject = true }.lineLimit(1)
@@ -575,7 +575,7 @@ struct SceneOutlineView: View {
             case .failure(let error): model.errorMessage = error.localizedDescription
             }
         }
-        #if canImport(PAGHaishinKit)
+        #if canImport(PAGScreenObjects)
         .fileImporter(isPresented: $importingPAG, allowedContentTypes: [UTType(filenameExtension: "pag") ?? .data]) { result in
             guard addingSceneID == model.selectedSceneID, isEnabled, canEdit() else { return }
             switch result {
@@ -635,7 +635,7 @@ struct SceneOutlineView: View {
         Button(String(localized: "Text"), systemImage: "textformat") { addSource(.text, sceneID: sceneID) }
         Button(String(localized: "Image file…"), systemImage: "photo") { addingSceneID = sceneID; importKind = .image; importing = true }
         Button(String(localized: "Video file…"), systemImage: "film") { addingSceneID = sceneID; importKind = .video; importing = true }
-        #if canImport(PAGHaishinKit)
+        #if canImport(PAGScreenObjects)
         Button("PAG…", systemImage: "film.stack") { addingSceneID = sceneID; importingPAG = true }
         #endif
     }
