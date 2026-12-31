@@ -1,7 +1,7 @@
 name: Release milestones
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [main]
   release:
     types: [published]
 permissions:
@@ -11,3 +11,5 @@ permissions:
 jobs:
   milestones:
     uses: HaishinKit/.github/.github/workflows/milestones.yml@main
+    with:
+      minimum-version: '2.4.0'
