@@ -29,6 +29,7 @@ add.call('Swift System', 'swift-system', 'https://github.com/apple/swift-system'
 add.call('Swift Log', 'swift-log', 'https://github.com/apple/swift-log', [checkout.call('swift-log', 'LICENSE.txt'), checkout.call('swift-log', 'NOTICE.txt')])
 add.call('EventSource', 'eventsource', 'https://github.com/mattt/eventsource', [checkout.call('eventsource', 'LICENSE.md')])
 add.call('Logboard', 'logboard', 'https://github.com/shogo4405/Logboard', [checkout.call('Logboard', 'LICENSE.md')])
+add.call('LottieHaishinKit', 'lottiehaishinkit', 'https://github.com/HaishinKit/LottieHaishinKit', [checkout.call('LottieHaishinKit', 'LICENSE.md')])
 add.call('Lottie', 'lottie-ios', 'https://github.com/airbnb/lottie-ios', [checkout.call('lottie-ios', 'LICENSE')])
 entries << { name: '8-bit Cat — Yaamin Mohamed', version: 'Sample asset',
              url: 'https://lottiefiles.com/free-animation/8-bit-cat-BSlQH8qg6q',
