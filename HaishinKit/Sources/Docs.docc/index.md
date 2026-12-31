@@ -14,13 +14,12 @@ It also offers common processing across each module.
 | Module | Description |
 |:-|:-|
 | HaishinKit | This module. |
-| LottieHaishinKit | Optional Lottie animation screen objects. |
 | RTMPHaishinKit | Provides the RTMP protocol stack. |
 | SRTHaishinKit | Provides the SRT protocol stack. |
 | RTCHaishinKit | Provides the WebRTC WHEP/WHIP protocol stack. Currently in alpha. |
 | MoQTHaishinKit | Provides the MoQT protocol stack. Currently in alpha. |
 
-For PAG animation overlays, see the independent [PAGScreenObjects Swift Package](https://github.com/HaishinKit/PAGScreenObjects).
+For animation overlays, use [LottieScreenObjects](https://github.com/HaishinKit/LottieScreenObjects) or [PAGScreenObjects](https://github.com/HaishinKit/PAGScreenObjects) as separate Swift packages.
 
 ## 🎨 Features
 The following features are available:

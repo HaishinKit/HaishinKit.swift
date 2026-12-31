@@ -74,9 +74,10 @@ File.open(File.join(root, '.pag-generation.lock'), File::RDWR | File::CREAT, 0o6
             next [line, extra]
           end
           id = ids.find { |value| line.include?(value) }
-          if id && line.include?('LottieHaishinKit')
-            extra = line.gsub('LottieHaishinKit', 'PAGScreenObjects')
+          if id && line.include?('LottieScreenObjects')
+            extra = line.gsub('LottieScreenObjects', 'PAGScreenObjects')
             ids.each { |value| extra = extra.gsub(value, value.sub('D0C', 'E0C')) }
+            extra = extra.sub(/package = [^;]+; /, '')
             extra = extra.sub('productName = PAGScreenObjects;', 'package = E00000000000000000000001; productName = PAGScreenObjects;')
             [line, extra]
           else

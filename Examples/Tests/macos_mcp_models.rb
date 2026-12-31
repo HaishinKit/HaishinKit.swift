@@ -7,6 +7,8 @@ root = File.expand_path('../..', __dir__)
 project = File.read(File.join(root, 'Examples/Examples.xcodeproj/project.pbxproj'))
 mcp_revision = project[/repositoryURL = "https:\/\/github\.com\/HaishinKit\/MCPHaishinKit\.git"; requirement = \{kind = revision; revision = ([a-f0-9]{40});/, 1]
 abort 'The sample must pin an MCPHaishinKit revision.' unless mcp_revision
+lottie_revision = project[/repositoryURL = "https:\/\/github\.com\/HaishinKit\/LottieScreenObjects\.git"; requirement = \{kind = revision; revision = ([a-f0-9]{40});/, 1]
+abort 'The sample must pin a LottieScreenObjects revision.' unless lottie_revision
 pag_enabled = ENV['HAISHINKIT_PAG_MODEL_TESTS'] == '1'
 pag_package = ENV.fetch('PAG_SCREEN_OBJECTS_PACKAGE_DIR') { ENV.fetch('PAG_HAISHINKIT_PACKAGE_DIR', File.expand_path('../PAGScreenObjects', root)) }
 abort 'PAGScreenObjects checkout is missing; set PAG_SCREEN_OBJECTS_PACKAGE_DIR.' if pag_enabled && !File.file?(File.join(pag_package, 'Package.swift'))
@@ -98,14 +100,15 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     let package = Package(name: "MacMcpModels", platforms: [.macOS(.v14)], dependencies: [
         #{pag_enabled ? ".package(name: \"PAGScreenObjects\", path: #{JSON.generate(File.expand_path(pag_package))})," : ""}
         .package(name: "HaishinKit", path: #{JSON.generate(root)}),
-        .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)})
+        .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)}),
+        .package(url: "https://github.com/HaishinKit/LottieScreenObjects.git", revision: #{JSON.generate(lottie_revision)})
     ], targets: [.testTarget(name: "Models", dependencies: [
         #{pag_enabled ? '.product(name: "PAGScreenObjects", package: "PAGScreenObjects"),' : ""}
         .product(name: "HaishinKit", package: "HaishinKit"),
         .product(name: "SRTHaishinKit", package: "HaishinKit"),
         .product(name: "RTMPHaishinKit", package: "HaishinKit"),
         .product(name: "RTCHaishinKit", package: "HaishinKit"),
-        .product(name: "LottieHaishinKit", package: "HaishinKit"),
+        .product(name: "LottieScreenObjects", package: "LottieScreenObjects"),
         .product(name: "VPXHaishinKit", package: "HaishinKit"),
         .product(name: "AOMHaishinKit", package: "HaishinKit"),
         .product(name: "MCPHaishinKit", package: "MCPHaishinKit")

@@ -16,6 +16,7 @@ Use these links when browsing the repository on GitHub or reading the Markdown f
 
 | From | To | Guide |
 | --- | --- | --- |
+| 2.3.x | 2.4.0 | [Moving from 2.3.x to 2.4.0](migration-2.3.x-to-2.4.0.md) |
 | 2.2.x | 2.3.x | [Moving from 2.2.x APIs to 2.3.x](https://github.com/HaishinKit/HaishinKit.swift/blob/main/HaishinKit/Sources/Docs.docc/migration-2.2.x-to-2.3.x.md) |
 | 2.0.x | 2.1.0 | [Moving from 2.0.x APIs to 2.1.0](https://github.com/HaishinKit/HaishinKit.swift/blob/main/HaishinKit/Sources/Docs.docc/migration-2.0.x-to-2.1.0.md) |
 | 1.9.x | 2.0.0 | [Moving from 1.9.x APIs to 2.0.0](https://github.com/HaishinKit/HaishinKit.swift/blob/main/HaishinKit/Sources/Docs.docc/migration-1.9.x-to-2.0.0.md) |
@@ -35,6 +36,7 @@ Use these links when browsing the repository on GitHub or reading the Markdown f
 
 ### Migrating to 2.x
 
+- <doc:migration-2.3.x-to-2.4.0>
 - <doc:migration-2.2.x-to-2.3.x>
 - <doc:migration-2.0.x-to-2.1.0>
 - <doc:migration-1.9.x-to-2.0.0>

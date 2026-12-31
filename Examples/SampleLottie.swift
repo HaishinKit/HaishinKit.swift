@@ -1,7 +1,7 @@
 import Foundation
 import HaishinKit
 import Lottie
-import LottieHaishinKit
+import LottieScreenObjects
 
 #if os(macOS)
 import AppKit

@@ -34,6 +34,8 @@ maintenance and streaming compatibility testing.
 - **Screen Capture** ✨Supports ReplayKit(iOS) and ScreenCaptureKit(macOS) api.
 - **Video mixing** ✨Possible to display any text or bitmap on a video during broadcasting or viewing. This allows for various applications such as watermarking and time display.
 
+Optional animation overlays are available as separate Swift packages through [LottieScreenObjects](https://github.com/HaishinKit/LottieScreenObjects) and [PAGScreenObjects](https://github.com/HaishinKit/PAGScreenObjects).
+
 ## 🌏 Requirements
 
 ### Development

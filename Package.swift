@@ -25,7 +25,6 @@ let package = Package(
     products: [
         .library(name: "AOMHaishinKit", targets: ["AOMHaishinKit"]),
         .library(name: "HaishinKit", targets: ["HaishinKit"]),
-        .library(name: "LottieHaishinKit", targets: ["LottieHaishinKit"]),
         .library(name: "VPXHaishinKit", targets: ["VPXHaishinKit"]),
         .library(name: "RTMPHaishinKit", targets: ["RTMPHaishinKit"]),
         .library(name: "SRTHaishinKit", targets: ["SRTHaishinKit"]),
@@ -33,7 +32,6 @@ let package = Package(
         .library(name: "RTCHaishinKit", targets: ["RTCHaishinKit"])
     ],
     dependencies: [
-        .package(url: "https://github.com/airbnb/lottie-ios.git", from: "4.6.1"),
         .package(url: "https://github.com/HaishinKit/libaom-xcframework.git", from: "3.15.4"),
         .package(url: "https://github.com/HaishinKit/libvpx-xcframework.git", from: "1.17.1"),
         .package(url: "https://github.com/HaishinKit/libdatachannel-xcframework.git", from: "0.25.1"),
@@ -88,19 +86,6 @@ let package = Package(
             name: "RTMPHaishinKit",
             dependencies: ["HaishinKit"],
             path: "RTMPHaishinKit/Sources",
-            swiftSettings: swiftSettings
-        ),
-        .target(
-            name: "LottieHaishinKit",
-            dependencies: ["HaishinKit", .product(name: "Lottie", package: "lottie-ios")],
-            path: "LottieHaishinKit/Sources",
-            swiftSettings: swiftSettings
-        ),
-        .testTarget(
-            name: "LottieHaishinKitTests",
-            dependencies: ["LottieHaishinKit", "HaishinKit", .product(name: "Lottie", package: "lottie-ios")],
-            path: "LottieHaishinKit/Tests",
-            resources: [.process("Fixtures")],
             swiftSettings: swiftSettings
         ),
         .target(

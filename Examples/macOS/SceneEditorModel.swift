@@ -1,7 +1,7 @@
 import AVFoundation
 import CoreImage
 import HaishinKit
-import LottieHaishinKit
+import LottieScreenObjects
 import SwiftUI
 #if canImport(PAGScreenObjects)
 import PAGScreenObjects
