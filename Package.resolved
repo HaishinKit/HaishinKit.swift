@@ -1,5 +1,5 @@
 {
-  "originHash" : "9f32264ef0a3759db5e2f4b8e37f2c5307ec95d89966e9ec37756d979ade0d64",
+  "originHash" : "9f3847d3a7e165f2e478d3293b0b096650006afe1b438abbcab96dbe56a9d48b",
   "pins" : [
     {
       "identity" : "libaom-xcframework",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/HaishinKit/libdatachannel-xcframework.git",
       "state" : {
-        "revision" : "dfa7bad6ab64c098aeeb9da0c995d230776ee223",
-        "version" : "0.25.0"
+        "revision" : "2e31cb9ef6993a4ad28048d0cbf3c8901e51b132",
+        "version" : "0.25.1"
       }
     },
     {

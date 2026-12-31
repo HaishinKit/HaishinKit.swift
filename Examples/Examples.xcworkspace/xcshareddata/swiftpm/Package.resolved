@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/HaishinKit/libdatachannel-xcframework.git",
       "state" : {
-        "revision" : "dfa7bad6ab64c098aeeb9da0c995d230776ee223",
-        "version" : "0.25.0"
+        "revision" : "2e31cb9ef6993a4ad28048d0cbf3c8901e51b132",
+        "version" : "0.25.1"
       }
     },
     {
