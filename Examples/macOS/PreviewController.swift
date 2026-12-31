@@ -26,13 +26,33 @@ final class PreviewController: NSObject, ObservableObject, NSWindowDelegate, Med
     private var inlineView: NSView? { didSet { updateOutputs() } }
     private var panel: NSPanel?
     private var floatingView: NSView? { didSet { updateOutputs() } }
-    private nonisolated let outputs = OSAllocatedUnfairLock(initialState: [any MediaMixerOutput & StreamOutput]())
+    private nonisolated let outputs = OSAllocatedUnfairLock(initialState: PreviewViews([]))
+
+    // A renderer can be replaced during a callback. Release the snapshot's
+    // AppKit views on the main actor even if the producer finishes last.
+    @MainActor
+    private final class PreviewViews {
+        nonisolated let views: [any MediaMixerOutput & StreamOutput]
+
+        nonisolated init(_ views: [any MediaMixerOutput & StreamOutput]) {
+            self.views = views
+        }
+
+        isolated deinit {}
+    }
 
     // Only the main actor changes views. Producers forward samples directly
     // to each view's preview queue after releasing the lock.
     private func updateOutputs() {
         let views = [inlineView, floatingView].compactMap { $0 as? any MediaMixerOutput & StreamOutput }
-        outputs.withLock { $0 = views }
+        let snapshot = PreviewViews(views)
+        outputs.withLock { $0 = snapshot }
+    }
+
+    private nonisolated func forEachView(_ body: (any MediaMixerOutput & StreamOutput) -> Void) {
+        withExtendedLifetime(outputs.withLock { $0 }) { snapshot in
+            snapshot.views.forEach(body)
+        }
     }
 
     func install(_ view: NSView) {
@@ -103,16 +123,10 @@ final class PreviewController: NSObject, ObservableObject, NSWindowDelegate, Med
     nonisolated func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
     nonisolated func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {}
     nonisolated func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-        let views = outputs.withLock { $0 }
-        for view in views {
-            view.mixer(mixer, didOutput: sampleBuffer)
-        }
+        forEachView { $0.mixer(mixer, didOutput: sampleBuffer) }
     }
     nonisolated func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {
-        let views = outputs.withLock { $0 }
-        for view in views {
-            view.stream(stream, didOutput: video)
-        }
+        forEachView { $0.stream(stream, didOutput: video) }
     }
 }
 
