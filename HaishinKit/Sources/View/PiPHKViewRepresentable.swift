@@ -1,89 +1,100 @@
-#if os(iOS) || os(tvOS) || os(visionOS)
 import AVFoundation
 import SwiftUI
 
-/// A SwiftUI view that displays using a `PiPHKView`.
-public struct PiPHKViewRepresentable: UIViewRepresentable {
-    /// A type that presents the captured content.
+/// A SwiftUI preview backed by a ``PiPHKView``.
+///
+/// Each underlying view connects once. Use a new SwiftUI identity when changing sources.
+@preconcurrency @MainActor
+public struct PiPHKViewRepresentable {
+    /// A source that supplies video to a preview.
     public protocol PreviewSource {
+        /// Connects a newly created preview on the main actor.
+        /// - Parameter view: The preview with its initial settings applied.
         func connect(to view: PiPHKView)
     }
 
-    public typealias UIViewType = PiPHKView
-
-    /// Specifies the preview source.
+    /// The source connected when SwiftUI creates the underlying view.
     public let previewSource: any PreviewSource
-    /// Specifies the videoGravity for PiPHKView.
+    /// How the video fits the preview's bounds.
     public var videoGravity: AVLayerVideoGravity = .resizeAspect
 
-    private var view = PiPHKView(frame: .zero)
+    private var trackSelection: PreviewTrack = .automatic
 
-    /// Creates a view representable.
+    /// Creates a preview description. SwiftUI creates the underlying view on demand.
+    /// - Parameters:
+    ///   - previewSource: The source to connect to the preview.
+    ///   - videoGravity: How the video fits the preview. Defaults to `.resizeAspect`.
     public init(previewSource: any PreviewSource, videoGravity: AVLayerVideoGravity = .resizeAspect) {
         self.previewSource = previewSource
         self.videoGravity = videoGravity
     }
 
-    /// Selects the mixer video before the preview source connects.
-    /// - Parameter id: A source track, `UInt8.max` for mixed video, or `nil` to disable video.
-    /// - Returns: This preview with its track selection updated.
+    /// Selects the mixer video before connection and whenever SwiftUI updates the preview.
+    ///
+    /// Omitting this modifier leaves the view's track selection unchanged.
+    /// - Parameter id: A source track, `UInt8.max` for mixed video, or `nil` to disable mixer video.
+    /// - Returns: A copy of the preview with the requested track selection.
     public func track(_ id: UInt8?) -> Self {
-        view.videoTrackId = id
-        return self
+        var preview = self
+        preview.trackSelection = .selected(id)
+        return preview
     }
 
-    public func makeUIView(context: Context) -> PiPHKView {
+    private func makeView() -> PiPHKView {
+        let view = PiPHKView(frame: .zero)
+        updateView(view)
         previewSource.connect(to: view)
         return view
     }
 
-    public func updateUIView(_ uiView: PiPHKView, context: Context) {
-        uiView.videoGravity = videoGravity
+    private func updateView(_ view: PiPHKView) {
+        if case let .selected(id) = trackSelection {
+            view.videoTrackId = id
+        }
+        if view.videoGravity != videoGravity {
+            view.videoGravity = videoGravity
+        }
     }
 }
 
-#else
-import AVFoundation
-import SwiftUI
-
-/// A SwiftUI view that displays using a `PiPHKView`.
-public struct PiPHKViewRepresentable: NSViewRepresentable {
-    /// A type that presents the captured content.
-    public protocol PreviewSource {
-        func connect(to view: PiPHKView)
-    }
-
+#if os(macOS)
+extension PiPHKViewRepresentable: NSViewRepresentable {
+    /// The underlying preview view.
     public typealias NSViewType = PiPHKView
 
-    /// Specifies the preview source.
-    public let previewSource: any PreviewSource
-    /// Specifies the videoGravity for PiPHKView.
-    public var videoGravity: AVLayerVideoGravity = .resizeAspect
-
-    private var view = PiPHKView(frame: .zero)
-
-    /// Creates a view representable.
-    public init(previewSource: any PreviewSource, videoGravity: AVLayerVideoGravity = .resizeAspect) {
-        self.previewSource = previewSource
-        self.videoGravity = videoGravity
-    }
-
-    /// Selects the mixer video before the preview source connects.
-    /// - Parameter id: A source track, `UInt8.max` for mixed video, or `nil` to disable video.
-    /// - Returns: This preview with its track selection updated.
-    public func track(_ id: UInt8?) -> Self {
-        view.videoTrackId = id
-        return self
-    }
-
+    /// Creates a preview and connects it to the source.
+    /// - Parameter context: The current SwiftUI context.
+    /// - Returns: A configured preview for this view identity.
     public func makeNSView(context: Context) -> PiPHKView {
-        previewSource.connect(to: view)
-        return view
+        makeView()
     }
 
+    /// Applies the current settings to the connected preview.
+    /// - Parameters:
+    ///   - nsView: The preview that SwiftUI is reusing.
+    ///   - context: The current SwiftUI context.
     public func updateNSView(_ nsView: PiPHKView, context: Context) {
-        nsView.videoGravity = videoGravity
+        updateView(nsView)
     }
 }
+#else
+extension PiPHKViewRepresentable: UIViewRepresentable {
+    /// The underlying preview view.
+    public typealias UIViewType = PiPHKView
 
+    /// Creates a preview and connects it to the source.
+    /// - Parameter context: The current SwiftUI context.
+    /// - Returns: A configured preview for this view identity.
+    public func makeUIView(context: Context) -> PiPHKView {
+        makeView()
+    }
+
+    /// Applies the current settings to the connected preview.
+    /// - Parameters:
+    ///   - uiView: The preview that SwiftUI is reusing.
+    ///   - context: The current SwiftUI context.
+    public func updateUIView(_ uiView: PiPHKView, context: Context) {
+        updateView(uiView)
+    }
+}
 #endif
