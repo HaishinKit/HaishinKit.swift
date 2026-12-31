@@ -110,8 +110,8 @@ public actor StreamRecorder {
     }()
     #endif
 
+    nonisolated let samples = MediaQueue<CMSampleBuffer>()
     private nonisolated let trackSelection = MixerTrackSelection()
-    private nonisolated let samples = MediaQueue<CMSampleBuffer>()
     private var isStopping = false
     private var isReadyForStartWriting: Bool {
         guard let writer = writer else {
