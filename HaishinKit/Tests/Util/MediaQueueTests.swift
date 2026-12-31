@@ -100,6 +100,38 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func singleWaitingImageIsReleasedOutsideTheLockAfterReplacement() async {
+        final class Sample: Sendable {
+            let id: Int
+            let release: @Sendable () -> Void
+
+            init(_ id: Int, release: @escaping @Sendable () -> Void = {}) {
+                self.id = id
+                self.release = release
+            }
+
+            deinit { release() }
+        }
+
+        let queue = MediaQueue<Sample>(isVideo: { $0.id > 0 })
+        let receiver = Values()
+        func submit(to receiver: isolated Values) {
+            queue.start(on: receiver) { $0.add($1.id) }
+            queue.append(Sample(1))
+            queue.append(Sample(-1))
+            queue.append(Sample(2))
+            // Lowering the limit can discard multiple images on the next submission.
+            queue.setVideoLimit(1)
+            queue.append(Sample(3) { [weak queue] in queue?.append(Sample(-3)) })
+            queue.append(Sample(-2))
+            queue.append(Sample(4))
+        }
+        await submit(to: receiver)
+        await queue.finish()
+        #expect(await receiver.items == [-1, -2, 4, -3])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func cancellingMidBatchDoesNotDeliverTheTailAfterRestart() async {
         let queue = MediaQueue<Int>()
         let values = Values()
