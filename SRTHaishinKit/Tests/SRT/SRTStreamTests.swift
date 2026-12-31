@@ -1,9 +1,63 @@
+import AVFoundation
 import Foundation
 import HaishinKit
 @testable import SRTHaishinKit
 import Testing
 
 @Suite actor SRTStreamTests {
+    @Test(.timeLimit(.minutes(1)))
+    func directInputSharesMixerOrderAndBypassesTheVideoLimit() async throws {
+        let connection = SRTConnection()
+        defer { withExtendedLifetime(connection) {} }
+        let stream = SRTStream(connection: connection)
+        let output = Output()
+        await stream.addOutput(output)
+        await stream.setVideoInputBufferCounts(1)
+        try await Self.submit(to: stream)
+        await stream.flushInput()
+        output.times.continuation.finish()
+        var times: [CMTime] = []
+        for await time in output.times.stream { times.append(time) }
+        // Only the first waiting mixer image is replaceable.
+        #expect(times == (1...4).map { CMTime(value: Int64($0), timescale: 30) })
+    }
+
+    private static func submit(to stream: isolated SRTStream) throws {
+        // Hold the actor until all five inputs are waiting.
+        let mixer = MediaMixer(captureSessionMode: .manual)
+        var pixels: CVPixelBuffer?
+        try #require(CVPixelBufferCreate(nil, 16, 16, kCVPixelFormatType_32BGRA, nil, &pixels) == kCVReturnSuccess)
+        let image = try #require(pixels)
+        let format = try CMVideoFormatDescription(imageBuffer: image)
+        func video(_ index: Int64) throws -> CMSampleBuffer {
+            let timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30),
+                                            presentationTimeStamp: CMTime(value: index, timescale: 30),
+                                            decodeTimeStamp: .invalid)
+            return try CMSampleBuffer(imageBuffer: image, formatDescription: format, sampleTiming: timing)
+        }
+        let audio = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: audio, frameCapacity: 1024))
+        pcm.frameLength = 1024
+        pcm.floatChannelData?.pointee.update(repeating: 0, count: 1024)
+        stream.mixer(mixer, didOutput: try video(0))
+        stream.append(try video(1))
+        stream.append(pcm, when: AVAudioTime(sampleTime: 3200, atRate: 48_000))
+        stream.mixer(mixer, didOutput: try video(3))
+        stream.append(try video(4))
+    }
+
+    private final class Output: StreamOutput {
+        let times = AsyncStream<CMTime>.makeStream()
+
+        func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {
+            times.continuation.yield(when.makeTime())
+        }
+
+        func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {
+            times.continuation.yield(video.presentationTimeStamp)
+        }
+    }
+
     @Test func activePlaybackRejectsBufferChangesUntilStopped() async throws {
         let listener = SRTConnection()
         let connection = SRTConnection()

@@ -268,8 +268,9 @@ private actor PlaybackTestStream: StreamConvertible {
     func setVideoSettings(_ settings: VideoCodecSettings) {}
     func setSoundTransform(_ transform: SoundTransform) {}
     func setVideoInputBufferCounts(_ counts: Int) {}
-    func append(_ sample: CMSampleBuffer) {}
-    func append(_ buffer: AVAudioBuffer, when: AVAudioTime) {}
+    nonisolated func append(_ sample: CMSampleBuffer) {}
+    nonisolated func append(_ buffer: AVAudioBuffer, when: AVAudioTime) {}
+    func flushInput() async {}
     func dispatch(_ event: NetworkMonitorEvent) {}
     nonisolated func mixer(_ mixer: MediaMixer, didOutput sample: CMSampleBuffer) {}
     nonisolated func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}

@@ -48,8 +48,10 @@ public actor RTCStream {
 
     /// Starts sending, receiving, or both. Inactive/unknown stops both pipelines.
     /// Reapplying a direction does not create additional encoder consumers.
-    /// Enabling sending discards pending preview frames. Changing between two
-    /// sending directions preserves queued media.
+    /// Starting or stopping the sender discards pending direct and mixer input.
+    /// Changing between two sending directions preserves queued media.
+    /// To finish processing preview input first, stop submitting and await
+    /// `flushInput()`. This does not wait for encoding or network delivery.
     /// - Parameter direction: Media flow relative to the local peer.
     public func setDirection(_ direction: RTCDirection) async {
         self.direction = direction
@@ -76,7 +78,7 @@ public actor RTCStream {
         }
     }
 
-    /// Removes associated tracks and stops both media pipelines.
+    /// Removes associated tracks, discards pending input and stops both media pipelines.
     /// This method does not close the peer connection.
     public func close() async {
         if !outgoing.isRunning { restartInput() }
@@ -192,17 +194,25 @@ extension RTCStream: _Stream {
         }
     }
 
-    /// Processes an audio or video sample buffer.
+    /// Queues an audio or video sample for the stream to process asynchronously.
     ///
-    /// Uncompressed buffers are queued for encoding. Compressed video is sent to
-    /// associated tracks, while compressed audio is passed to incoming media processing.
-    /// Uncompressed video is also delivered to stream outputs. VP9 compressed input
-    /// must contain one raw frame per sample; multi-frame superframes are discarded.
+    /// Submit samples in order from a synchronous producer. Direct input shares
+    /// the mixer FIFO and bypasses the mixer video limit.
+    /// While sending, the stream encodes raw video and forwards compressed video
+    /// to associated tracks. Compressed audio goes to incoming media processing.
+    /// Use ``append(_:when:)`` to send PCM audio.
+    /// Raw video also reaches stream outputs. Supply one VP9 frame per sample.
+    /// The stream discards multi-frame superframes.
     /// For VP8/VP9 publishing, supply input at the configured `expectedFrameRate`
-    /// (30 fps when nil); remote frame-rate limits validate this hint, not sample cadence.
+    /// (30 fps when nil). Remote frame-rate limits validate only this hint.
     ///
-    /// - Parameter sampleBuffer: The sample buffer to process.
-    public func append(_ sampleBuffer: CMSampleBuffer) {
+    /// - Parameter sampleBuffer: A sample buffer. Keep the sample and its backing
+    ///   storage read-only while the stream or its outputs retain them.
+    nonisolated public func append(_ sampleBuffer: CMSampleBuffer) {
+        input.appendDirect(.video(sampleBuffer))
+    }
+
+    package func process(_ sampleBuffer: CMSampleBuffer) {
         switch sampleBuffer.formatDescription?.mediaType {
         case .video:
             if sampleBuffer.formatDescription?.isCompressed == true {
@@ -222,15 +232,21 @@ extension RTCStream: _Stream {
         }
     }
 
-    /// Supplies audio for encoding or transmission.
+    /// Queues audio for the stream to process asynchronously.
     ///
-    /// PCM audio is queued for encoding and delivered to stream outputs.
-    /// Compressed audio is sent to associated tracks.
+    /// Submit buffers in order from a synchronous producer. Direct input shares
+    /// the mixer FIFO. The stream delivers PCM to its outputs. While sending,
+    /// it encodes PCM and forwards compressed Opus packets to associated tracks.
     ///
     /// - Parameters:
-    ///   - audioBuffer: The PCM or compressed audio buffer.
-    ///   - when: The timestamp associated with the buffer.
-    public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
+    ///   - audioBuffer: A PCM or Opus buffer. Keep its storage read-only while
+    ///     the stream or its outputs retain it.
+    ///   - when: The increasing host or sample time of the buffer.
+    nonisolated public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
+        input.appendDirect(.audio(audioBuffer, when))
+    }
+
+    package func process(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
         switch audioBuffer {
         case let audioBuffer as AVAudioPCMBuffer:
             outgoing.append(audioBuffer, when: when)

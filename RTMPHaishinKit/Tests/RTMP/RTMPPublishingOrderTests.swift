@@ -54,7 +54,8 @@ import Testing
         }
     }
 
-    @Test func closingDrainsMixerAudioAndCodecOutputBeforeRestart() async throws {
+    @Test(arguments: [false, true])
+    func closingDrainsAudioAndCodecOutputBeforeRestart(direct: Bool) async throws {
         let connection = RTMPConnection()
         defer { withExtendedLifetime(connection) {} }
         let stream = RTMPStream(connection: connection)
@@ -67,7 +68,7 @@ import Testing
             try await acknowledge(.publish, code: .publishStart, on: stream)
             _ = try await publishing.value
             let before = await stream.info.byteCount
-            let closing = Task { try await submitAndClose(stream) }
+            let closing = Task { try await submitAndClose(stream, direct: direct) }
             try await wait(for: .idle, on: stream)
             // The stream has submitted encoded packets before the close command.
             #expect(await stream.info.byteCount > before + closeSize)
@@ -87,7 +88,7 @@ import Testing
     }
 
     // Keep the actor busy so that close starts with the entire burst still queued.
-    private func submitAndClose(_ stream: isolated RTMPStream) async throws {
+    private func submitAndClose(_ stream: isolated RTMPStream, direct: Bool) async throws {
         let mixer = MediaMixer(captureSessionMode: .manual)
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
@@ -95,7 +96,12 @@ import Testing
         let samples = try #require(pcm.floatChannelData?[0])
         memset(samples, 0, 1024 * MemoryLayout<Float>.size)
         for index in 0..<32 {
-            stream.mixer(mixer, didOutput: pcm, when: AVAudioTime(sampleTime: Int64(index * 1024), atRate: 48_000))
+            let when = AVAudioTime(sampleTime: Int64(index * 1024), atRate: 48_000)
+            if direct {
+                stream.append(pcm, when: when)
+            } else {
+                stream.mixer(mixer, didOutput: pcm, when: when)
+            }
         }
         _ = try await stream.close()
     }
@@ -115,9 +121,10 @@ import Testing
             packet.packetDescriptions?.pointee = .init(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(size))
             packet.packetCount = 1
             packet.byteLength = UInt32(size)
-            await stream.append(packet, when: AVAudioTime(sampleTime: Int64(index * 1024), atRate: format.sampleRate))
+            stream.append(packet, when: AVAudioTime(sampleTime: Int64(index * 1024), atRate: format.sampleRate))
             expected += RTMPAudioCodec.aac.headerSize + size
         }
+        await stream.flushInput()
         let after = await stream.info.byteCount
         #expect(after - before == expected)
 

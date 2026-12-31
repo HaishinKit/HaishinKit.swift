@@ -15,9 +15,9 @@ typealias View = NSView
 
 /// Publishes or plays a one-way media stream over an RTMP connection.
 ///
-/// Mixer callbacks are delivered in submission order, including while previewing
-/// before publishing. Direct calls to `append` run on the stream actor. Keep
-/// sample storage read-only and use increasing timestamps within each track.
+/// Direct input and mixer callbacks share one FIFO, including during preview
+/// before publishing. The stream actor processes queued input asynchronously.
+/// Keep sample storage read-only and use increasing timestamps within each track.
 public actor RTMPStream {
     /// The playback buffering duration, in seconds. The default is zero.
     ///
@@ -884,11 +884,20 @@ extension RTMPStream: _Stream {
         try outgoing.setVideoSettings(videoSettings)
     }
 
-    /// Appends captured video or externally compressed video for publishing.
-    /// AV1 requires `av1C`; VP8/VP9 require a version-1 `vpcC` format-description atom.
+    /// Queues captured video for preview and encoding or compressed video for publishing.
+    ///
+    /// Submit in order from a synchronous callback. Direct input shares the mixer
+    /// FIFO and bypasses its video limit. Wait for publishing to start before
+    /// supplying compressed video. Stop submitting input before closing.
+    /// AV1 requires `av1C`. VP8/VP9 require a version-1 `vpcC` format-description atom.
     /// Optional AOM/VPX encoders supply these. These codecs use increasing presentation timestamps.
-    /// - Parameter sampleBuffer: Captured images or an owned compressed video sample.
-    public func append(_ sampleBuffer: CMSampleBuffer) {
+    /// - Parameter sampleBuffer: An owned video sample. Processing is asynchronous.
+    ///   Keep the sample and its backing storage read-only while retained.
+    nonisolated public func append(_ sampleBuffer: CMSampleBuffer) {
+        input.appendDirect(.video(sampleBuffer))
+    }
+
+    package func process(_ sampleBuffer: CMSampleBuffer) {
         switch sampleBuffer.formatDescription?.mediaType {
         case .video:
             if sampleBuffer.formatDescription?.isCompressed == true {
@@ -937,11 +946,19 @@ extension RTMPStream: _Stream {
         }
     }
 
-    /// Appends audio for preview or publishing. Compressed packets require an active publication.
+    /// Queues audio for preview or publishing in the same FIFO as video.
+    ///
+    /// Submit in order. Processing is asynchronous. Wait for publishing to start
+    /// before submitting compressed packets and stop submitting before closing.
     /// - Parameters:
-    ///   - audioBuffer: PCM for encoding or one compressed audio packet.
+    ///   - audioBuffer: Owned PCM or one compressed audio packet. Keep the data
+    ///     and packet descriptions read-only while retained by the stream or outputs.
     ///   - when: The packet's increasing host or sample time.
-    public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
+    nonisolated public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
+        input.appendDirect(.audio(audioBuffer, when))
+    }
+
+    package func process(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
         switch audioBuffer {
         case let audioBuffer as AVAudioCompressedBuffer:
             guard readyState == .publishing else { return }

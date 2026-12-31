@@ -4,17 +4,24 @@ import Testing
 @testable import RTMPHaishinKit
 
 @Suite struct RTMPStreamOrderingTests {
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func mixerCallbacksReachRecorderInOrder(viaStream: Bool) async throws {
+    enum RecorderRoute: CaseIterable, Sendable {
+        case mixer
+        case mixerViaStream
+        case directViaStream
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: RecorderRoute.allCases)
+    func inputReachesRecorderInOrder(route: RecorderRoute) async throws {
         let mixer = MediaMixer(captureSessionMode: .manual)
         let recorder = StreamRecorder()
         let stream = RTMPStream(connection: RTMPConnection())
         // The queues hold their actor receivers weakly between batches.
         defer { withExtendedLifetime((stream, recorder)) {} }
-        if viaStream {
+        if route != .mixer {
             await stream.addOutput(recorder)
         }
-        let target: any MediaMixerOutput = viaStream ? stream : recorder
+        let target: any MediaMixerOutput = route == .mixer ? recorder : stream
+        let input: any StreamConvertible = stream
 
         // Observe delivery on the recorder actor before writer backpressure or
         // timestamp checks can discard a sample and hide a reordering (#1889).
@@ -26,11 +33,16 @@ import Testing
 
         // One synchronous producer, with both receiving actors free to run.
         let expected = try submitBurst(count: 1024) { audio, when, video in
-            target.mixer(mixer, didOutput: audio, when: when)
-            target.mixer(mixer, didOutput: video)
+            if route == .directViaStream {
+                input.append(audio, when: when)
+                input.append(video)
+            } else {
+                target.mixer(mixer, didOutput: audio, when: when)
+                target.mixer(mixer, didOutput: video)
+            }
         }
-        if viaStream {
-            await stream.input.flush()
+        if route != .mixer {
+            await input.flushInput()
         }
         await recorder.samples.finish()
         frames.continuation.finish()
@@ -48,11 +60,7 @@ import Testing
         let output = Output()
         await stream.addOutput(output)
         let expected = try await submitBurst(to: stream)
-        await stream.input.flush()
-        output.frames.continuation.finish()
-        var received: [Frame] = []
-        for await frame in output.frames.stream { received.append(frame) }
-        #expect(received == expected)
+        #expect(await output.drain(stream) == expected)
     }
 
     @Test(arguments: [false, true])
@@ -61,11 +69,8 @@ import Testing
         let output = Output()
         await stream.addOutput(output)
         await stream.setVideoInputBufferCounts(1)
-        let expected = try await submitBurst(to: stream, direct: direct)
-        await stream.input.flush()
-        output.frames.continuation.finish()
-        var received: [Frame] = []
-        for await frame in output.frames.stream { received.append(frame) }
+        let expected = try await submitBurst(to: stream, mode: direct ? .direct : .mixer)
+        let received = await output.drain(stream)
         // An attached recorder or preview sees all PCM and only the newest waiting image.
         let filtered = expected.filter {
             if case .audio = $0 { return true }
@@ -74,10 +79,31 @@ import Testing
         #expect(received == (direct ? expected : filtered + expected.suffix(1)))
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: [0, 1])
+    func interleavedDirectAndMixerInputShareOneFIFO(videoLimit: Int) async throws {
+        let stream = RTMPStream(connection: RTMPConnection())
+        let output = Output()
+        await stream.addOutput(output)
+        await stream.setVideoInputBufferCounts(videoLimit)
+        var expected = try await submitBurst(to: stream, mode: .alternating, count: 4)
+        if videoLimit == 1 {
+            // The second mixer image replaces the first. Both direct images survive.
+            expected.remove(at: 1)
+        }
+        #expect(await output.drain(stream) == expected)
+    }
+
+    private enum InputMode {
+        case mixer
+        case direct
+        case alternating
+    }
+
     // Hold the stream actor for the entire burst so every callback queues before delivery.
-    private func submitBurst(to stream: isolated RTMPStream, direct: Bool = false) throws -> [Frame] {
+    private func submitBurst(to stream: isolated RTMPStream, mode: InputMode = .mixer, count: Int = 128) throws -> [Frame] {
         let mixer = MediaMixer(captureSessionMode: .manual)
-        return try submitBurst(count: 128) { audio, when, video in
+        var direct = mode == .direct
+        return try submitBurst(count: count) { audio, when, video in
             if direct {
                 stream.append(audio, when: when)
                 stream.append(video)
@@ -85,6 +111,7 @@ import Testing
                 stream.mixer(mixer, didOutput: audio, when: when)
                 stream.mixer(mixer, didOutput: video)
             }
+            if mode == .alternating { direct.toggle() }
         }
     }
 
@@ -118,6 +145,14 @@ import Testing
 
     private final class Output: StreamOutput {
         let frames = AsyncStream<Frame>.makeStream()
+
+        func drain(_ stream: RTMPStream) async -> [Frame] {
+            await stream.flushInput()
+            frames.continuation.finish()
+            var received: [Frame] = []
+            for await frame in frames.stream { received.append(frame) }
+            return received
+        }
 
         func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {
             frames.continuation.yield(.audio(when.makeTime()))

@@ -127,22 +127,23 @@ import VPXHaishinKit
         pcm.floatChannelData?.pointee.update(repeating: 0.25, count: 960)
         await stream.enqueueThenTransition(pcm, index: 0, to: nil)
         await stream.enqueueThenTransition(pcm, index: 1, to: .sendonly)
-        await stream.input.flush()
+        await stream.flushInput()
         #expect(await !stream.hasEncodedInput)
         await stream.enqueueThenTransition(pcm, index: 2, to: .sendonly)
         await stream.enqueueThenTransition(pcm, index: 3, to: .sendrecv)
-        await stream.input.flush()
+        await stream.flushInput()
         await stream.setDirection(.recvonly)
         await stream.enqueueThenTransition(pcm, index: 4, to: .sendrecv)
         await stream.enqueueThenTransition(pcm, index: 5, to: .sendrecv)
-        await stream.input.flush()
+        await stream.flushInput()
         await stream.close()
-        stream.mixer(MediaMixer(captureSessionMode: .manual), didOutput: pcm, when: AVAudioTime(sampleTime: 6 * 960, atRate: 48_000))
-        await stream.input.flush()
+        stream.mixer(MediaMixer(captureSessionMode: .manual), didOutput: pcm, when: AVAudioTime(sampleTime: 12 * 960, atRate: 48_000))
+        stream.append(pcm, when: AVAudioTime(sampleTime: 13 * 960, atRate: 48_000))
+        await stream.flushInput()
         output.times.continuation.finish()
         var times: [Int64] = []
         for await time in output.times.stream { times.append(time) }
-        #expect(times == [Int64(2), 3, 5, 6].map { $0 * 960 })
+        #expect(times == [Int64(4), 5, 6, 7, 10, 11, 12, 13].map { $0 * 960 })
     }
 
     private final class AudioOutput: StreamOutput {
@@ -211,7 +212,8 @@ import VPXHaishinKit
         await stream.didReceive(buffer, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
         #expect(await !stream.hasEncodedInput)
         // Local microphone input still reaches the outgoing encoder.
-        await stream.append(buffer, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+        stream.append(buffer, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+        await stream.flushInput()
         #expect(await stream.hasEncodedInput)
         await stream.close()
     }
@@ -219,7 +221,10 @@ import VPXHaishinKit
 
 private extension RTCStream {
     func enqueueThenTransition(_ pcm: AVAudioPCMBuffer, index: Int64, to direction: RTCDirection?) async {
-        mixer(MediaMixer(captureSessionMode: .manual), didOutput: pcm, when: AVAudioTime(sampleTime: index * 960, atRate: 48_000))
+        // Keep the stream actor busy until both inputs have joined the same FIFO.
+        let start = index * 2 * 960
+        mixer(MediaMixer(captureSessionMode: .manual), didOutput: pcm, when: AVAudioTime(sampleTime: start, atRate: 48_000))
+        append(pcm, when: AVAudioTime(sampleTime: start + 960, atRate: 48_000))
         if let direction {
             await setDirection(direction)
         } else {

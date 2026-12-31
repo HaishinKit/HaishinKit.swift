@@ -30,7 +30,7 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
 
     /// Cooperatively yield between groups of values in one FIFO snapshot. This limits
     /// consecutive deliveries without limiting admission or dropping slow outputs.
-    func startBatched<Receiver: Actor>(on receiver: Receiver, maxBatchSize: Int, _ consume: @escaping @Sendable (isolated Receiver, Element) async -> Void) {
+    func startBatched<Receiver: Actor>(on receiver: Receiver, maxBatchSize: Int = 16, _ consume: @escaping @Sendable (isolated Receiver, Element) async -> Void) {
         precondition(maxBatchSize > 0)
         @Sendable func drain(_ inbox: Inbox, on receiver: isolated Receiver) async {
             var remaining = maxBatchSize
@@ -231,6 +231,15 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
                 waiter = nil
             }
         }
+    }
+}
+
+extension MediaQueue where Element == StreamSample {
+    /// Direct images keep their place in the FIFO even when a later mixer
+    /// frame replaces an older waiting mixer image.
+    package func appendDirect(_ sample: StreamSample) {
+        let inbox = lock.withLock { worker?.inbox }
+        inbox?.send(.value(sample, video: false), limit: 0)
     }
 }
 
