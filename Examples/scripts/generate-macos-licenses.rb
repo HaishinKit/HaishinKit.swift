@@ -14,7 +14,7 @@ checkout = ->(name, file) { File.join(packages, 'checkouts', name, file) }
 artifact = ->(name, product, file) { File.join(packages, 'artifacts', name, product, "#{product}.xcframework", 'Licenses', file) }
 entries = []
 if ENV['HAISHINKIT_PAG_ENABLED'] == 'YES'
-  entries << { name: 'PAGHaishinKit / libpag', version: 'Development',
+  entries << { name: 'PAGScreenObjects / libpag', version: 'Development',
                url: 'https://github.com/HaishinKit/libpag-xcframework',
                text: read.call(File.join(root, 'Examples/PAGNotices.generated.txt')) }
 end

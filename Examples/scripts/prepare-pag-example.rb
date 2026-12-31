@@ -7,8 +7,8 @@ require 'tmpdir'
 require 'pathname'
 require 'json'
 root = File.expand_path('..', __dir__)
-package_path = ENV.fetch('PAG_HAISHINKIT_PACKAGE_DIR', File.expand_path('../../PAGHaishinKit', root))
-abort 'Clone https://github.com/HaishinKit/PAGHaishinKit.git beside HaishinKit.swift or set PAG_HAISHINKIT_PACKAGE_DIR.' unless File.file?(File.join(package_path, 'Package.swift'))
+package_path = ENV.fetch('PAG_SCREEN_OBJECTS_PACKAGE_DIR') { ENV.fetch('PAG_HAISHINKIT_PACKAGE_DIR', File.expand_path('../../PAGScreenObjects', root)) }
+abort 'Clone https://github.com/HaishinKit/PAGScreenObjects.git beside HaishinKit.swift or set PAG_SCREEN_OBJECTS_PACKAGE_DIR.' unless File.file?(File.join(package_path, 'Package.swift'))
 module_directory = File.realpath(package_path)
 relative_package_path = Pathname.new(module_directory).relative_path_from(Pathname.new(root)).to_s
 configuration = File.join(module_directory, '.pag-binary-package-path')
@@ -75,19 +75,19 @@ File.open(File.join(root, '.pag-generation.lock'), File::RDWR | File::CREAT, 0o6
           end
           id = ids.find { |value| line.include?(value) }
           if id && line.include?('LottieHaishinKit')
-            extra = line.gsub('LottieHaishinKit', 'PAGHaishinKit')
+            extra = line.gsub('LottieHaishinKit', 'PAGScreenObjects')
             ids.each { |value| extra = extra.gsub(value, value.sub('D0C', 'E0C')) }
-            extra = extra.sub('productName = PAGHaishinKit;', 'package = E00000000000000000000001; productName = PAGHaishinKit;')
+            extra = extra.sub('productName = PAGScreenObjects;', 'package = E00000000000000000000001; productName = PAGScreenObjects;')
             [line, extra]
           else
             line
           end
         end.join
         source = source.sub(/projectReferences = \([\s\S]*?\n\t\t\t\);/, 'projectReferences = ();')
-        source = source.sub('packageReferences = (', "packageReferences = (\n                E00000000000000000000001 /* PAGHaishinKit */,")
+        source = source.sub('packageReferences = (', "packageReferences = (\n                E00000000000000000000001 /* PAGScreenObjects */,")
         source = source.sub('/* Begin XCSwiftPackageProductDependency section */', <<~TEXT)
         /* Begin XCLocalSwiftPackageReference section */
-                E00000000000000000000001 /* PAGHaishinKit */ = {isa = XCLocalSwiftPackageReference; relativePath = #{JSON.generate(relative_package_path)}; };
+                E00000000000000000000001 /* PAGScreenObjects */ = {isa = XCLocalSwiftPackageReference; relativePath = #{JSON.generate(relative_package_path)}; };
         /* End XCLocalSwiftPackageReference section */
         /* Begin XCSwiftPackageProductDependency section */
         TEXT
