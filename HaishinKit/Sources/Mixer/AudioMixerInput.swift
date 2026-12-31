@@ -2,10 +2,11 @@ import AVFoundation
 
 /// Capture callbacks already run on this queue. Manual input, configuration,
 /// and lifecycle changes synchronously join it before touching the mixer.
-final class AudioMixerInput {
+final class AudioMixerInput: @unchecked Sendable {
     typealias Frame = (buffer: AVAudioPCMBuffer, when: AVAudioTime)
 
     let queue = DispatchQueue(label: "com.haishinkit.HaishinKit.AudioCaptureUnit.lock")
+    private let queueKey = DispatchSpecificKey<Void>()
 
     var settings: AudioMixerSettings {
         get { queue.sync { mixer.settings } }
@@ -38,13 +39,14 @@ final class AudioMixerInput {
         self.multiTrack = multiTrack
         mixer = multiTrack ? AudioMixerByMultiTrack() : AudioMixerBySingleTrack()
         mixer.delegate = self
+        queue.setSpecific(key: queueKey, value: ())
     }
 
-    func start(_ consume: @escaping @Sendable (Frame) async -> Void) {
+    func start(_ configure: (MediaQueue<Frame>) -> Void) {
         queue.sync {
             guard output == nil else { return }
             let output = MediaQueue<Frame>()
-            output.start(consume)
+            configure(output)
             self.output = output
         }
     }
@@ -63,14 +65,22 @@ final class AudioMixerInput {
     }
 
     func append(_ track: UInt8, buffer: AVAudioPCMBuffer, when: AVAudioTime) {
-        queue.sync {
+        onCaptureQueue {
             guard output != nil else { return }
             mixer.append(track, buffer: buffer, when: when)
         }
     }
 
     func append(_ track: UInt8, buffer: CMSampleBuffer) {
-        queue.sync { capture(track, buffer: buffer) }
+        onCaptureQueue { capture(track, buffer: buffer) }
+    }
+
+    private func onCaptureQueue(_ body: () -> Void) {
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            body()
+        } else {
+            queue.sync(execute: body)
+        }
     }
 
     func capture(_ track: UInt8, buffer: CMSampleBuffer) {

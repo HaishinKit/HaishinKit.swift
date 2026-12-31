@@ -27,6 +27,30 @@ import Testing
         #expect(await values.items == (1...98).map { -$0 } + [99, -99, 100, -100])
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func suspendedActorDeliveryPreservesOrderAcrossBatches() async {
+        let queue = MediaQueue<Int>()
+        let values = Values()
+        let started = AsyncStream<Void>.makeStream()
+        let resume = AsyncStream<Void>.makeStream()
+        queue.startAsync(on: values) { receiver, value in
+            if value == 0 {
+                started.continuation.finish()
+                for await _ in resume.stream {}
+            }
+            receiver.add(value)
+        }
+        queue.append(0)
+        for await _ in started.stream {}
+        queue.append(1)
+        queue.append(2)
+        #expect(await values.items.isEmpty)
+        resume.continuation.finish()
+        await queue.flush()
+        #expect(await values.items == [0, 1, 2])
+        await queue.finish()
+    }
+
     @Test func drainsInSubmissionOrderAndIsolatesRuns() async {
         let queue = MediaQueue<Int>()
         let values = Values()

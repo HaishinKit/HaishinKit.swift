@@ -75,7 +75,7 @@ actor MacCaptureCoordinator {
         for track in videoIDs.keys.filter({ (configureVideo || $0 != 0) && videoIDs[$0] != videos[$0]?.uniqueID }) {
             try? await mixer.attachVideo(nil, track: track)
             videoIDs[track] = nil
-            if let blank = ScreenCaptureSource.blackFrame() { await mixer.append(blank, track: track) }
+            if let blank = ScreenCaptureSource.blackFrame() { mixer.append(blank, track: track) }
         }
         for track in Set(audioIDs.keys).union(microphoneCaptures.keys).filter({ audioEngineMode != useAudioEngine || audioIDs[$0] != audios[$0]?.uniqueID }) {
             microphoneCaptures.removeValue(forKey: track)?.stop()

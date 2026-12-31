@@ -10,6 +10,4 @@ protocol CaptureUnit {
 
     @available(tvOS 17.0, *)
     func resume()
-
-    func finish()
 }

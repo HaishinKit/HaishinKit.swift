@@ -299,7 +299,7 @@ final class PublishViewModel: ObservableObject {
         isMixerReady = false
         isDualCameraEnabled = false
 
-        Task {
+        Task { [self] in
             tasks.forEach { $0.cancel() }
             tasks.removeAll()
 
@@ -361,6 +361,25 @@ final class PublishViewModel: ObservableObject {
             await audioSourceService.startRunning()
             await mixer.startRunning()
 
+            if let buffers = await audioSourceService.buffers {
+                tasks.append(Task.detached { [mixer] in
+                    for await (buffer, when) in buffers {
+                        guard !Task.isCancelled else { break }
+                        mixer.append(buffer, when: when)
+                    }
+                })
+            }
+            let updates = await audioSourceService.sourcesUpdates()
+            tasks.append(Task { [weak self] in
+                for await sources in updates {
+                    guard let self, !Task.isCancelled else { break }
+                    audioSources = sources
+                    if let first = sources.first, audioSource == .empty {
+                        audioSource = first
+                    }
+                }
+            })
+
             isMixerReady = true
             if let mtView {
                 await mixer.addOutput(mtView)
@@ -387,19 +406,6 @@ final class PublishViewModel: ObservableObject {
             isLoading = false
         }
         orientationDidChange()
-        tasks.append(Task {
-            for await buffer in await audioSourceService.buffer {
-                await mixer.append(buffer.0, when: buffer.1)
-            }
-        })
-        tasks.append(Task {
-            for await sources in await audioSourceService.sourcesUpdates() {
-                audioSources = sources
-                if let first = sources.first, audioSource == .empty {
-                    audioSource = first
-                }
-            }
-        })
         startVolumeMonitoring()
     }
 

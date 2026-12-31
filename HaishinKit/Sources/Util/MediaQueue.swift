@@ -28,6 +28,30 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         }
     }
 
+    /// Deliver a batch on the mixer actor while allowing offscreen frames to suspend.
+    /// Keep the receiver alive only for the current batch.
+    func startAsync<Receiver: Actor>(on receiver: Receiver, _ consume: @escaping @Sendable (isolated Receiver, Element) async -> Void) {
+        @Sendable func drain(_ inbox: Inbox, on receiver: isolated Receiver) async {
+            for item in inbox.takeBatch() {
+                switch item {
+                case .value(let value, _):
+                    if !Task.isCancelled { await consume(receiver, value) }
+                case .barrier(let continuation):
+                    continuation.resume()
+                }
+            }
+        }
+        startWorker { [weak receiver] inbox in
+            while await inbox.waitForWork() {
+                if let receiver, !Task.isCancelled {
+                    await drain(inbox, on: receiver)
+                } else {
+                    inbox.discard()
+                }
+            }
+        }
+    }
+
     /// Dequeue on the rendering actor so the latest image remains replaceable until rendering starts.
     /// The task retains the actor. Use start(on:) for an instance actor that owns its queue.
     func startIsolated(isolation: isolated any Actor = #isolation, _ consume: @escaping (Element) -> Void) {

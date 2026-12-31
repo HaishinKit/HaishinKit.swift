@@ -22,10 +22,8 @@ actor AudioSourceService {
         case missingDataSource(_ source: AudioSource)
     }
 
-    var buffer: AsyncStream<(AVAudioPCMBuffer, AVAudioTime)> {
-        AsyncStream { continuation in
-            bufferContinuation = continuation
-        }
+    var buffers: AsyncStream<(AVAudioPCMBuffer, AVAudioTime)>? {
+        audioEngineCapture?.buffers.stream
     }
 
     private(set) var mode: AudioSourceServiceMode = .audioEngine
@@ -45,16 +43,7 @@ actor AudioSourceService {
         }
     }
     private var tasks: [Task<Void, Swift.Error>] = []
-    private var audioEngineCapture: AudioEngineCapture? {
-        didSet {
-            audioEngineCapture?.delegate = self
-        }
-    }
-    private var bufferContinuation: AsyncStream<(AVAudioPCMBuffer, AVAudioTime)>.Continuation? {
-        didSet {
-            oldValue?.finish()
-        }
-    }
+    private var audioEngineCapture: AudioEngineCapture?
 
     func setUp(_ mode: AudioSourceServiceMode) {
         self.mode = mode
@@ -202,17 +191,10 @@ extension AudioSourceService: AsyncRunner {
             return
         }
         audioEngineCapture?.stopRunning()
+        audioEngineCapture?.buffers.continuation.finish()
+        audioEngineCapture = nil
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
         isRunning = false
-    }
-}
-
-extension AudioSourceService: AudioEngineCaptureDelegate {
-    // MARK: AudioEngineCaptureDelegate
-    nonisolated func audioCapture(_ audioCapture: AudioEngineCapture, buffer: AVAudioPCMBuffer, time: AVAudioTime) {
-        Task {
-            await bufferContinuation?.yield((buffer, time))
-        }
     }
 }

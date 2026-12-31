@@ -81,27 +81,27 @@ public final actor MediaMixer {
 
     /// The audio monitoring enabled or not.
     public var isMonitoringEnabled: Bool {
-        audioIO.input.isMonitoringEnabled
+        audioInput.isMonitoringEnabled
     }
 
     /// The audio mixer settings.
     public var audioMixerSettings: AudioMixerSettings {
-        audioIO.input.settings
+        audioInput.settings
     }
 
     /// The video mixer settings.
     public var videoMixerSettings: VideoMixerSettings {
-        videoIO.input.settings
+        videoInput.settings
     }
 
     /// The audio input formats.
     public var audioInputFormats: [UInt8: AVAudioFormat] {
-        audioIO.input.inputFormats
+        audioInput.inputFormats
     }
 
     /// The video input formats.
     public var videoInputFormats: [UInt8: CMFormatDescription] {
-        videoIO.input.inputFormats
+        videoInput.inputFormats
     }
 
     /// The output frame rate.
@@ -136,8 +136,10 @@ public final actor MediaMixer {
     private var screenReset: Task<Void, Never>?
     private var screenTrackUpdate: Task<Void, Never>?
     private var runtimeErrors: Task<Void, Never>?
-    private lazy var audioIO = AudioCaptureUnit(session, isMultiTrackAudioMixingEnabled: isMultiTrackAudioMixingEnabled)
-    private lazy var videoIO = VideoCaptureUnit(session)
+    private nonisolated let audioInput: AudioMixerInput
+    private nonisolated let videoInput = VideoMixer()
+    private lazy var audioIO = AudioCaptureUnit(session, input: audioInput)
+    private lazy var videoIO = VideoCaptureUnit(session, input: videoInput)
     private lazy var session: (any CaptureSessionConvertible) = captureSessionMode.makeSession()
     @ScreenActor
     private lazy var displayLink = DisplayLinkChoreographer()
@@ -151,6 +153,7 @@ public final actor MediaMixer {
         captureSessionMode: CaptureSessionMode = .single,
         multiTrackAudioMixingEnabled: Bool = false
     ) {
+        audioInput = AudioMixerInput(multiTrack: multiTrackAudioMixingEnabled)
         self.captureSessionMode = captureSessionMode
         self.isMultiTrackAudioMixingEnabled = multiTrackAudioMixingEnabled
     }
@@ -244,21 +247,26 @@ public final actor MediaMixer {
 
     /// Supplies an image or PCM sample to the running mixer.
     ///
-    /// Submit samples in track order. Audio is consumed before returning. Video
-    /// can be retained by the mixer and its outputs. Do not modify or invalidate
-    /// a submitted video sample or reuse its image storage while it is in use.
+    /// Call directly from a synchronous producer after ``startRunning()`` returns.
+    /// Each call synchronously joins the capture queue for its media type and
+    /// can block behind earlier input. Submit each track in order. Delivery to
+    /// outputs is asynchronous and input submitted while stopped is ignored.
+    ///
+    /// Audio is consumed before returning. The mixer and its outputs can retain
+    /// video without copying pixels. Do not modify or invalidate a submitted
+    /// video sample or reuse its image storage while it is in use.
     /// When switching between PCM sample buffers and `AVAudioTime`, the mixer compares
     /// the presentation timestamp with the host time if available. Differences of more
     /// than 16,384 input frames from the expected time start a new clock reference.
     /// - Parameters:
     ///   - sampleBuffer: The sample and its original timing.
-    ///   - track: The input track number used for mixing.
-    public func append(_ sampleBuffer: CMSampleBuffer, track: UInt8 = 0) {
+    ///   - track: The input track number. The default is zero.
+    nonisolated public func append(_ sampleBuffer: CMSampleBuffer, track: UInt8 = 0) {
         switch sampleBuffer.formatDescription?.mediaType {
         case .audio:
-            audioIO.input.append(track, buffer: sampleBuffer)
+            audioInput.append(track, buffer: sampleBuffer)
         case .video:
-            videoIO.input.append(track, buffer: sampleBuffer)
+            videoInput.append(track, buffer: sampleBuffer)
         default:
             break
         }
@@ -268,7 +276,7 @@ public final actor MediaMixer {
     /// pending mixed frames from the previous mode. Source tracks stay live.
     /// - Parameter settings: The configuration to apply to subsequent input.
     public func setVideoMixerSettings(_ settings: VideoMixerSettings) {
-        let generation = videoIO.input.setSettings(settings)
+        let generation = videoInput.setSettings(settings)
         if generation != videoModeGeneration {
             videoModeGeneration = generation
             setVideoRenderingMode(settings.mode)
@@ -318,12 +326,12 @@ public final actor MediaMixer {
 
     /// Sets the audio mixer settings.
     public func setAudioMixerSettings(_ settings: AudioMixerSettings) {
-        audioIO.input.settings = settings
+        audioInput.settings = settings
     }
 
     /// Sets the audio monitoring enabled or not.
     public func setMonitoringEnabled(_ monitoringEnabled: Bool) {
-        audioIO.input.isMonitoringEnabled = monitoringEnabled
+        audioInput.isMonitoringEnabled = monitoringEnabled
     }
 
     /// Starts capturing from input devices.
@@ -366,6 +374,11 @@ public final actor MediaMixer {
 
     /// Submits PCM audio to the running mixer and consumes the frames before returning.
     ///
+    /// Call directly from a synchronous producer after ``startRunning()`` returns.
+    /// Submit each track in order. The call can block on the audio capture queue
+    /// during mixing and conversion. Delivery to outputs is asynchronous and
+    /// input submitted while stopped is ignored.
+    ///
     /// - Parameters:
     ///   - audioBuffer: PCM frames that remain valid for this call. Compressed audio is ignored.
     ///   - when: The time of the first frame. Use one clock per track. If consecutive inputs
@@ -375,9 +388,9 @@ public final actor MediaMixer {
     ///     If a device's sample counter jumps beyond that window while host time stays
     ///     within it, the mixer measures the gap on the host clock and adopts the new counter.
     ///   - track: The audio track number. The default is zero.
-    public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime, track: UInt8 = 0) {
+    nonisolated public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime, track: UInt8 = 0) {
         guard let pcm = audioBuffer as? AVAudioPCMBuffer else { return }
-        audioIO.input.append(track, buffer: pcm, when: when)
+        audioInput.append(track, buffer: pcm, when: when)
     }
 
     /// Configurations for the AVCaptureSession.
@@ -558,12 +571,15 @@ extension MediaMixer: AsyncRunner {
         }
         guard !isRunning else { return }
         isRunning = true
-        // Both consumers must be installed before capture or the first manual append.
-        videoIO.input.start { [weak self] frame in
-            await self?.deliver(frame)
+        videoInput.start { queue in
+            queue.startAsync(on: self) { mixer, frame in
+                await mixer.deliver(frame)
+            }
         }
-        audioIO.input.start { [weak self] frame in
-            await self?.deliver(frame)
+        audioInput.start { queue in
+            queue.start(on: self) { mixer, frame in
+                mixer.deliver(frame)
+            }
         }
         setVideoRenderingMode(videoMixerSettings.mode)
         if #available(tvOS 17.0, *) {
@@ -609,8 +625,8 @@ extension MediaMixer: AsyncRunner {
         renderingTask = nil
         subscriptions.forEach { $0.cancel() }
         subscriptions.removeAll()
-        audioIO.finish()
-        videoIO.finish()
+        audioInput.finish()
+        videoInput.finish()
         if #available(tvOS 17.0, *) {
             stopCapturing()
         }

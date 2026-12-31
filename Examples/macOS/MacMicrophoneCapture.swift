@@ -43,10 +43,10 @@ final class MacMicrophoneCapture {
             buffers.continuation.yield((copy, time))
         }
         hasTap = true
-        consumer = Task { [mixer, track] in
+        consumer = Task.detached { [mixer, track] in
             for await (buffer, time) in buffers.stream {
                 guard !Task.isCancelled else { break }
-                await mixer.append(buffer, when: time, track: track)
+                mixer.append(buffer, when: time, track: track)
             }
         }
         do {

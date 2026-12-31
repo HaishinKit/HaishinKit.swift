@@ -34,7 +34,7 @@ final class ExampleTestSignal {
             while !Task.isCancelled {
                 guard let self else { return }
                 let time = startTime + CMTime(value: frame, timescale: 30)
-                if let video = self.makeVideo(frame: frame, time: time) { await mixer.append(video) }
+                if let video = self.makeVideo(frame: frame, time: time) { mixer.append(video) }
                 if let audio = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1600), let channels = audio.floatChannelData {
                     audio.frameLength = 1600
                     for sample in 0..<1600 {
@@ -42,7 +42,7 @@ final class ExampleTestSignal {
                         channels[0][sample] = Float(sin(2 * .pi * 440 * seconds) * 0.08)
                         channels[1][sample] = Float(sin(2 * .pi * 880 * seconds) * 0.08)
                     }
-                    await mixer.append(
+                    mixer.append(
                         audio, when: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: time.seconds), sampleTime: frame * 1600, atRate: 48_000))
                 }
                 frame += 1

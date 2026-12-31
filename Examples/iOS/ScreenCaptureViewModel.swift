@@ -186,19 +186,19 @@ final class ScreenCaptureViewModel: NSObject, ObservableObject {
                             let raw = attachments?.first?[.videoOrientation] as? UInt32 ?? CGImagePropertyOrientation.up.rawValue
                             guard let orientation = CGImagePropertyOrientation(rawValue: raw),
                                   let frame = converter.convert(sample, orientation: orientation) else { continue }
-                            await mixer.append(frame)
+                            mixer.append(frame)
                         }
                     },
-                    Task {
-                        for await frame in output.audio.stream {
+                    Task.detached { [frames = output.audio.stream] in
+                        for await frame in frames {
                             guard !Task.isCancelled else { break }
-                            await mixer.append(frame, track: 0)
+                            mixer.append(frame, track: 0)
                         }
                     },
-                    Task {
-                        for await frame in output.microphone.stream {
+                    Task.detached { [frames = output.microphone.stream] in
+                        for await frame in frames {
                             guard !Task.isCancelled else { break }
-                            await mixer.append(frame, track: 1)
+                            mixer.append(frame, track: 1)
                         }
                     }
                 ]

@@ -172,10 +172,10 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
                     switch event {
                     case .image(let frame):
                         capture.latestFrame = frame
-                        await mixer.append(frame, track: track)
+                        mixer.append(frame, track: track)
                     case .blank:
                         capture.latestFrame = nil
-                        if let blank = Self.blackFrame() { await mixer.append(blank, track: track) }
+                        if let blank = Self.blackFrame() { mixer.append(blank, track: track) }
                     }
                 }
             }
@@ -189,7 +189,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
                     let now = CMClock.hostTimeClock.time
                     guard now.seconds - frame.presentationTimeStamp.seconds >= 0.5,
                           let refresh = Self.retimed(frame, at: now) else { continue }
-                    await mixer.append(refresh, track: track)
+                    mixer.append(refresh, track: track)
                 }
             }
             try await capture.start.value
@@ -240,7 +240,7 @@ final class ScreenCaptureSource: NSObject, ObservableObject {
             await capture.consumer?.value
             await capture.refresh?.value
             capture.latestFrame = nil
-            if let frame = Self.blackFrame() { await mixer.append(frame, track: row.track) }
+            if let frame = Self.blackFrame() { mixer.append(frame, track: row.track) }
         }
         retiring[id] = (row.track, operation)
         await operation.value
