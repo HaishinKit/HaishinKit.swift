@@ -5,7 +5,7 @@ import SwiftUI
 /// A SwiftUI preview backed by a ``MTHKView``.
 ///
 /// Each underlying view connects once. Use a new SwiftUI identity when changing sources.
-@MainActor
+@preconcurrency @MainActor
 public struct MTHKViewRepresentable {
     /// A source that supplies video to a preview.
     public protocol PreviewSource {

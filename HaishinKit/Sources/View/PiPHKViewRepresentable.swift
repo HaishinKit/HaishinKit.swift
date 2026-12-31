@@ -4,7 +4,7 @@ import SwiftUI
 /// A SwiftUI preview backed by a ``PiPHKView``.
 ///
 /// Each underlying view connects once. Use a new SwiftUI identity when changing sources.
-@MainActor
+@preconcurrency @MainActor
 public struct PiPHKViewRepresentable {
     /// A source that supplies video to a preview.
     public protocol PreviewSource {
