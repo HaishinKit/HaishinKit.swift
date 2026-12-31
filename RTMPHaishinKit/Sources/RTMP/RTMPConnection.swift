@@ -54,7 +54,7 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     public static let defaultSecurePort: Int = 443
     /// The default flashVer is FMLE/3.0 (compatible; FMSc/1.0).
     public static let defaultFlashVer: String = "FMLE/3.0 (compatible; FMSc/1.0)"
-    /// The default chunk size for RTMPConnection.
+    /// The default outbound RTMP chunk payload size, 8 KiB.
     public static let defaultChunkSizeS: Int = 1024 * 8
     /// The default capabilities for RTMPConnection.
     public static let defaultCapabilities: Int = 239
@@ -196,7 +196,10 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     public let timeout: Int
     /// The RTMP request timeout value. Defaul value is 500 msec.
     public let requestTimeout: UInt64
-    /// The outgoing RTMPChunkSize.
+    /// The maximum outbound RTMP chunk payload size in bytes after connection setup.
+    ///
+    /// Set this value with the initializer's `chunkSize` argument. A Set Chunk Size
+    /// message from the server controls only the chunks received from that server.
     public let chunkSize: Int
     /// The dispatchQos for socket.
     public let qualityOfService: DispatchQoS
