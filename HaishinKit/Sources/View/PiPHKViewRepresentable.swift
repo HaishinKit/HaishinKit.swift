@@ -24,11 +24,11 @@ public struct PiPHKViewRepresentable: UIViewRepresentable {
         self.videoGravity = videoGravity
     }
 
-    /// Selects track id for streaming.
+    /// Selects the mixer video before the preview source connects.
+    /// - Parameter id: A source track, `UInt8.max` for mixed video, or `nil` to disable video.
+    /// - Returns: This preview with its track selection updated.
     public func track(_ id: UInt8?) -> Self {
-        Task { @MainActor in
-            await view.selectTrack(id, mediaType: .video)
-        }
+        view.videoTrackId = id
         return self
     }
 
@@ -68,11 +68,11 @@ public struct PiPHKViewRepresentable: NSViewRepresentable {
         self.videoGravity = videoGravity
     }
 
-    /// Selects track id for streaming.
+    /// Selects the mixer video before the preview source connects.
+    /// - Parameter id: A source track, `UInt8.max` for mixed video, or `nil` to disable video.
+    /// - Returns: This preview with its track selection updated.
     public func track(_ id: UInt8?) -> Self {
-        Task { @MainActor in
-            await view.selectTrack(id, mediaType: .video)
-        }
+        view.videoTrackId = id
         return self
     }
 

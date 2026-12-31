@@ -91,10 +91,12 @@ public actor StreamRecorder {
     public private(set) var isRecording = false
     /// The the movie fragment interval in sec.
     public private(set) var movieFragmentInterval: Double?
-    /// Video source ID, `UInt8.max` for mixed video, or `nil` to disable video delivery.
-    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
-    /// Only `UInt8.max` selects mixed audio. Other IDs and `nil` disable audio delivery.
-    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
+    /// The current video source ID, `UInt8.max` for mixed video, or `nil` for no video.
+    /// The selection can be read synchronously from any executor.
+    nonisolated public var videoTrackId: UInt8? { trackSelection.videoTrackId }
+    /// The current audio selection, readable synchronously from any executor.
+    /// Only `UInt8.max` delivers mixed audio. Source IDs and `nil` disable delivery.
+    nonisolated public var audioTrackId: UInt8? { trackSelection.audioTrackId }
 
     #if os(macOS) && !targetEnvironment(macCatalyst)
     /// The default file save location.
@@ -108,7 +110,7 @@ public actor StreamRecorder {
     }()
     #endif
 
-    package nonisolated let trackSelection = MixerTrackSelection()
+    private nonisolated let trackSelection = MixerTrackSelection()
     private nonisolated let samples = MediaQueue<CMSampleBuffer>()
     private var isStopping = false
     private var isReadyForStartWriting: Bool {
@@ -380,7 +382,7 @@ extension StreamRecorder: StreamOutput {
     }
 }
 
-extension StreamRecorder: MediaMixerOutput, MixerTrackSelectionProviding {
+extension StreamRecorder: MediaMixerOutput {
     // MARK: MediaMixerOutput
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
         samples.append(sampleBuffer)

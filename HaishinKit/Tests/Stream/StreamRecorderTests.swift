@@ -5,18 +5,16 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct StreamRecorderTests {
-    @Test func trackSelectionMatchesPublicGetters() async {
+    @Test func trackSelectionIsReadableSynchronouslyThroughMixerOutput() async {
         let recorder = StreamRecorder()
-        let tracks = recorder.trackSelection
-        #expect(tracks.videoTrackId == .max)
-        #expect(tracks.audioTrackId == .max)
+        let output: any MediaMixerOutput = recorder
+        #expect(output.videoTrackId == .max)
+        #expect(output.audioTrackId == .max)
         await recorder.selectTrack(2, mediaType: .video)
         await recorder.selectTrack(nil, mediaType: .audio)
         await recorder.selectTrack(3, mediaType: .metadata)
-        #expect(tracks.videoTrackId == 2)
-        #expect(tracks.audioTrackId == nil)
-        #expect(await recorder.videoTrackId == tracks.videoTrackId)
-        #expect(await recorder.audioTrackId == tracks.audioTrackId)
+        #expect(output.videoTrackId == 2)
+        #expect(output.audioTrackId == nil)
     }
 
     @Test func startRunning_nil() async throws {

@@ -27,90 +27,63 @@ struct MediaMixerInputTests {
     }
 
     @Test(arguments: [false, true])
-    func suspendedMixedFrameCannotCrossModeChangeOrRestart(restart: Bool) async throws {
-        actor DelayedOutput: MediaMixerOutput {
-            let audioTrackId: UInt8? = nil
-            let entered = AsyncStream<Void>.makeStream()
-            let received = AsyncStream<CMTime>.makeStream()
-            private var pending: CheckedContinuation<Void, Never>?
-            private var first = true
-            var videoTrackId: UInt8? {
-                get async {
-                    if first {
-                        first = false
-                        // Simulate an output whose track selection ignores cancellation.
-                        await withCheckedContinuation { continuation in
-                            pending = continuation
-                            entered.continuation.yield(())
-                        }
-                    }
-                    return .max
-                }
+    func pendingMixedFrameCannotCrossModeChangeOrRestart(restart: Bool) async throws {
+        func enqueueAndTransition(_ mixer: isolated MediaMixer, _ sample: CMSampleBuffer, restart: Bool) async {
+            // Hold the mixer actor until the old mode or run has ended. The
+            // queued frame cannot reach the outputs before the transition.
+            mixer.append(sample)
+            if restart {
+                await mixer.stopRunning()
+                await mixer.startRunning()
+            } else {
+                mixer.setVideoMixerSettings(.init(mode: .offscreen))
+                mixer.setVideoMixerSettings(.init(mode: .passthrough))
             }
-
-            func resume() { pending?.resume() }
-
-            nonisolated func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-                received.continuation.yield(sampleBuffer.presentationTimeStamp)
-            }
-
-            nonisolated func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
-            func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {}
         }
 
         let mixer = MediaMixer(captureSessionMode: .manual)
-        let output = DelayedOutput()
+        let raw = Output(videoTrackId: 0)
+        let mixed = Output()
+        let previous = try makeImage(0)
         let next = try makeImage(1)
-        await mixer.addOutput(output)
+        await mixer.addOutput(raw)
+        await mixer.addOutput(mixed)
         await mixer.startRunning()
-        var entered = output.entered.stream.makeAsyncIterator()
-        await mixer.append(try makeImage(0))
-        _ = await entered.next()
-        if restart {
-            await mixer.stopRunning()
-            await mixer.startRunning()
-        } else {
-            await mixer.setVideoMixerSettings(.init(mode: .offscreen))
-            await mixer.setVideoMixerSettings(.init(mode: .passthrough))
-        }
-        await output.resume()
+        await enqueueAndTransition(mixer, previous, restart: restart)
         await mixer.append(next)
-        for await time in output.received.stream where time == .zero || time == next.presentationTimeStamp {
-            #expect(time == next.presentationTimeStamp)
-            if time == next.presentationTimeStamp { break }
-        }
+        var program = mixed.video.stream.makeAsyncIterator()
+        let first = try #require(await program.next())
         await mixer.stopRunning()
+        #expect(first === next)
+
+        // A mode change preserves source tracks. A restart cancels all pending input.
+        raw.video.continuation.finish()
+        var source = raw.video.stream.makeAsyncIterator()
+        if !restart {
+            #expect(await source.next() === previous)
+        }
+        #expect(await source.next() === next)
+        #expect(await source.next() == nil)
     }
 
-    @Test func mixerReadsLiveTracksWithoutCallingAsyncGetters() async throws {
-        final class SelectedOutput: MediaMixerOutput, MixerTrackSelectionProviding {
-            let trackSelection = MixerTrackSelection()
-            let video = AsyncStream<CMTime>.makeStream()
-            let audio = AsyncStream<AVAudioFramePosition>.makeStream()
+    @Test func mixerReadsCurrentTracksFromActorOutput() async throws {
+        actor SelectedOutput: MediaMixerOutput {
+            private nonisolated let trackSelection = MixerTrackSelection()
+            nonisolated let video = AsyncStream<CMTime>.makeStream()
+            nonisolated let audio = AsyncStream<AVAudioFramePosition>.makeStream()
 
-            var videoTrackId: UInt8? {
-                get async {
-                    Issue.record("Mixer queried the video track asynchronously")
-                    return trackSelection.videoTrackId
-                }
-            }
-
-            var audioTrackId: UInt8? {
-                get async {
-                    Issue.record("Mixer queried the audio track asynchronously")
-                    return trackSelection.audioTrackId
-                }
-            }
+            nonisolated var videoTrackId: UInt8? { trackSelection.videoTrackId }
+            nonisolated var audioTrackId: UInt8? { trackSelection.audioTrackId }
 
             func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {
                 trackSelection.selectTrack(id, mediaType: mediaType)
             }
 
-            func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
+            nonisolated func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
                 video.continuation.yield(sampleBuffer.presentationTimeStamp)
             }
 
-            func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
+            nonisolated func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
                 audio.continuation.yield(when.sampleTime)
             }
         }
@@ -127,8 +100,8 @@ struct MediaMixerInputTests {
         let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
         let tracks: [UInt8?] = [.max, nil, 1, 0, .max]
         for (index, track) in tracks.enumerated() {
-            selected.selectTrack(track, mediaType: .video)
-            selected.selectTrack(track, mediaType: .audio)
+            await selected.selectTrack(track, mediaType: .video)
+            await selected.selectTrack(track, mediaType: .audio)
             await mixer.append(try makeImage(Int64(index)))
             await mixer.append(pcm, when: AVAudioTime(sampleTime: Int64(index * 1024), atRate: 48_000))
             _ = try #require(await video.next())

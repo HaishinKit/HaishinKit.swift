@@ -255,8 +255,8 @@ private actor PlaybackTestStream: StreamConvertible {
     let audioSettings = AudioCodecSettings.default
     let videoSettings = VideoCodecSettings.default
     let soundTransform: SoundTransform? = nil
-    let videoTrackId: UInt8? = nil
-    let audioTrackId: UInt8? = nil
+    nonisolated let videoTrackId: UInt8? = nil
+    nonisolated let audioTrackId: UInt8? = nil
     private(set) var hasAudioPlayer = false
     private var outputs: [any StreamOutput] = []
     func contains(_ output: some StreamOutput) -> Bool { outputs.contains { $0 === output } }

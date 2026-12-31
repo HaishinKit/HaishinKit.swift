@@ -3,14 +3,17 @@
 import AVFoundation
 import MetalKit
 
-/// A view that displays a video content of a NetStream object which uses Metal api.
+/// Displays video from a mixer or stream using Metal.
+///
+/// When the main actor is busy, only the latest waiting image is kept.
 public class MTHKView: MTKView {
     /// Specifies how the video is displayed within a player layer’s bounds.
     public var videoGravity: AVLayerVideoGravity = .resizeAspect
-    public var videoTrackId: UInt8? = UInt8.max
-    public var audioTrackId: UInt8?
     /// The explicitly selected display range. HDR expects BT.2100 HLG video.
     public private(set) var dynamicRangeMode: DynamicRangeMode = .sdr
+
+    private nonisolated let trackSelection = MixerTrackSelection(audioTrackId: nil)
+    private nonisolated let frames = MediaQueue<CMSampleBuffer>.preview()
     private var displayImage: CIImage?
     private var outputColorSpace: CGColorSpace?
     private var restoreSDRConfiguration: (@MainActor () -> Void)?
@@ -23,24 +26,30 @@ public class MTHKView: MTKView {
     /// Initializes and returns a newly allocated view object with the specified frame rectangle.
     public init(frame: CGRect) {
         super.init(frame: frame, device: MTLCreateSystemDefaultDevice())
-        awakeFromNib()
+        configurePreview()
     }
 
     /// Returns an object initialized from data in a given unarchiver.
     public required init(coder aDecoder: NSCoder) {
         super.init(coder: aDecoder)
         self.device = MTLCreateSystemDefaultDevice()
+        configurePreview()
     }
 
-    /// Prepares the receiver for service after it has been loaded from an Interface Builder archive, or nib file.
-    override public func awakeFromNib() {
-        super.awakeFromNib()
-        Task { @MainActor in
-            framebufferOnly = false
-            enableSetNeedsDisplay = true
-            if let device {
-                context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false, .name: "MTHKView", .workingFormat: CIFormat.RGBAh.rawValue])
-            }
+    private func configurePreview() {
+        framebufferOnly = false
+        enableSetNeedsDisplay = true
+        if let device {
+            context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false, .name: "MTHKView", .workingFormat: CIFormat.RGBAh.rawValue])
+        }
+        frames.startIsolated { [weak self] sampleBuffer in
+            guard let self else { return }
+            self.displayImage = try? sampleBuffer.imageBuffer?.makeCIImage()
+            #if os(macOS)
+            self.needsDisplay = true
+            #else
+            self.setNeedsDisplay()
+            #endif
         }
     }
 
@@ -180,46 +189,48 @@ public class MTHKView: MTKView {
 
 extension MTHKView: MediaMixerOutput {
     // MARK: MediaMixerOutput
+    /// The source track, `UInt8.max` for mixed video (the default), or `nil` to disable video.
+    /// The mixer reads the selection synchronously before each delivery.
+    nonisolated public var videoTrackId: UInt8? {
+        get { trackSelection.videoTrackId }
+        set { trackSelection.selectTrack(newValue, mediaType: .video) }
+    }
+
+    /// The mixer audio selection. Defaults to `nil`. The view ignores delivered audio.
+    nonisolated public var audioTrackId: UInt8? {
+        get { trackSelection.audioTrackId }
+        set { trackSelection.selectTrack(newValue, mediaType: .audio) }
+    }
+
+    /// Selects the mixer video to display.
+    /// - Parameters:
+    ///   - id: A source track, `UInt8.max` for mixed video, or `nil` to disable video.
+    ///   - mediaType: Only `.video` changes the selection.
     public func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {
-        switch mediaType {
-        case .audio:
-            break
-        case .video:
+        if mediaType == .video {
             videoTrackId = id
-        default:
-            break
         }
     }
 
+    /// Ignores audio from the mixer.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
     }
 
+    /// Queues a read-only mixer sample for display on the main actor.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-        Task { @MainActor in
-            displayImage = try? sampleBuffer.imageBuffer?.makeCIImage()
-            #if os(macOS)
-            self.needsDisplay = true
-            #else
-            self.setNeedsDisplay()
-            #endif
-        }
+        frames.append(sampleBuffer)
     }
 }
 
 extension MTHKView: StreamOutput {
-    // MARK: HKStreamOutput
+    // MARK: StreamOutput
+    /// Ignores audio from the stream.
     nonisolated public func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {
     }
 
+    /// Queues a read-only stream sample for display on the main actor.
     nonisolated public func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {
-        Task { @MainActor in
-            displayImage = try? video.imageBuffer?.makeCIImage()
-            #if os(macOS)
-            self.needsDisplay = true
-            #else
-            self.setNeedsDisplay()
-            #endif
-        }
+        frames.append(video)
     }
 }
 

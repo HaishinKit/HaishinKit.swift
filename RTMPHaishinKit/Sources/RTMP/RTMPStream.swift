@@ -226,10 +226,12 @@ public actor RTMPStream {
     /// The stream's name used for FMLE-compatible sequences.
     public private(set) var fcPublishName: String?
 
-    /// A video source ID, `UInt8.max` for mixed video, or `nil` to disable video delivery.
-    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
-    /// Only `UInt8.max` delivers mixed audio. Source IDs and `nil` disable audio delivery.
-    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
+    /// The current video source ID, `UInt8.max` for mixed video, or `nil` for no video.
+    /// The selection can be read synchronously from any executor.
+    nonisolated public var videoTrackId: UInt8? { trackSelection.videoTrackId }
+    /// The current audio selection, readable synchronously from any executor.
+    /// Only `UInt8.max` delivers mixed audio. Source IDs and `nil` disable delivery.
+    nonisolated public var audioTrackId: UInt8? { trackSelection.audioTrackId }
 
     private var isPaused = false
     private var startedAt = Date() {
@@ -263,7 +265,7 @@ public actor RTMPStream {
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private var statusContinuation: AsyncStream<RTMPStatus>.Continuation?
     private(set) var id: UInt32 = RTMPStream.defaultID
-    package nonisolated let trackSelection = MixerTrackSelection()
+    private nonisolated let trackSelection = MixerTrackSelection()
     package nonisolated let input = MediaQueue<StreamSample>(isVideo: { $0.isImage })
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
@@ -969,7 +971,7 @@ extension RTMPStream: _Stream {
     }
 }
 
-extension RTMPStream: MediaMixerOutput, MixerTrackSelectionProviding {
+extension RTMPStream: MediaMixerOutput {
     // MARK: MediaMixerOutput
     /// Selects the mixer output for a media type.
     /// - Parameters:

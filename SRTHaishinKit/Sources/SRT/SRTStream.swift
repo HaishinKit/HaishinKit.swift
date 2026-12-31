@@ -25,15 +25,17 @@ public actor SRTStream {
     /// SRT reports `.publish` and `.play` during local setup. A successful start
     /// reports `.publishing` or `.playing`. A failed or cancelled start returns to `.idle`.
     @Published public private(set) var readyState: StreamReadyState = .idle
-    /// The selected mixer video track. `UInt8.max` selects mixed output; `nil` disables video delivery.
-    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
-    /// The selected mixer audio track. `UInt8.max` selects mixed output; `nil` disables audio delivery.
-    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
+    /// The current video source ID, `UInt8.max` for mixed video, or `nil` for no video.
+    /// The selection can be read synchronously from any executor.
+    nonisolated public var videoTrackId: UInt8? { trackSelection.videoTrackId }
+    /// The current audio selection, readable synchronously from any executor.
+    /// Only `UInt8.max` delivers mixed audio. Source IDs and `nil` disable delivery.
+    nonisolated public var audioTrackId: UInt8? { trackSelection.audioTrackId }
     package var outputs: [any StreamOutput] = []
     package var bitRateStrategy: (any StreamBitRateStrategy)?
     private lazy var writer = TSWriter()
     private lazy var reader = TSReader()
-    package nonisolated let trackSelection = MixerTrackSelection()
+    private nonisolated let trackSelection = MixerTrackSelection()
     package nonisolated let input = MediaQueue<StreamSample>(isVideo: { $0.isImage })
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing = OutgoingStream()
@@ -238,7 +240,7 @@ extension SRTStream: _Stream {
     }
 }
 
-extension SRTStream: MediaMixerOutput, MixerTrackSelectionProviding {
+extension SRTStream: MediaMixerOutput {
     // MARK: MediaMixerOutput
     /// Selects a mixer track for the specified media type.
     ///
