@@ -26,7 +26,11 @@ import Testing
         // Observe delivery on the recorder actor before writer backpressure or
         // timestamp checks can discard a sample and hide a reordering (#1889).
         let frames = AsyncStream<Frame>.makeStream()
-        recorder.samples.start(on: recorder) { _, sample in
+        recorder.samples.start(on: recorder) { recorder, input in
+            guard let sample = recorder.makeSampleBuffer(input) else {
+                Issue.record("Recorder input conversion failed")
+                return
+            }
             let pts = sample.presentationTimeStamp
             frames.continuation.yield(sample.formatDescription?.mediaType == .audio ? .audio(pts) : .video(pts))
         }

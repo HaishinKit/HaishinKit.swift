@@ -43,3 +43,7 @@ let url = try await recorder.stopRecording()
 The wait covers stream input and synchronous output callbacks. Codecs, recorders and transports have their own queues. RTMP drains accepted input on close. SRT can discard pending input on close, and WebRTC can discard it when sending starts or stops. Finish flushing before starting any of these transitions if a preview or recorder needs the pending samples.
 
 Custom stream conformers must implement both `append` methods as synchronous `nonisolated` entry points and implement `flushInput() async` to wait for their input processing.
+
+## Recording PCM
+
+``StreamRecorder`` now retains PCM for conversion on its actor. When using ``MediaMixer`` or a built-in stream, attach the recorder with `addOutput` as before. If you invoke the recorder's `mixer` or `stream` callbacks directly, pass read-only buffers and copy any storage your source will reuse. Returning from a callback or flushing the stream can leave audio pending in the recorder.
