@@ -6,6 +6,7 @@ import CoreMedia
 final class VideoCodecTestOutputQueue: @unchecked Sendable {
     private let lock = NSLock()
     private var handlers: [VideoCodecOutputHandler] = []
+    var count: Int { lock.withLock { handlers.count } }
     func append(_ handler: @escaping VideoCodecOutputHandler) { lock.withLock { handlers.append(handler) } }
     func emit(_ index: Int, sample: CMSampleBuffer) {
         let handler = lock.withLock { handlers[index] }

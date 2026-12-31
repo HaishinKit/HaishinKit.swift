@@ -233,6 +233,10 @@ public final class Screen: ScreenObjectContainerConvertible {
 
     func reset() {
         videoModeGeneration = nil
+        // Capture may resume before the first display tick of the new run.
+        targetTimestamp = 0
+        videoCaptureLatency = 0
+        presentationTimeStamp = .zero
         let screens: [VideoScreenObject] = root.getScreenObjects()
         for screen in screens {
             screen.reset()

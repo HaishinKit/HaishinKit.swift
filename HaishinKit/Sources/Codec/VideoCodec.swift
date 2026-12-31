@@ -12,7 +12,7 @@ final class VideoCodec {
     private var strategy: (any VideoCodecConvertible)?
     private var decodingCodec: VideoCodecType?
     private var running = false
-    private var lastPresentationTime: CMTime?
+    private var fpsController = FpsController()
     private let outputContext = VideoCodecOutputContext()
     private var currentOutput: VideoCodecOutputHandler?
     private var nextGeneration: Int64 = 0
@@ -54,7 +54,7 @@ final class VideoCodec {
                 strategy?.invalidate()
                 legacy.stopRunning()
                 strategy = replacement
-                lastPresentationTime = nil
+                fpsController = .init()
             }
         } else {
             guard settings.codecFactoryIdentifier == nil else { throw VideoCodecError.invalidConfiguration }
@@ -89,14 +89,16 @@ final class VideoCodec {
             } else if settings.codec != nil {
                 if strategy == nil || decodingCodec != nil { try configure(settings) }
                 guard let strategy else { throw VideoCodecError.notRegistered }
-                if settings.frameInterval > 0, let lastPresentationTime,
-                   sample.presentationTimeStamp.seconds - lastPresentationTime.seconds < settings.frameInterval { return }
+                let time = sample.presentationTimeStamp
+                // Unthrottled registered codecs own their timestamp validation.
+                if settings.frameInterval > 0,
+                   !fpsController.shouldEncode(time, minimumInterval: settings.frameInterval) { return }
                 let output = outputHandler(for: .encode, delegate)
                 let generation = nextGeneration
                 try strategy.convert(sample, output: output)
                 // A synchronous callback may have stopped or replaced the encoder.
                 if currentOutput != nil, generation == nextGeneration {
-                    lastPresentationTime = sample.presentationTimeStamp
+                    fpsController.didSubmit(time)
                 }
             } else {
                 if decodingCodec != nil {
@@ -115,7 +117,10 @@ final class VideoCodec {
         guard running else { return }
         running = false
         resetOutputContext()
-        strategy?.invalidate(); strategy = nil; decodingCodec = nil; lastPresentationTime = nil
+        strategy?.invalidate()
+        strategy = nil
+        decodingCodec = nil
+        fpsController = .init()
         legacy.stopRunning()
     }
 
