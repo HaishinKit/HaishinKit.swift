@@ -33,7 +33,7 @@ final class PublishViewModel: ObservableObject {
     @Published private(set) var readyState: StreamSessionReadyState = .closed
     @Published var audioSource: AudioSource = .empty {
         didSet {
-            guard audioSource != oldValue else {
+            guard audioSource != oldValue, audioSources.contains(audioSource) else {
                 return
             }
             selectAudioSource(audioSource)
@@ -306,6 +306,7 @@ final class PublishViewModel: ObservableObject {
             isMixerReady = false
             tasks.forEach { $0.cancel() }
             tasks.removeAll()
+            audioSources = []
 
             await audioSourceService.stopRunning()
             await mixer.stopRunning()
@@ -373,16 +374,20 @@ final class PublishViewModel: ObservableObject {
                     }
                 })
             }
-            let updates = await audioSourceService.sourcesUpdates()
-            tasks.append(Task { [weak self] in
-                for await sources in updates {
-                    guard let self, !Task.isCancelled else { break }
-                    audioSources = sources
-                    if let first = sources.first, audioSource == .empty {
-                        audioSource = first
+            if audioCaptureMode == .audioSourceWithStereo {
+                let updates = await audioSourceService.sourcesUpdates()
+                tasks.append(Task { [weak self] in
+                    for await sources in updates {
+                        guard let self, !Task.isCancelled else { break }
+                        audioSources = sources
+                        if let first = sources.first, audioSource == .empty {
+                            audioSource = first
+                        }
                     }
-                }
-            })
+                })
+            } else {
+                audioSource = .empty
+            }
 
             isMixerReady = true
             if let mtView {
@@ -640,8 +645,9 @@ final class PublishViewModel: ObservableObject {
     }
 
     private func selectAudioSource(_ audioSource: AudioSource) {
-        Task {
+        Task { [mixer] in
             try await audioSourceService.selectAudioSource(audioSource)
+            guard self.mixer === mixer, audioSources.contains(audioSource) else { return }
             await mixer.stopCapturing()
             try await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
             await mixer.startCapturing()
