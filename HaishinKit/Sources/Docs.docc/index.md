@@ -20,6 +20,8 @@ It also offers common processing across each module.
 | RTCHaishinKit | Provides the WebRTC WHEP/WHIP protocol stack. Currently in alpha. |
 | MoQTHaishinKit | Provides the MoQT protocol stack. Currently in alpha. |
 
+For PAG animation overlays, see the independent [PAGHaishinKit Swift Package](https://github.com/HaishinKit/PAGHaishinKit).
+
 ## 🎨 Features
 The following features are available:
 - Live Mixing

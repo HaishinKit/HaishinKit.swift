@@ -34,7 +34,6 @@ enum VTSessionMode {
                     throw VTSessionError.failedToPrepare(status: status)
                 }
             }
-            videoCodec.frameInterval = videoCodec.settings.frameInterval
             return session
         case .decompression:
             guard let formatDescription = videoCodec.inputFormat else {
