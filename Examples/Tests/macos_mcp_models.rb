@@ -98,14 +98,15 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     let package = Package(name: "MacMcpModels", platforms: [.macOS(.v14)], dependencies: [
         #{pag_enabled ? ".package(name: \"PAGHaishinKit\", path: #{JSON.generate(File.expand_path(pag_package))})," : ""}
         .package(name: "HaishinKit", path: #{JSON.generate(root)}),
-        .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)})
+        .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)}),
+        .package(url: "https://github.com/HaishinKit/LottieHaishinKit.git", branch: "main")
     ], targets: [.testTarget(name: "Models", dependencies: [
         #{pag_enabled ? '.product(name: "PAGHaishinKit", package: "PAGHaishinKit"),' : ""}
         .product(name: "HaishinKit", package: "HaishinKit"),
         .product(name: "SRTHaishinKit", package: "HaishinKit"),
         .product(name: "RTMPHaishinKit", package: "HaishinKit"),
         .product(name: "RTCHaishinKit", package: "HaishinKit"),
-        .product(name: "LottieHaishinKit", package: "HaishinKit"),
+        .product(name: "LottieHaishinKit", package: "LottieHaishinKit"),
         .product(name: "VPXHaishinKit", package: "HaishinKit"),
         .product(name: "AOMHaishinKit", package: "HaishinKit"),
         .product(name: "MCPHaishinKit", package: "MCPHaishinKit")
