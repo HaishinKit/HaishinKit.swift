@@ -4,11 +4,18 @@ import AVFoundation
 ///
 /// Callbacks are synchronous. Return promptly and retain buffers as needed.
 /// Other outputs can share their storage. Do not mutate or invalidate it.
+///
+/// The mixer reads the selected track synchronously before each delivery.
+/// When migrating an actor or a main-actor view from an asynchronous getter,
+/// use a `nonisolated let` for a fixed selection. For a mutable selection,
+/// expose a `nonisolated` getter backed by thread-safe storage and update it
+/// from ``selectTrack(_:mediaType:)``. Keep reads short and avoid waiting on
+/// the output's executor.
 public protocol MediaMixerOutput: AnyObject, Sendable {
     /// Selected source track, `UInt8.max` for mixed video, or `nil` for no video.
-    var videoTrackId: UInt8? { get async }
+    nonisolated var videoTrackId: UInt8? { get }
     /// Only `UInt8.max` delivers mixed audio. Source IDs and `nil` disable delivery.
-    var audioTrackId: UInt8? { get async }
+    nonisolated var audioTrackId: UInt8? { get }
 
     /// Receives a video frame on the mixer timeline.
     /// - Parameters:
@@ -30,23 +37,18 @@ public protocol MediaMixerOutput: AnyObject, Sendable {
     func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async
 }
 
-// Built-in outputs share a stable selection object with the mixer. External
-// outputs continue to supply their tracks through the public async getters.
-package protocol MixerTrackSelectionProviding: Sendable {
-    nonisolated var trackSelection: MixerTrackSelection { get }
-}
-
-// The output actor serializes changes. Each mixer reads the current selection
-// under the same lock and releases it before invoking any output callback.
+// The lock protects both IDs. Reads release it before output callbacks run.
 package final class MixerTrackSelection: @unchecked Sendable {
     private let lock = NSLock()
     private var video: UInt8? = .max
-    private var audio: UInt8? = .max
+    private var audio: UInt8?
 
     package var videoTrackId: UInt8? { lock.withLock { video } }
     package var audioTrackId: UInt8? { lock.withLock { audio } }
 
-    package init() {}
+    package init(audioTrackId: UInt8? = .max) {
+        audio = audioTrackId
+    }
 
     package func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) {
         lock.withLock {

@@ -7,8 +7,7 @@ import MetalKit
 public class MTHKView: MTKView {
     /// Specifies how the video is displayed within a player layer’s bounds.
     public var videoGravity: AVLayerVideoGravity = .resizeAspect
-    public var videoTrackId: UInt8? = UInt8.max
-    public var audioTrackId: UInt8?
+    private nonisolated let trackSelection = MixerTrackSelection(audioTrackId: nil)
     /// The explicitly selected display range. HDR expects BT.2100 HLG video.
     public private(set) var dynamicRangeMode: DynamicRangeMode = .sdr
     private var displayImage: CIImage?
@@ -180,14 +179,26 @@ public class MTHKView: MTKView {
 
 extension MTHKView: MediaMixerOutput {
     // MARK: MediaMixerOutput
+    /// The source track, `UInt8.max` for mixed video (the default), or `nil` to disable video.
+    /// The mixer reads the selection synchronously before each delivery.
+    nonisolated public var videoTrackId: UInt8? {
+        get { trackSelection.videoTrackId }
+        set { trackSelection.selectTrack(newValue, mediaType: .video) }
+    }
+
+    /// The mixer audio selection. Defaults to `nil`. The view ignores delivered audio.
+    nonisolated public var audioTrackId: UInt8? {
+        get { trackSelection.audioTrackId }
+        set { trackSelection.selectTrack(newValue, mediaType: .audio) }
+    }
+
+    /// Selects the mixer video to display.
+    /// - Parameters:
+    ///   - id: A source track, `UInt8.max` for mixed video, or `nil` to disable video.
+    ///   - mediaType: Only `.video` changes the selection.
     public func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {
-        switch mediaType {
-        case .audio:
-            break
-        case .video:
+        if mediaType == .video {
             videoTrackId = id
-        default:
-            break
         }
     }
 

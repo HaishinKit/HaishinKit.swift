@@ -18,8 +18,7 @@ public class PiPHKView: UIView {
         super.layer as! AVSampleBufferDisplayLayer
     }
 
-    public var videoTrackId: UInt8? = UInt8.max
-    public var audioTrackId: UInt8?
+    private nonisolated let trackSelection = MixerTrackSelection(audioTrackId: nil)
 
     /// A value that specifies how the video is displayed within a player layer’s bounds.
     public var videoGravity: AVLayerVideoGravity = .resizeAspect {
@@ -66,9 +65,7 @@ public class PiPHKView: NSView {
         }
     }
 
-    /// Specifies how the video is displayed with in track.
-    public var videoTrackId: UInt8? = UInt8.max
-    public var audioTrackId: UInt8?
+    private nonisolated let trackSelection = MixerTrackSelection(audioTrackId: nil)
 
     /// Initializes and returns a newly allocated view object with the specified frame rectangle.
     override public init(frame: CGRect) {
@@ -97,14 +94,26 @@ public class PiPHKView: NSView {
 
 extension PiPHKView: MediaMixerOutput {
     // MARK: MediaMixerOutput
+    /// The source track, `UInt8.max` for mixed video (the default), or `nil` to disable video.
+    /// The mixer reads the selection synchronously before each delivery.
+    nonisolated public var videoTrackId: UInt8? {
+        get { trackSelection.videoTrackId }
+        set { trackSelection.selectTrack(newValue, mediaType: .video) }
+    }
+
+    /// The mixer audio selection. Defaults to `nil`. The view ignores delivered audio.
+    nonisolated public var audioTrackId: UInt8? {
+        get { trackSelection.audioTrackId }
+        set { trackSelection.selectTrack(newValue, mediaType: .audio) }
+    }
+
+    /// Selects the mixer video to display.
+    /// - Parameters:
+    ///   - id: A source track, `UInt8.max` for mixed video, or `nil` to disable video.
+    ///   - mediaType: Only `.video` changes the selection.
     public func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async {
-        switch mediaType {
-        case .audio:
-            break
-        case .video:
+        if mediaType == .video {
             videoTrackId = id
-        default:
-            break
         }
     }
 

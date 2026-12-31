@@ -19,11 +19,13 @@ public actor RTCStream {
     private(set) var tracks: [RTCMediaTrack] = []
     /// The readiness state reported by the stream.
     public private(set) var readyState: StreamReadyState = .idle
-    /// The selected mixer video track. `UInt8.max` selects mixed output; `nil` disables video delivery.
-    public var videoTrackId: UInt8? { trackSelection.videoTrackId }
-    /// The selected mixer audio track. `UInt8.max` selects mixed output; `nil` disables audio delivery.
-    public var audioTrackId: UInt8? { trackSelection.audioTrackId }
-    package nonisolated let trackSelection = MixerTrackSelection()
+    /// The current video source ID, `UInt8.max` for mixed video, or `nil` for no video.
+    /// The selection can be read synchronously from any executor.
+    nonisolated public var videoTrackId: UInt8? { trackSelection.videoTrackId }
+    /// The current audio selection, readable synchronously from any executor.
+    /// Only `UInt8.max` delivers mixed audio. Source IDs and `nil` disable delivery.
+    nonisolated public var audioTrackId: UInt8? { trackSelection.audioTrackId }
+    private nonisolated let trackSelection = MixerTrackSelection()
     package nonisolated let input = MediaQueue<StreamSample>(isVideo: { $0.isImage })
     package lazy var incoming = IncomingStream(self)
     package lazy var outgoing: OutgoingStream = {
@@ -260,7 +262,7 @@ extension RTCStream: RTCTrackDelegate {
     }
 }
 
-extension RTCStream: MediaMixerOutput, MixerTrackSelectionProviding {
+extension RTCStream: MediaMixerOutput {
     // MARK: MediaMixerOutput
     /// Selects a mixer track for the specified media type.
     ///

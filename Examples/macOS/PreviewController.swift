@@ -20,8 +20,8 @@ final class PreviewController: NSObject, ObservableObject, NSWindowDelegate, Med
             (floatingView as? MTHKView)?.setDynamicRangeMode(dynamicRangeMode)
         }
     }
-    var videoTrackId: UInt8? { UInt8.max }
-    var audioTrackId: UInt8? { nil }
+    nonisolated let videoTrackId: UInt8? = .max
+    nonisolated let audioTrackId: UInt8? = nil
     private var inlineView: NSView?
     private var panel: NSPanel?
     private var floatingView: NSView?
