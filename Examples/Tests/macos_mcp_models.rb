@@ -8,6 +8,8 @@ project = File.read(File.join(root, 'Examples/Examples.xcodeproj/project.pbxproj
 mcp_revision = project[/repositoryURL = "https:\/\/github\.com\/HaishinKit\/MCPHaishinKit\.git"; requirement = \{kind = revision; revision = ([a-f0-9]{40});/, 1]
 abort 'The sample must pin an MCPHaishinKit revision.' unless mcp_revision
 pag_enabled = ENV['HAISHINKIT_PAG_MODEL_TESTS'] == '1'
+pag_package = ENV.fetch('PAG_HAISHINKIT_PACKAGE_DIR', File.expand_path('../PAGHaishinKit', root))
+abort 'PAGHaishinKit checkout is missing; set PAG_HAISHINKIT_PACKAGE_DIR.' if pag_enabled && !File.file?(File.join(pag_package, 'Package.swift'))
 Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   sources = File.join(directory, 'Tests', 'Models')
   FileUtils.mkdir_p(sources)
@@ -38,7 +40,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     SWIFT
     File.write(File.join(sources, 'PAGPreview.swift'), shared)
     FileUtils.cp(File.join(__dir__, 'MacPagPreviewTests.swift'), sources)
-    FileUtils.cp(File.join(root, 'PAGHaishinKit/Tests/PAGActivityOutput.swift'), sources)
+    FileUtils.cp(File.join(pag_package, 'Tests/PAGActivityOutput.swift'), sources)
     FileUtils.cp(File.join(__dir__, 'MacPagModelTests.swift'), sources)
     scene = File.join(sources, 'SceneEditorModel.swift')
     text = File.read(scene)
@@ -94,7 +96,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     // swift-tools-version:6.2
     import PackageDescription
     let package = Package(name: "MacMcpModels", platforms: [.macOS(.v14)], dependencies: [
-        #{pag_enabled ? ".package(name: \"PAGHaishinKit\", path: #{JSON.generate(File.join(root, 'PAGHaishinKit'))})," : ""}
+        #{pag_enabled ? ".package(name: \"PAGHaishinKit\", path: #{JSON.generate(File.expand_path(pag_package))})," : ""}
         .package(name: "HaishinKit", path: #{JSON.generate(root)}),
         .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)})
     ], targets: [.testTarget(name: "Models", dependencies: [
