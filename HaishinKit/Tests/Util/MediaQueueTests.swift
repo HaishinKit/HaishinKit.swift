@@ -1,7 +1,53 @@
+import Dispatch
 import Testing
 @testable import HaishinKit
 
 @Suite struct MediaQueueTests {
+    // Count actor jobs instead of depending on scheduler timing or wall-clock deadlines.
+    private final class TurnExecutor: SerialExecutor, @unchecked Sendable {
+        private let queue = DispatchQueue(label: "MediaQueueTests.turns")
+        private var turn = 0
+
+        var currentTurn: Int {
+            dispatchPrecondition(condition: .onQueue(queue))
+            return turn
+        }
+
+        func enqueue(_ job: UnownedJob) {
+            queue.async { [self] in
+                turn += 1
+                job.runSynchronously(on: asUnownedSerialExecutor())
+            }
+        }
+    }
+
+    private actor BatchReceiver {
+        nonisolated let executor = TurnExecutor()
+        nonisolated var unownedExecutor: UnownedSerialExecutor { executor.asUnownedSerialExecutor() }
+        private(set) var items: [Int] = []
+        private(set) var turns: [Int: Int] = [:]
+
+        func submit(_ queue: MediaQueue<Int>, size: Int, count: Int) {
+            // Hold the receiver until every value is waiting in the same snapshot.
+            queue.startBatched(on: self, maxBatchSize: size) { receiver, item in
+                receiver.items.append(item)
+                receiver.turns[receiver.executor.currentTurn, default: 0] += 1
+            }
+            for item in 0..<count { queue.append(item) }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [1, 16, 64])
+    func limitsConsecutiveDeliveryWithoutDroppingSamples(size: Int) async {
+        let queue = MediaQueue<Int>()
+        let receiver = BatchReceiver()
+        await receiver.submit(queue, size: size, count: 257)
+        await queue.flush()
+        #expect(await receiver.items == Array(0..<257))
+        #expect(await receiver.turns.values.max() == size)
+        await queue.finish()
+    }
+
     private actor Values {
         private(set) var items: [Int] = []
         func add(_ item: Int) { items.append(item) }
@@ -28,12 +74,36 @@ import Testing
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func cancellingMidBatchDoesNotDeliverTheTailAfterRestart() async {
+        let queue = MediaQueue<Int>()
+        let values = Values()
+        let stopped = AsyncStream<Void>.makeStream()
+        func submit(to receiver: isolated Values) {
+            queue.startBatched(on: receiver, maxBatchSize: 4) { receiver, item in
+                receiver.add(item)
+                if item == 7 {
+                    queue.cancel()
+                    stopped.continuation.finish()
+                }
+            }
+            for item in 0..<128 { queue.append(item) }
+        }
+        await submit(to: values)
+        await queue.flush()
+        for await _ in stopped.stream {}
+        queue.startBatched(on: values, maxBatchSize: 4) { $0.add($1) }
+        queue.append(128)
+        await queue.finish()
+        #expect(await values.items == Array(0..<8) + [128])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func suspendedActorDeliveryPreservesOrderAcrossBatches() async {
         let queue = MediaQueue<Int>()
         let values = Values()
         let started = AsyncStream<Void>.makeStream()
         let resume = AsyncStream<Void>.makeStream()
-        queue.startAsync(on: values) { receiver, value in
+        queue.startBatched(on: values, maxBatchSize: 1) { receiver, value in
             if value == 0 {
                 started.continuation.finish()
                 for await _ in resume.stream {}

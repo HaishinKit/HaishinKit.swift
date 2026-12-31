@@ -28,15 +28,25 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         }
     }
 
-    /// Deliver a batch on the mixer actor while allowing offscreen frames to suspend.
-    /// Keep the receiver alive only for the current batch.
-    func startAsync<Receiver: Actor>(on receiver: Receiver, _ consume: @escaping @Sendable (isolated Receiver, Element) async -> Void) {
+    /// Cooperatively yield between groups of values in one FIFO snapshot. This limits
+    /// consecutive deliveries without limiting admission or dropping slow outputs.
+    func startBatched<Receiver: Actor>(on receiver: Receiver, maxBatchSize: Int, _ consume: @escaping @Sendable (isolated Receiver, Element) async -> Void) {
+        precondition(maxBatchSize > 0)
         @Sendable func drain(_ inbox: Inbox, on receiver: isolated Receiver) async {
+            var remaining = maxBatchSize
             for item in inbox.takeBatch() {
                 switch item {
                 case .value(let value, _):
-                    if !Task.isCancelled { await consume(receiver, value) }
+                    guard !Task.isCancelled else { continue }
+                    if remaining == 0 {
+                        await Task.yield()
+                        guard !Task.isCancelled else { continue }
+                        remaining = maxBatchSize
+                    }
+                    await consume(receiver, value)
+                    remaining -= 1
                 case .barrier(let continuation):
+                    // A stop during a yield must still release flush waiters.
                     continuation.resume()
                 }
             }
