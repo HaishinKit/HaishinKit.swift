@@ -1,6 +1,6 @@
 import Foundation
 import HaishinKit
-import PAGHaishinKit
+import PAGScreenObjects
 import Testing
 
 @MainActor
@@ -131,7 +131,7 @@ struct MacPagModelTests {
             let id = try #require(model.pagID)
             await Task { @ScreenActor in
                 let screen = mixer.screen
-                let overlay = screen.findById(id) as? PAGHaishinKit.PAGScreenObject
+                let overlay = screen.findById(id) as? PAGScreenObjects.PAGScreenObject
                 screen.removeChild(overlay)
                 await overlay?.close()
             }.value

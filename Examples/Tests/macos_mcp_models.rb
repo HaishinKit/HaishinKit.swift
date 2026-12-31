@@ -8,8 +8,8 @@ project = File.read(File.join(root, 'Examples/Examples.xcodeproj/project.pbxproj
 mcp_revision = project[/repositoryURL = "https:\/\/github\.com\/HaishinKit\/MCPHaishinKit\.git"; requirement = \{kind = revision; revision = ([a-f0-9]{40});/, 1]
 abort 'The sample must pin an MCPHaishinKit revision.' unless mcp_revision
 pag_enabled = ENV['HAISHINKIT_PAG_MODEL_TESTS'] == '1'
-pag_package = ENV.fetch('PAG_HAISHINKIT_PACKAGE_DIR', File.expand_path('../PAGHaishinKit', root))
-abort 'PAGHaishinKit checkout is missing; set PAG_HAISHINKIT_PACKAGE_DIR.' if pag_enabled && !File.file?(File.join(pag_package, 'Package.swift'))
+pag_package = ENV.fetch('PAG_SCREEN_OBJECTS_PACKAGE_DIR') { ENV.fetch('PAG_HAISHINKIT_PACKAGE_DIR', File.expand_path('../PAGScreenObjects', root)) }
+abort 'PAGScreenObjects checkout is missing; set PAG_SCREEN_OBJECTS_PACKAGE_DIR.' if pag_enabled && !File.file?(File.join(pag_package, 'Package.swift'))
 Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
   sources = File.join(directory, 'Tests', 'Models')
   FileUtils.mkdir_p(sources)
@@ -25,7 +25,7 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     shared = File.read(File.join(root, 'Examples/ScreenObjectEditingPreview.swift'))
     # Only enable the platform-independent PAG controller on macOS for deterministic testing.
     # UIKit/App foreground notifications remain iOS-only in the actual module.
-    shared = shared.gsub('#if canImport(PAGHaishinKit) && os(iOS)', '#if canImport(PAGHaishinKit)')
+    shared = shared.gsub('#if canImport(PAGScreenObjects) && os(iOS)', '#if canImport(PAGScreenObjects)')
     shared.sub!('let data = try await Task.detached { try SamplePAGFile.read(url) }.value', 'let data = try await Task.detached { await PagPreviewTestHooks.beforeRead(); return try SamplePAGFile.read(url) }.value') || abort('PAG read seam changed')
     shared.sub!('await old?.close()', 'if let old { await PagPreviewTestHooks.beforeRelease(); await old.close() }') || abort('Preview release seam changed')
     shared << <<~SWIFT
@@ -96,11 +96,11 @@ Dir.mktmpdir('haishinkit-macos-mcp-models-') do |directory|
     // swift-tools-version:6.2
     import PackageDescription
     let package = Package(name: "MacMcpModels", platforms: [.macOS(.v14)], dependencies: [
-        #{pag_enabled ? ".package(name: \"PAGHaishinKit\", path: #{JSON.generate(File.expand_path(pag_package))})," : ""}
+        #{pag_enabled ? ".package(name: \"PAGScreenObjects\", path: #{JSON.generate(File.expand_path(pag_package))})," : ""}
         .package(name: "HaishinKit", path: #{JSON.generate(root)}),
         .package(url: "https://github.com/HaishinKit/MCPHaishinKit.git", revision: #{JSON.generate(mcp_revision)})
     ], targets: [.testTarget(name: "Models", dependencies: [
-        #{pag_enabled ? '.product(name: "PAGHaishinKit", package: "PAGHaishinKit"),' : ""}
+        #{pag_enabled ? '.product(name: "PAGScreenObjects", package: "PAGScreenObjects"),' : ""}
         .product(name: "HaishinKit", package: "HaishinKit"),
         .product(name: "SRTHaishinKit", package: "HaishinKit"),
         .product(name: "RTMPHaishinKit", package: "HaishinKit"),

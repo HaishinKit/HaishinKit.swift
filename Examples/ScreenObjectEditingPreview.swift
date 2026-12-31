@@ -2,8 +2,8 @@ import AVFoundation
 import CoreImage
 import HaishinKit
 import SwiftUI
-#if canImport(PAGHaishinKit)
-import PAGHaishinKit
+#if canImport(PAGScreenObjects)
+import PAGScreenObjects
 import UniformTypeIdentifiers
 
 enum SamplePAGFile {
@@ -91,7 +91,7 @@ private final class PreviewSceneEditor {
     }
     private var cornerStart: CornerStart?
     #endif
-    #if canImport(PAGHaishinKit) && os(iOS)
+    #if canImport(PAGScreenObjects) && os(iOS)
     private var pagActive = true
     #endif
     private var resizeEdit: (id: String, rendered: CGRect, requested: CGRect)?
@@ -301,7 +301,7 @@ private final class PreviewSceneEditor {
         return id
     }
 
-    #if canImport(PAGHaishinKit) && os(iOS)
+    #if canImport(PAGScreenObjects) && os(iOS)
     func addPAG(_ url: URL, at position: CGPoint, replacing id: String?, onError: @escaping @Sendable (any Error) -> Void) async throws -> String {
         guard pagActive else { throw CancellationError() }
         let data = try await Task.detached { try SamplePAGFile.read(url) }.value
@@ -378,7 +378,7 @@ private final class PreviewSceneEditor {
         let screen = await mixer.screen
         guard let object = screen.findById(id) else { return }
         (object as? AssetScreenObject)?.cancelReading()
-        #if canImport(PAGHaishinKit)
+        #if canImport(PAGScreenObjects)
         if let pag = object as? PAGScreenObject {
             // Detach before suspension so an in-flight replacement cannot restore this slot.
             screen.removeChild(pag)
@@ -421,7 +421,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
     @State private var inputTask: Task<Void, Never>?
     @State private var insertionPoint: CGPoint?
     @State private var showAddMenu = false
-    #if canImport(PAGHaishinKit) && os(iOS)
+    #if canImport(PAGScreenObjects) && os(iOS)
     @Environment(\.scenePhase) private var pagScenePhase
     @State private var showPAGPicker = false
     @State private var pagReplacementID: String?
@@ -543,7 +543,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
             }
         }
         .confirmationDialog("Add object", isPresented: $showAddMenu, titleVisibility: .visible) {
-            #if canImport(PAGHaishinKit) && os(iOS)
+            #if canImport(PAGScreenObjects) && os(iOS)
             Button("PAG…") { pagReplacementID = nil; showPAGPicker = true }
             #endif
             ForEach(OverlayKind.allCases) { kind in
@@ -560,7 +560,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
                 }
             }
         }
-        #if canImport(PAGHaishinKit) && os(iOS)
+        #if canImport(PAGScreenObjects) && os(iOS)
         .contextMenu {
             if focus?.contains("pag-") == true { Button("Replace PAG…") { pagReplacementID = focus; showPAGPicker = true } }
         }
@@ -627,7 +627,7 @@ struct ScreenObjectEditingPreview<Preview: View>: View {
         }
         .onDisappear {
             inputTask?.cancel()
-            #if canImport(PAGHaishinKit) && os(iOS)
+            #if canImport(PAGScreenObjects) && os(iOS)
             pagViewActive = false
             pagImportTask?.cancel()
             pagImportTask = nil
