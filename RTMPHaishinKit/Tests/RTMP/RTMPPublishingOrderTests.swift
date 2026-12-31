@@ -87,6 +87,43 @@ import Testing
         }
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func disconnectDuringClosePreventsFurtherPacketSubmission() async throws {
+        let connection = RTMPConnection()
+        defer { withExtendedLifetime(connection) {} }
+        let stream = RTMPStream(connection: connection)
+        let publishing = Task { try await stream.publish("audio", metadata: { _ in nil }) }
+        try await acknowledge(.publish, code: .publishStart, on: stream)
+        _ = try await publishing.value
+        let before = await stream.info.byteCount
+        await stream.input.finish()
+        do {
+            try await disconnectWhileDraining(stream)
+            Issue.record("Closing a disconnected stream should fail")
+        } catch RTMPStream.Error.invalidState {
+            // The pending close was interrupted by connection teardown.
+        }
+        #expect(await stream.readyState == .idle)
+        #expect(await stream.info.byteCount == before)
+    }
+
+    private func disconnectWhileDraining(_ stream: isolated RTMPStream) async throws {
+        let format = try #require(AudioSpecificConfig(bytes: [0x11, 0x90])?.makeAudioFormat())
+        let packet = AVAudioCompressedBuffer(format: format, packetCapacity: 1, maximumPacketSize: 16)
+        memset(packet.data, 0, 16)
+        packet.packetDescriptions?.pointee = .init(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: 16)
+        packet.packetCount = 1
+        packet.byteLength = 16
+        // The receiver can run only after close() suspends to drain the queue.
+        stream.input.startBatched(on: stream) { stream, sample in
+            guard case .audio(let audio, let time) = sample else { return }
+            await stream.closeFromConnection()
+            stream.process(audio, when: time)
+        }
+        stream.append(packet, when: AVAudioTime(sampleTime: 0, atRate: format.sampleRate))
+        _ = try await stream.close()
+    }
+
     // Keep the actor busy so that close starts with the entire burst still queued.
     private func submitAndClose(_ stream: isolated RTMPStream, direct: Bool) async throws {
         let mixer = MediaMixer(captureSessionMode: .manual)

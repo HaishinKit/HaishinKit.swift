@@ -63,7 +63,7 @@ package final class OutgoingStream {
     }
 
     func startRunning<Receiver: Actor>(on receiver: Receiver, _ consume: @escaping @Sendable (isolated Receiver, StreamSample) -> Void) {
-        start { $0.start(on: receiver, consume) }
+        start { $0.startBatched(on: receiver, consume) }
     }
 
     package func startRunning(_ consume: @escaping @Sendable (StreamSample) async -> Void) {

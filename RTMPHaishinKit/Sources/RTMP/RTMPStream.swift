@@ -511,7 +511,6 @@ public actor RTMPStream {
         av1Configuration = nil
         vpxConfiguration = nil
         guard generation == sessionGeneration else {
-            readyState = .idle
             startInput()
             throw Error.invalidState
         }
@@ -715,7 +714,9 @@ public actor RTMPStream {
         // A connection can close during decoder startup, while waiting for
         // a server reply or while draining the preview queue after acknowledgement.
         guard !isClosing else {
-            // A pending closeStream reply cannot arrive after socket teardown.
+            // A suspended close may still be draining codec packets. Prevent
+            // their submission as soon as the connection starts tearing down.
+            if readyState != .idle { readyState = .idle }
             sessionGeneration &+= 1
             continuation?.resume(throwing: Error.invalidState)
             continuation = nil
