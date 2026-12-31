@@ -22,6 +22,10 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
         LBLogger.with(kRTMPHaishinKitIdentifier).level = .trace
         LBLogger.with(kSRTHaishinKitIdentifier).level = .trace
         LBLogger.with(kRTCHaishinKitIdentifier).level = .trace
+        // ReplayKit supplies app audio even when the device is muted.
+        volumeObserver = AVAudioSession.sharedInstance().observe(\.outputVolume, options: []) { [mixer] _, _ in
+            Task { await SampleHandler.updateAppVolume(on: mixer) }
+        }
         Task { @MainActor in
             await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
             await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
@@ -39,22 +43,20 @@ final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
                 await session.stream.setVideoInputBufferCounts(5)
                 await mixer.setVideoMixerSettings(videoSetting)
                 await mixer.addOutput(session.stream)
+                await Self.updateAppVolume(on: mixer)
                 await mixer.startRunning()
                 try await session.connect {}
             } catch {
                 logger.error(error)
             }
         }
-        // ReplayKit supplies app audio even when the device is muted.
-        volumeObserver = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.initial, .new]) { [mixer] _, change in
-            guard let volume = change.newValue else { return }
-            Task {
-                var settings = await mixer.audioMixerSettings
-                settings.tracks[1] = .default
-                settings.tracks[1]?.volume = volume * 0.5
-                await mixer.setAudioMixerSettings(settings)
-            }
-        }
+    }
+
+    private static func updateAppVolume(on mixer: isolated MediaMixer) {
+        // Notification tasks can run out of order. Read and apply the current volume in one mixer turn.
+        var settings = mixer.audioMixerSettings
+        settings.tracks[1, default: .default].volume = AVAudioSession.sharedInstance().outputVolume * 0.5
+        mixer.setAudioMixerSettings(settings)
     }
 
     @MainActor
