@@ -3,6 +3,10 @@ import CoreMedia
 import Foundation
 
 /// Receives local capture and decoded playback buffers.
+///
+/// Callbacks are synchronous. Other outputs can retain the same buffers
+/// after a callback returns. Keep their storage read-only and copy it
+/// before making changes.
 public protocol StreamOutput: AnyObject, Sendable {
     /// Receives an audio buffer supplied by capture or playback.
     /// - Parameters:

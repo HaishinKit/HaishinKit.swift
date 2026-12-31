@@ -1,3 +1,4 @@
+import AVFoundation
 import Dispatch
 import Testing
 @testable import HaishinKit
@@ -35,6 +36,20 @@ import Testing
             }
             for item in 0..<count { queue.append(item) }
         }
+
+        func submitCodecBurst() async throws {
+            let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000, numSamples: 48_000))
+            let outgoing = OutgoingStream()
+            outgoing.startRunning(on: self) { receiver, sample in
+                guard case .audio(_, let time) = sample else { return }
+                receiver.items.append(Int(time.sampleTime))
+                receiver.turns[receiver.executor.currentTurn, default: 0] += 1
+            }
+            defer { outgoing.stopRunning() }
+            // The synchronous AAC encoder queues the whole burst before we release the actor.
+            outgoing.append(pcm, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+            await outgoing.flush()
+        }
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [1, 16, 64])
@@ -46,6 +61,17 @@ import Testing
         #expect(await receiver.items == Array(0..<257))
         #expect(await receiver.turns.values.max() == size)
         await queue.finish()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func outgoingCodecYieldsBetweenGroupsOfOrderedPackets() async throws {
+        let receiver = BatchReceiver()
+        try await receiver.submitCodecBurst()
+        let times = await receiver.items
+        // The encoder can retain its final packets until it receives more input.
+        try #require(times.count > 32)
+        #expect(times == times.indices.map { ($0 + 1) * 1024 })
+        #expect(await receiver.turns.values.max() == 16)
     }
 
     private actor Values {
@@ -71,6 +97,38 @@ import Testing
         await values.submitWhileIsolated(queue)
         await queue.finish()
         #expect(await values.items == (1...98).map { -$0 } + [99, -99, 100, -100])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func singleWaitingImageIsReleasedOutsideTheLockAfterReplacement() async {
+        final class Sample: Sendable {
+            let id: Int
+            let release: @Sendable () -> Void
+
+            init(_ id: Int, release: @escaping @Sendable () -> Void = {}) {
+                self.id = id
+                self.release = release
+            }
+
+            deinit { release() }
+        }
+
+        let queue = MediaQueue<Sample>(isVideo: { $0.id > 0 })
+        let receiver = Values()
+        func submit(to receiver: isolated Values) {
+            queue.start(on: receiver) { $0.add($1.id) }
+            queue.append(Sample(1))
+            queue.append(Sample(-1))
+            queue.append(Sample(2))
+            // Lowering the limit can discard multiple images on the next submission.
+            queue.setVideoLimit(1)
+            queue.append(Sample(3) { [weak queue] in queue?.append(Sample(-3)) })
+            queue.append(Sample(-2))
+            queue.append(Sample(4))
+        }
+        await submit(to: receiver)
+        await queue.finish()
+        #expect(await receiver.items == [-1, -2, 4, -3])
     }
 
     @Test(.timeLimit(.minutes(1)))

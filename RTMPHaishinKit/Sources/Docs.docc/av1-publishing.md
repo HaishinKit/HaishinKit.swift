@@ -22,7 +22,7 @@ try await stream.setVideoSettings(.init(
 try await connection.connect("rtmp://localhost/live")
 try await stream.publish("av1")
 // Route your MediaMixer's output to stream, or append paced captured video samples.
-// await stream.append(sampleBuffer)
+// stream.append(sampleBuffer)
 ```
 
 The library creates the registered encoder. Callers do not construct `AOMVideoEncoder` or forward

@@ -7,8 +7,6 @@ import UIKit
 /// Mixes captured and manually supplied audio and video for streaming.
 public final actor MediaMixer {
     static let defaultFrameRate: Float64 = 30
-    // Give control operations a chance to run after each group of audio or video frames.
-    private static let deliveryBatchSize = 16
 
     /// The error domain codes.
     public enum Error: Swift.Error {
@@ -574,12 +572,12 @@ extension MediaMixer: AsyncRunner {
         guard !isRunning else { return }
         isRunning = true
         videoInput.start { queue in
-            queue.startBatched(on: self, maxBatchSize: Self.deliveryBatchSize) { mixer, frame in
+            queue.startBatched(on: self) { mixer, frame in
                 await mixer.deliver(frame)
             }
         }
         audioInput.start { queue in
-            queue.startBatched(on: self, maxBatchSize: Self.deliveryBatchSize) { mixer, frame in
+            queue.startBatched(on: self) { mixer, frame in
                 mixer.deliver(frame)
             }
         }

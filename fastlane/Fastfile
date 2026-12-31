@@ -64,10 +64,18 @@ end
 desc 'Review PullRequest.'
 lane :review do
 
-  # All targets belong to the root package. Run it once and keep machine-readable results.
+  # All targets belong to the root package.
   Dir.chdir('..') do
     FileUtils.mkdir_p('test-results')
     sh 'swift test --xunit-output test-results/tests.xml'
+    # Strict mode can mask per-callback Task reordering. Use a fresh process
+    # with the default cooperative pool and keep its results separate.
+    if ENV['LIBDISPATCH_COOPERATIVE_POOL_STRICT'] == '1'
+      ordering = %w[MediaQueueTests MediaMixerInputTests RTMPStreamOrderingTests
+                    directInputSharesMixerOrderAndBypassesTheVideoLimit previewInputCannotLeakIntoANewSender]
+      sh 'env -u LIBDISPATCH_COOPERATIVE_POOL_STRICT swift test --skip-build ' \
+         "--filter '#{ordering.join('|')}' --xunit-output test-results/default-executor.xml"
+    end
     sh 'ruby Examples/Tests/pag_project_generation_test.rb'
     sh 'ruby Examples/Tests/run_screen_capture_tests.rb'
     sh 'swift run --package-path VPXHaishinKit/Tests/Consumer Consumer'

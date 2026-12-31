@@ -30,7 +30,7 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
 
     /// Cooperatively yield between groups of values in one FIFO snapshot. This limits
     /// consecutive deliveries without limiting admission or dropping slow outputs.
-    func startBatched<Receiver: Actor>(on receiver: Receiver, maxBatchSize: Int, _ consume: @escaping @Sendable (isolated Receiver, Element) async -> Void) {
+    func startBatched<Receiver: Actor>(on receiver: Receiver, maxBatchSize: Int = 16, _ consume: @escaping @Sendable (isolated Receiver, Element) async -> Void) {
         precondition(maxBatchSize > 0)
         @Sendable func drain(_ inbox: Inbox, on receiver: isolated Receiver) async {
             var remaining = maxBatchSize
@@ -168,9 +168,8 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
                     return
                 }
                 if item.isVideo {
-                    while limit > 0, videoCount >= limit, let first = pending.firstIndex(where: \.isVideo) {
-                        discarded.append(pending.remove(at: first))
-                        videoCount -= 1
+                    if limit > 0, videoCount >= limit {
+                        discarded = makeRoomForVideo(limit: limit)
                     }
                     videoCount += 1
                 }
@@ -178,6 +177,24 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
                 waiter?.resume(returning: true)
                 waiter = nil
             }
+        }
+
+        // Called under the inbox lock. Keep discarded buffers alive until unlock.
+        private func makeRoomForVideo(limit: Int) -> [Item] {
+            // A single waiting frame is usually near the tail, after any queued audio.
+            // Otherwise remove the oldest frames first, including when the limit drops.
+            if videoCount == 1, pending.last?.isVideo == true {
+                videoCount = 0
+                return [pending.removeLast()]
+            }
+            var discarded: [Item] = []
+            while videoCount >= limit {
+                let first = videoCount == 1 ? pending.lastIndex(where: \.isVideo) : pending.firstIndex(where: \.isVideo)
+                guard let first else { break }
+                discarded.append(pending.remove(at: first))
+                videoCount -= 1
+            }
+            return discarded
         }
 
         func waitForWork(isolation: isolated (any Actor)? = #isolation) async -> Bool {
@@ -231,6 +248,15 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
                 waiter = nil
             }
         }
+    }
+}
+
+extension MediaQueue where Element == StreamSample {
+    /// Direct images keep their place in the FIFO even when a later mixer
+    /// frame replaces an older waiting mixer image.
+    package func appendDirect(_ sample: StreamSample) {
+        let inbox = lock.withLock { worker?.inbox }
+        inbox?.send(.value(sample, video: false), limit: 0)
     }
 }
 

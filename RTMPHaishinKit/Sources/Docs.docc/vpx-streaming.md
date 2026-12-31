@@ -18,7 +18,7 @@ try await stream.setVideoSettings(.init(
     expectedFrameRate: 30, codec: .vp9 // Or .vp8.
 ))
 // Attach your MediaMixer output and wait for its first captured frame to reach stream,
-// or prime input with await stream.append(firstSample), before publishing.
+// or prime input with stream.append(firstSample) before publishing.
 try await connection.connect("rtmp://localhost/live")
 try await stream.publish("vpx")
 // Continue forwarding paced captured samples.

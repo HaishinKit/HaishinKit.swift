@@ -6,7 +6,9 @@
 /// Each recording consumes callbacks in submission order. Use increasing
 /// presentation times per track. The recorder may drop samples while waiting
 /// for all configured tracks, when the real-time writer is busy, or when
-/// timestamps repeat or move backwards. Keep submitted images read-only.
+/// timestamps repeat or move backwards. The recorder retains submitted images
+/// and PCM buffers for asynchronous processing. Keep their storage read-only
+/// while retained. Copy audio first if your source reuses its storage.
 ///
 /// ```swift
 /// let recorder = StreamRecorder()
@@ -110,8 +112,8 @@ public actor StreamRecorder {
     }()
     #endif
 
+    nonisolated let samples = MediaQueue<StreamSample>()
     private nonisolated let trackSelection = MixerTrackSelection()
-    private nonisolated let samples = MediaQueue<CMSampleBuffer>()
     private var isStopping = false
     private var isReadyForStartWriting: Bool {
         guard let writer = writer else {
@@ -197,7 +199,9 @@ public actor StreamRecorder {
 
         isRecording = true
         samples.start(on: self) { recorder, sample in
-            recorder.append(sample)
+            if let buffer = recorder.makeSampleBuffer(sample) {
+                recorder.append(buffer)
+            }
         }
     }
 
@@ -264,6 +268,18 @@ public actor StreamRecorder {
                 moviesDirectory.appendingPathComponent(url.path)
         }
         return url.pathExtension.isEmpty ? url.appendingPathComponent(UUID().uuidString).appendingPathExtension(Self.defaultPathExtension) : url
+    }
+
+    // Convert only after the active recording has accepted the callback.
+    // The same consumer processes video so conversion cannot reorder the tracks.
+    func makeSampleBuffer(_ sample: StreamSample) -> CMSampleBuffer? {
+        switch sample {
+        case .video(let buffer):
+            return buffer
+        case .audio(let buffer, let when):
+            guard settings[.audio] != nil else { return nil }
+            return (buffer as? AVAudioPCMBuffer)?.makeSampleBuffer(when)
+        }
     }
 
     func append(_ sampleBuffer: CMSampleBuffer) {
@@ -370,28 +386,41 @@ public actor StreamRecorder {
 
 extension StreamRecorder: StreamOutput {
     // MARK: HKStreamOutput
+    /// Queues a stream image for the active recording.
+    /// - Parameters:
+    ///   - stream: The stream providing the image.
+    ///   - video: A video sample whose storage stays read-only while retained.
     nonisolated public func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {
-        samples.append(video)
+        samples.append(.video(video))
     }
 
+    /// Queues PCM for conversion on the recorder actor. Compressed audio is ignored.
+    /// - Parameters:
+    ///   - stream: The stream providing the audio.
+    ///   - audio: Owned PCM. Copy reusable storage before calling this method.
+    ///   - when: The time of the first audio frame.
     nonisolated public func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {
-        guard let sampleBuffer = (audio as? AVAudioPCMBuffer)?.makeSampleBuffer(when) else {
-            return
-        }
-        samples.append(sampleBuffer)
+        guard audio is AVAudioPCMBuffer else { return }
+        samples.append(.audio(audio, when))
     }
 }
 
 extension StreamRecorder: MediaMixerOutput {
     // MARK: MediaMixerOutput
+    /// Queues a mixer image for the active recording.
+    /// - Parameters:
+    ///   - mixer: The mixer providing the image.
+    ///   - sampleBuffer: A video sample whose storage stays read-only while retained.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-        samples.append(sampleBuffer)
+        samples.append(.video(sampleBuffer))
     }
 
+    /// Queues mixed PCM for conversion on the recorder actor.
+    /// - Parameters:
+    ///   - mixer: The mixer providing the audio.
+    ///   - buffer: Owned PCM. Copy reusable storage before calling this method.
+    ///   - when: The time of the first audio frame.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
-        guard let sampleBuffer = buffer.makeSampleBuffer(when) else {
-            return
-        }
-        samples.append(sampleBuffer)
+        samples.append(.audio(buffer, when))
     }
 }

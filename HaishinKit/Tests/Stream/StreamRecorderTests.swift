@@ -128,8 +128,42 @@ import Testing
         }
     }
 
-    @Test func recording_dropsOutOfOrderAudio() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func onlyActiveRunsReceiveOriginalPCMForConversion() async throws {
         let recorder = StreamRecorder()
+        defer { withExtendedLifetime(recorder) {} }
+        let mixer = MediaMixer(captureSessionMode: .manual)
+        let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
+        for start in [Int64(1024), 2048] {
+            recorder.mixer(mixer, didOutput: pcm, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+            let received = AsyncStream<CMTime>.makeStream()
+            recorder.samples.start(on: recorder) { recorder, sample in
+                guard case .audio(let buffer, _) = sample, buffer === pcm,
+                      let converted = recorder.makeSampleBuffer(sample) else {
+                    Issue.record("Expected the original PCM buffer on the recorder actor")
+                    return
+                }
+                received.continuation.yield(converted.presentationTimeStamp)
+            }
+            recorder.mixer(mixer, didOutput: pcm, when: AVAudioTime(sampleTime: start, atRate: 48_000))
+            await recorder.samples.finish()
+            received.continuation.finish()
+            var times: [CMTime] = []
+            for await time in received.stream { times.append(time) }
+            #expect(times == [CMTime(value: start, timescale: 48_000)])
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func recording_dropsOutOfOrderAudio(queuedPCM: Bool) async throws {
+        let recorder = StreamRecorder()
+        let mixer = MediaMixer(captureSessionMode: .manual)
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48_000, channels: 1, interleaved: true))
+        let pcm = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024))
+        pcm.frameLength = 1024
+        let marker: Int16 = 0x1212
+        let samples = try #require(pcm.int16ChannelData?[0])
+        samples.update(repeating: marker, count: Int(pcm.frameLength))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
         defer { try? FileManager.default.removeItem(at: url) }
         try await recorder.startRecording(url, settings: [
@@ -152,12 +186,18 @@ import Testing
             return count
         }
         for timestamp in [0, 2, 1, 1, 2, 3] {
-            let sampleBuffer = try #require(CMAudioSampleBufferFactory.makeSilence(
-                48000,
-                presentaionTimeStamp: CMTime(value: Int64(timestamp * 1024), timescale: 48000)
-            ))
-            await recorder.append(sampleBuffer)
-            try await Task.sleep(nanoseconds: 30_000_000)
+            let position = Int64(timestamp * 1024)
+            if queuedPCM {
+                recorder.mixer(mixer, didOutput: pcm, when: AVAudioTime(sampleTime: position, atRate: 48_000))
+            } else {
+                let sample = try #require(CMAudioSampleBufferFactory.makeSilence(
+                    48000,
+                    presentaionTimeStamp: CMTime(value: position, timescale: 48000)
+                ))
+                await recorder.append(sample)
+            }
+            // Keep the final callback pending so stopRecording must drain it.
+            if timestamp != 3 { try await Task.sleep(nanoseconds: 30_000_000) }
         }
         #expect(try await recorder.stopRecording() == url)
         #expect(await errorCount.value == 0)
@@ -171,6 +211,12 @@ import Testing
         var sampleCount = 0
         while let sampleBuffer = output.copyNextSampleBuffer() {
             sampleCount += sampleBuffer.numSamples
+            if queuedPCM, sampleBuffer.numSamples > 0 {
+                let block = try #require(sampleBuffer.dataBuffer)
+                var value: Int16 = 0
+                try #require(CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: MemoryLayout<Int16>.size, destination: &value) == noErr)
+                #expect(value == marker)
+            }
         }
         #expect(reader.status == .completed)
         #expect(sampleCount == 3 * 1024)

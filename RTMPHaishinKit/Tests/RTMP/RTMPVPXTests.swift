@@ -108,7 +108,7 @@ import VPXHaishinKit
         let codec = VideoCodecType(rawValue: format.codecType)
         do {
             try await stream.setVideoSettings(.init(videoSize: .init(width: 64, height: 48), bitRate: 1_000_000, expectedFrameRate: 30, codec: codec))
-            await stream.append(try frame(0)) // Establish input metadata before publish; no encoder is running yet.
+            stream.append(try frame(0)) // Publish drains input before generating metadata.
         }
         await #expect {
             try await stream.setVideoSettings(.init(codec: VideoCodecType(rawValue: 0)))
@@ -164,10 +164,11 @@ import VPXHaishinKit
             let invalid = try #require(invalidSample)
             #expect(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: invalidFormat) == nil)
             #expect(RTMPVideoMessage(streamId: 0, timestamp: 0, sampleBuffer: invalid) == nil)
-            await stream.append(invalid)
+            stream.append(invalid)
+            await stream.flushInput()
             #expect(await stream.info.byteCount == before)
         }
-        await stream.append(try frame(0))
+        stream.append(try frame(0))
         let configuration = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, formatDescription: first.formatDescription))
         let coded = try #require(RTMPVideoMessage(streamId: 0, timestamp: 0, sampleBuffer: first))
         let expected = before + configuration.payload.count + coded.payload.count

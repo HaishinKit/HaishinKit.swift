@@ -92,6 +92,7 @@ public actor SRTStream {
     ///
     /// An idle stream enters `.publish` while it checks the connection, then
     /// `.publishing` on success or `.idle` if the connection is unavailable.
+    /// Previously queued raw samples establish the input formats before encoding starts.
     /// If no input formats are available yet, call `setExpectedMedias(_:)` before publishing.
     ///
     /// - Parameter name: Pass `nil` to cancel a pending publish request or stop
@@ -133,6 +134,9 @@ public actor SRTStream {
     ///
     /// Concurrent calls wait for the same shutdown. During playback, the stream
     /// stays in `.playing` until its reader stops and releases the connection's input.
+    /// Stopping an active stream discards pending mixer and direct input.
+    /// To finish processing preview input first, stop submitting and await
+    /// `flushInput()`. This does not wait for encoding or network delivery.
     public func close() async {
         switch readyState {
         case .idle:
@@ -192,13 +196,20 @@ extension SRTStream: _Stream {
         try outgoing.setVideoSettings(videoSettings)
     }
 
-    /// Supplies a video sample buffer for publishing.
+    /// Queues a video sample for the stream to process asynchronously.
     ///
-    /// Uncompressed video is queued for encoding and delivered to stream outputs.
-    /// Compressed video is passed to the transport stream writer. Other media types are ignored.
+    /// Submit samples in order from a synchronous producer. Direct input shares
+    /// the mixer FIFO and bypasses the mixer video limit. The stream delivers raw
+    /// images to its outputs and encodes them while publishing. Submit compressed
+    /// H.264 or HEVC only while publishing. Other media types are ignored.
     ///
-    /// - Parameter sampleBuffer: The video sample buffer to append.
-    public func append(_ sampleBuffer: CMSampleBuffer) {
+    /// - Parameter sampleBuffer: A video sample. Keep the sample and its backing
+    ///   storage read-only while the stream or its outputs retain them.
+    nonisolated public func append(_ sampleBuffer: CMSampleBuffer) {
+        input.appendDirect(.video(sampleBuffer))
+    }
+
+    package func process(_ sampleBuffer: CMSampleBuffer) {
         switch sampleBuffer.formatDescription?.mediaType {
         case .video:
             if sampleBuffer.formatDescription?.isCompressed == true {
@@ -213,15 +224,21 @@ extension SRTStream: _Stream {
         }
     }
 
-    /// Supplies an audio buffer for publishing.
+    /// Queues audio for the stream to process asynchronously.
     ///
-    /// PCM audio is queued for encoding and delivered to stream outputs.
-    /// Compressed audio is passed to the transport stream writer.
+    /// Submit buffers in order from a synchronous producer. Direct input shares
+    /// the mixer FIFO. The stream delivers PCM to its outputs and encodes it while
+    /// publishing. Submit compressed AAC only while publishing.
     ///
     /// - Parameters:
-    ///   - audioBuffer: The PCM or compressed audio buffer.
-    ///   - when: The timestamp associated with the buffer.
-    public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
+    ///   - audioBuffer: A PCM or AAC buffer. Keep its storage read-only while
+    ///     the stream or its outputs retain it.
+    ///   - when: The increasing host or sample time of the buffer.
+    nonisolated public func append(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
+        input.appendDirect(.audio(audioBuffer, when))
+    }
+
+    package func process(_ audioBuffer: AVAudioBuffer, when: AVAudioTime) {
         switch audioBuffer {
         case let audioBuffer as AVAudioPCMBuffer:
             outgoing.append(audioBuffer, when: when)
