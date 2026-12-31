@@ -11,12 +11,12 @@ struct MediaMixerInputTests {
         await mixer.addOutput(output)
         var frames = output.video.stream.makeAsyncIterator()
         for run in 0..<2 {
-            await mixer.append(try makeImage(0))
+            mixer.append(try makeImage(0))
             await mixer.startRunning()
             await mixer.startRunning()
             let samples = try (1...64).map { try makeImage(Int64(run * 64 + $0)) }
             for sample in samples {
-                await mixer.append(sample)
+                mixer.append(sample)
             }
             for sample in samples {
                 let received = try #require(await frames.next())
@@ -24,6 +24,98 @@ struct MediaMixerInputTests {
             }
             await mixer.stopRunning()
         }
+    }
+
+    @Test func manualInputCanRunOnTheCaptureCallbackQueue() async throws {
+        let video = VideoMixer()
+        let image = try makeImage(0)
+        let audio = AudioMixerInput(multiTrack: false)
+        let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
+        let sample = try #require(pcm.makeSampleBuffer(AVAudioTime(sampleTime: 1024, atRate: 48_000)))
+        video.start { $0.start { _ in } }
+        audio.start { $0.start { _ in } }
+        defer {
+            video.finish()
+            audio.finish()
+        }
+        video.queue.sync { video.append(0, buffer: image) }
+        audio.queue.sync {
+            audio.append(0, buffer: pcm, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+            audio.append(0, buffer: sample)
+        }
+        #expect(video.inputFormats[0] == image.formatDescription)
+        #expect(audio.inputFormats[0] == pcm.format)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func videoReleaseCallbackSeesCompletedReplacementOrTrackChange(changeTrack: Bool) async throws {
+        final class ReleaseCallback: NSObject {
+            let submit: @Sendable () -> Void
+            init(_ submit: @escaping @Sendable () -> Void) { self.submit = submit }
+            deinit { submit() }
+        }
+
+        let mixer = VideoMixer()
+        let replacement = try makeImage(1)
+        let next = try makeImage(2)
+        var installed: MediaQueue<VideoMixer.Frame>?
+        mixer.start { queue in
+            installed = queue
+            queue.start { _ in }
+        }
+        defer { mixer.finish() }
+        let queue = try #require(installed)
+        try autoreleasepool {
+            let first = try makeImage(0)
+            let image = try #require(first.imageBuffer)
+            let callback = ReleaseCallback { [weak mixer] in mixer?.append(0, buffer: next) }
+            CVBufferSetAttachment(image, "release" as CFString, callback, .shouldNotPropagate)
+            mixer.append(0, buffer: first)
+        }
+        // Release the worker's entire batch so only lastFrame holds the first image.
+        await queue.finish()
+        var frames: [VideoMixer.Frame] = []
+        queue.startIsolated { frames.append($0) }
+        if changeTrack {
+            mixer.setSettings(.init(isMuted: true, mainTrack: 1))
+        }
+        mixer.append(changeTrack ? 1 : 0, buffer: replacement)
+        await queue.finish()
+        let expected = changeTrack ? [next, replacement] : [replacement, next]
+        #expect(frames.map(\.input).elementsEqual(expected, by: { $0 === $1 }))
+        if changeTrack {
+            #expect(frames.allSatisfy { $0.output == nil })
+        }
+    }
+
+    @Test func concurrentVideoProducersSubmitSynchronouslyInTrackOrder() async throws {
+        func submit(_ mixer: isolated MediaMixer, samples: [[CMSampleBuffer]]) {
+            // Keep the mixer actor busy while the synchronous producers submit.
+            // A per-frame Task on the actor could not update the formats yet.
+            DispatchQueue.concurrentPerform(iterations: samples.count) { index in
+                for sample in samples[index] {
+                    mixer.append(sample, track: UInt8(index))
+                }
+            }
+            #expect(mixer.videoInputFormats.keys.sorted() == [0, 1])
+        }
+
+        let mixer = MediaMixer(captureSessionMode: .manual)
+        let outputs = [Output(videoTrackId: 0), Output(videoTrackId: 1)]
+        let samples = try outputs.map { _ in try (0..<32).map { try makeImage(Int64($0)) } }
+        for output in outputs {
+            await mixer.addOutput(output)
+        }
+        await mixer.startRunning()
+        await submit(mixer, samples: samples)
+        for (output, track) in zip(outputs, samples) {
+            var frames = output.video.stream.makeAsyncIterator()
+            for sample in track {
+                #expect(await frames.next() === sample)
+            }
+        }
+        await mixer.stopRunning()
     }
 
     @Test(arguments: [false, true])
@@ -50,7 +142,7 @@ struct MediaMixerInputTests {
         await mixer.addOutput(mixed)
         await mixer.startRunning()
         await enqueueAndTransition(mixer, previous, restart: restart)
-        await mixer.append(next)
+        mixer.append(next)
         var program = mixed.video.stream.makeAsyncIterator()
         let first = try #require(await program.next())
         await mixer.stopRunning()
@@ -102,8 +194,8 @@ struct MediaMixerInputTests {
         for (index, track) in tracks.enumerated() {
             await selected.selectTrack(track, mediaType: .video)
             await selected.selectTrack(track, mediaType: .audio)
-            await mixer.append(try makeImage(Int64(index)))
-            await mixer.append(pcm, when: AVAudioTime(sampleTime: Int64(index * 1024), atRate: 48_000))
+            mixer.append(try makeImage(Int64(index)))
+            mixer.append(pcm, when: AVAudioTime(sampleTime: Int64(index * 1024), atRate: 48_000))
             _ = try #require(await video.next())
             _ = try #require(await audio.next())
         }
@@ -128,9 +220,9 @@ struct MediaMixerInputTests {
         await mixer.startRunning()
         let first = try makeImage(1)
         let second = try makeImage(2)
-        await mixer.append(first, track: 1)
+        mixer.append(first, track: 1)
         await mixer.setVideoMixerSettings(.init(isMuted: true, mainTrack: 1))
-        await mixer.append(second, track: 1)
+        mixer.append(second, track: 1)
         var program = mixed.video.stream.makeAsyncIterator()
         var track = raw.video.stream.makeAsyncIterator()
         _ = try #require(await program.next())
@@ -149,7 +241,7 @@ struct MediaMixerInputTests {
         let frame = try makeImage(1)
         let output = AsyncStream<VideoMixer.Frame>.makeStream()
         var frames = output.stream.makeAsyncIterator()
-        mixer.start { output.continuation.yield($0) }
+        mixer.start { $0.start { output.continuation.yield($0) } }
         for step in 0...2 {
             mixer.setSettings(.init())
             mixer.append(0, buffer: frame)
@@ -160,7 +252,7 @@ struct MediaMixerInputTests {
                 mixer.reset(track)
             } else if step == 2 {
                 mixer.finish()
-                mixer.start { output.continuation.yield($0) }
+                mixer.start { $0.start { output.continuation.yield($0) } }
             }
             mixer.append(track, buffer: frame)
             let muted = try #require(await frames.next())
@@ -181,9 +273,9 @@ struct MediaMixerInputTests {
         await mixer.addOutput(mixed)
         await mixer.startRunning()
         let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
-        await mixer.append(pcm, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
+        mixer.append(pcm, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
         await mixer.setAudioMixerSettings(.init(isMuted: true))
-        await mixer.append(pcm, when: AVAudioTime(sampleTime: 1024, atRate: 48_000))
+        mixer.append(pcm, when: AVAudioTime(sampleTime: 1024, atRate: 48_000))
         #expect(!isSilent(pcm))
         pcm.muted(true)
         var frames = mixed.audio.stream.makeAsyncIterator()
@@ -210,8 +302,8 @@ struct MediaMixerInputTests {
         let sample = try #require(pcm.makeSampleBuffer(next))
         await mixer.addOutput(output)
         await mixer.startRunning()
-        await mixer.append(pcm, when: start)
-        await mixer.append(sample)
+        mixer.append(pcm, when: start)
+        mixer.append(sample)
         var frames = output.audio.stream.makeAsyncIterator()
         let first = try #require(await frames.next())
         let second = try #require(await frames.next())
@@ -229,14 +321,14 @@ struct MediaMixerInputTests {
         await mixer.setAudioMixerSettings(.init(mainTrack: 1))
         let partial = try #require(CMAudioSampleBufferFactory.makeSinWave(48_000, numSamples: 512))
         await mixer.startRunning()
-        await mixer.append(partial, track: 1)
+        mixer.append(partial, track: 1)
         await mixer.stopRunning()
-        await mixer.append(partial, track: 1)
+        mixer.append(partial, track: 1)
         #expect(await mixer.audioInputFormats.isEmpty)
         await mixer.startRunning()
         let next = CMTime(value: 48_000, timescale: 48_000)
         let silence = try #require(CMAudioSampleBufferFactory.makeSilence(48_000, presentaionTimeStamp: next))
-        await mixer.append(silence, track: 1)
+        mixer.append(silence, track: 1)
         var frames = output.audio.stream.makeAsyncIterator()
         let first = try #require(await frames.next())
         await mixer.stopRunning()

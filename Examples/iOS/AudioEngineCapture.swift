@@ -2,12 +2,8 @@ import AVFoundation
 import Foundation
 import HaishinKit
 
-protocol AudioEngineCaptureDelegate: AnyObject {
-    func audioCapture(_ audioCapture: AudioEngineCapture, buffer: AVAudioPCMBuffer, time: AVAudioTime)
-}
-
 final class AudioEngineCapture {
-    var delegate: (any AudioEngineCaptureDelegate)?
+    let buffers = AsyncStream<(AVAudioPCMBuffer, AVAudioTime)>.makeStream(bufferingPolicy: .bufferingNewest(4))
 
     private(set) var isRunning = false
     private var audioEngine = AVAudioEngine()
@@ -29,9 +25,23 @@ final class AudioEngineCapture {
     private func startCapture() throws {
         let input = audioEngine.inputNode
         let mixer = audioEngine.mainMixerNode
-        audioEngine.connect(input, to: mixer, format: input.inputFormat(forBus: 0))
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.inputFormat(forBus: 0)) { buffer, when in
-            self.delegate?.audioCapture(self, buffer: buffer, time: when)
+        let format = input.inputFormat(forBus: 0)
+        let continuation = buffers.continuation
+        audioEngine.connect(input, to: mixer, format: format)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, when in
+            // The engine can reuse the tap's storage as soon as this callback returns.
+            guard buffer.frameLength > 0,
+                  let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return }
+            copy.frameLength = buffer.frameLength
+            let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: buffer.audioBufferList))
+            let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+            guard source.count == destination.count else { return }
+            for index in source.indices {
+                guard let from = source[index].mData, let to = destination[index].mData,
+                      source[index].mDataByteSize >= destination[index].mDataByteSize else { return }
+                memcpy(to, from, Int(destination[index].mDataByteSize))
+            }
+            continuation.yield((copy, when))
         }
         audioEngine.prepare()
         try audioEngine.start()
@@ -48,6 +58,7 @@ extension AudioEngineCapture: Runner {
             try startCapture()
             isRunning = true
         } catch {
+            audioEngine.inputNode.removeTap(onBus: 0)
             logger.error(error)
         }
     }
@@ -57,6 +68,7 @@ extension AudioEngineCapture: Runner {
             return
         }
         audioEngine.stop()
+        audioEngine.inputNode.removeTap(onBus: 0)
         isRunning = false
     }
 }

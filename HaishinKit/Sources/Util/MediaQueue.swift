@@ -28,6 +28,40 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         }
     }
 
+    /// Cooperatively yield between groups of values in one FIFO snapshot. This limits
+    /// consecutive deliveries without limiting admission or dropping slow outputs.
+    func startBatched<Receiver: Actor>(on receiver: Receiver, maxBatchSize: Int, _ consume: @escaping @Sendable (isolated Receiver, Element) async -> Void) {
+        precondition(maxBatchSize > 0)
+        @Sendable func drain(_ inbox: Inbox, on receiver: isolated Receiver) async {
+            var remaining = maxBatchSize
+            for item in inbox.takeBatch() {
+                switch item {
+                case .value(let value, _):
+                    guard !Task.isCancelled else { continue }
+                    if remaining == 0 {
+                        await Task.yield()
+                        guard !Task.isCancelled else { continue }
+                        remaining = maxBatchSize
+                    }
+                    await consume(receiver, value)
+                    remaining -= 1
+                case .barrier(let continuation):
+                    // A stop during a yield must still release flush waiters.
+                    continuation.resume()
+                }
+            }
+        }
+        startWorker { [weak receiver] inbox in
+            while await inbox.waitForWork() {
+                if let receiver, !Task.isCancelled {
+                    await drain(inbox, on: receiver)
+                } else {
+                    inbox.discard()
+                }
+            }
+        }
+    }
+
     /// Dequeue on the rendering actor so the latest image remains replaceable until rendering starts.
     /// The task retains the actor. Use start(on:) for an instance actor that owns its queue.
     func startIsolated(isolation: isolated any Actor = #isolation, _ consume: @escaping (Element) -> Void) {

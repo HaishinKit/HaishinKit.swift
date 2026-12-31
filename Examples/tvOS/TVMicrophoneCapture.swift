@@ -27,10 +27,10 @@ final class TVMicrophoneCapture {
             buffers.continuation.yield((copy, time))
         }
         hasTap = true
-        consumer = Task {
+        consumer = Task.detached {
             for await (buffer, time) in buffers.stream {
                 guard !Task.isCancelled else { break }
-                await mixer.append(buffer, when: time)
+                mixer.append(buffer, when: time)
             }
         }
         do {

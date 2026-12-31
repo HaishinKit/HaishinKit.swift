@@ -20,11 +20,11 @@ final class AudioCaptureUnit: CaptureUnit {
     #endif
 
     private let session: (any CaptureSessionConvertible)
-    let input: AudioMixerInput
+    private let input: AudioMixerInput
 
-    init(_ session: some CaptureSessionConvertible, isMultiTrackAudioMixingEnabled: Bool) {
+    init(_ session: some CaptureSessionConvertible, input: AudioMixerInput) {
         self.session = session
-        input = AudioMixerInput(multiTrack: isMultiTrackAudioMixingEnabled)
+        self.input = input
     }
 
     #if os(iOS) || os(macOS) || os(tvOS)
@@ -69,9 +69,5 @@ final class AudioCaptureUnit: CaptureUnit {
             session.attachCapture(capture)
         }
         isSuspended = false
-    }
-
-    func finish() {
-        input.finish()
     }
 }

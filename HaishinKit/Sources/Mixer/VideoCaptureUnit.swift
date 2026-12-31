@@ -69,10 +69,11 @@ final class VideoCaptureUnit: CaptureUnit {
     #endif
 
     private let session: (any CaptureSessionConvertible)
-    let input = VideoMixer()
+    private let input: VideoMixer
 
-    init(_ session: some CaptureSessionConvertible) {
+    init(_ session: some CaptureSessionConvertible, input: VideoMixer) {
         self.session = session
+        self.input = input
     }
 
     @available(tvOS 17.0, *)
@@ -133,9 +134,5 @@ final class VideoCaptureUnit: CaptureUnit {
             session.attachCapture(capture)
         }
         isSuspended = false
-    }
-
-    func finish() {
-        input.finish()
     }
 }

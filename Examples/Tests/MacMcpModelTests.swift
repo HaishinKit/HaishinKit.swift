@@ -586,7 +586,7 @@ actor DelayedOutputCloseSession: StreamSession {
                 for index in 0..<960 {
                     buffer.floatChannelData![0][index] = Float(sin(2 * .pi * 1320 * Double(frame * 960 + Int64(index)) / 96_000) * 0.08)
                 }
-                await mixer.append(buffer, when: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: start + Double(frame) / 100), sampleTime: frame * 960, atRate: 96_000), track: 3)
+                mixer.append(buffer, when: AVAudioTime(hostTime: AVAudioTime.hostTime(forSeconds: start + Double(frame) / 100), sampleTime: frame * 960, atRate: 96_000), track: 3)
                 frame += 1
                 do { try await clock.sleep(until: started.advanced(by: .milliseconds(frame * 10))) } catch { return }
             }

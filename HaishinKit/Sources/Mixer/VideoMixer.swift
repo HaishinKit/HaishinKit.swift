@@ -1,8 +1,9 @@
 import CoreMedia
 import Foundation
 
-/// Serializes captured and manually appended video with configuration changes.
-final class VideoMixer {
+/// The capture delegate runs on this queue. Manual input, configuration and
+/// lifecycle changes join the same queue before accessing mutable state.
+final class VideoMixer: @unchecked Sendable {
     struct Frame: Sendable {
         let modeGeneration: UInt64
         let track: UInt8
@@ -13,6 +14,7 @@ final class VideoMixer {
     }
 
     let queue = DispatchQueue(label: "com.haishinkit.HaishinKit.VideoCaptureUnit.lock")
+    private let queueKey = DispatchSpecificKey<Void>()
 
     var settings: VideoMixerSettings { queue.sync { configuration } }
     var inputFormats: [UInt8: CMFormatDescription] { queue.sync { formats } }
@@ -23,9 +25,16 @@ final class VideoMixer {
     private var lastFrame: CMSampleBuffer?
     private var output: MediaQueue<Frame>?
 
+    init() {
+        queue.setSpecific(key: queueKey, value: ())
+    }
+
     @discardableResult
     func setSettings(_ settings: VideoMixerSettings) -> UInt64 {
         queue.sync {
+            // Releasing an image can synchronously submit another frame on this queue.
+            let previous = lastFrame
+            defer { withExtendedLifetime(previous) {} }
             if configuration.mainTrack != settings.mainTrack || configuration.mode != settings.mode {
                 lastFrame = nil
             }
@@ -35,11 +44,11 @@ final class VideoMixer {
         }
     }
 
-    func start(_ consume: @escaping @Sendable (Frame) async -> Void) {
+    func start(_ configure: (MediaQueue<Frame>) -> Void) {
         queue.sync {
             guard output == nil else { return }
             let output = MediaQueue<Frame>()
-            output.start(consume)
+            configure(output)
             self.output = output
         }
     }
@@ -61,12 +70,19 @@ final class VideoMixer {
     }
 
     func append(_ track: UInt8, buffer: CMSampleBuffer) {
-        queue.sync { capture(track, sampleBuffer: buffer) }
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            capture(track, sampleBuffer: buffer)
+        } else {
+            queue.sync { capture(track, sampleBuffer: buffer) }
+        }
     }
 
     func capture(_ track: UInt8, sampleBuffer: CMSampleBuffer) {
         dispatchPrecondition(condition: .onQueue(queue))
         guard let output, sampleBuffer.isValid else { return }
+        // Publish this frame before a release callback can enqueue its successor.
+        let previous = lastFrame
+        defer { withExtendedLifetime(previous) {} }
         formats[track] = sampleBuffer.formatDescription
         let main = configuration.mainTrack == track
         let offscreen = configuration.mode == .offscreen

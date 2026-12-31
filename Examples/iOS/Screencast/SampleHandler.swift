@@ -1,6 +1,6 @@
+import AVFoundation
 import HaishinKit
 @preconcurrency import Logboard
-import MediaPlayer
 import ReplayKit
 import RTCHaishinKit
 import RTMPHaishinKit
@@ -10,89 +10,84 @@ import VideoToolbox
 nonisolated let logger = LBLogger.with("com.haishinkit.Screencast")
 
 final class SampleHandler: RPBroadcastSampleHandler, @unchecked Sendable {
-    private var slider: UISlider?
-    private var session: StreamSession?
-    private var mixer = MediaMixer(captureSessionMode: .manual, multiTrackAudioMixingEnabled: true)
-    private var needVideoConfiguration = true
-
-    override init() {
-        Task {
-            await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
-            await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
-            await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
-
-            await SRTLogger.shared.setLevel(.debug)
-            await RTCLogger.shared.setLevel(.info)
-        }
-    }
+    private let mixer = MediaMixer(captureSessionMode: .manual, multiTrackAudioMixingEnabled: true)
+    private var volumeObserver: NSKeyValueObservation?
+    // ReplayKit serializes sample callbacks. Session setup can finish before or after the first frame.
+    private var needsVideoSize = true
+    @MainActor private var session: StreamSession?
+    @MainActor private var pendingVideoSize: CGSize?
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         LBLogger.with(kHaishinKitIdentifier).level = .trace
         LBLogger.with(kRTMPHaishinKitIdentifier).level = .trace
         LBLogger.with(kSRTHaishinKitIdentifier).level = .trace
         LBLogger.with(kRTCHaishinKitIdentifier).level = .trace
-        // mixer.audioMixerSettings.tracks[1] = .default
-        Task {
+        // ReplayKit supplies app audio even when the device is muted.
+        volumeObserver = AVAudioSession.sharedInstance().observe(\.outputVolume, options: []) { [mixer] _, _ in
+            Task { await SampleHandler.updateAppVolume(on: mixer) }
+        }
+        Task { @MainActor in
+            await StreamSessionBuilderFactory.shared.register(RTMPSessionFactory())
+            await StreamSessionBuilderFactory.shared.register(SRTSessionFactory())
+            await StreamSessionBuilderFactory.shared.register(HTTPSessionFactory())
+            await SRTLogger.shared.setLevel(.debug)
+            await RTCLogger.shared.setLevel(.info)
+
             do {
-                session = try await StreamSessionBuilderFactory.shared.make(Preference.default.makeURL()).build()
-                // ReplayKit is sensitive to memory, so we limit the queue to a maximum of five items.
+                guard let session = try await StreamSessionBuilderFactory.shared.make(Preference.default.makeURL()).build() else { return }
+                self.session = session
+                await configureVideoIfReady()
+                // Limit the number of waiting mixer images in the broadcast extension.
                 var videoSetting = await mixer.videoMixerSettings
                 videoSetting.mode = .passthrough
-                await session?.stream.setVideoInputBufferCounts(5)
+                await session.stream.setVideoInputBufferCounts(5)
                 await mixer.setVideoMixerSettings(videoSetting)
+                await mixer.addOutput(session.stream)
+                await Self.updateAppVolume(on: mixer)
                 await mixer.startRunning()
-                if let session {
-                    await mixer.addOutput(session.stream)
-                    try? await session.connect {
-                    }
-                }
+                try await session.connect {}
             } catch {
                 logger.error(error)
             }
         }
-        // The volume of the audioApp can be obtained even when muted. A hack to synchronize with the volume.
-        DispatchQueue.main.async {
-            let volumeView = MPVolumeView(frame: CGRect.zero)
-            if let slider = volumeView.subviews.compactMap({ $0 as? UISlider }).first {
-                self.slider = slider
-            }
-        }
+    }
+
+    private static func updateAppVolume(on mixer: isolated MediaMixer) {
+        // Notification tasks can run out of order. Read and apply the current volume in one mixer turn.
+        var settings = mixer.audioMixerSettings
+        settings.tracks[1, default: .default].volume = AVAudioSession.sharedInstance().outputVolume * 0.5
+        mixer.setAudioMixerSettings(settings)
+    }
+
+    @MainActor
+    private func configureVideoIfReady() async {
+        guard let session, let size = pendingVideoSize else { return }
+        pendingVideoSize = nil
+        var settings = await session.stream.videoSettings
+        settings.videoSize = size
+        settings.profileLevel = kVTProfileLevel_H264_Baseline_AutoLevel as String
+        try? await session.stream.setVideoSettings(settings)
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
+        guard sampleBuffer.dataReadiness == .ready else { return }
         switch sampleBufferType {
         case .video:
-            Task {
-                if needVideoConfiguration, let dimensions = sampleBuffer.formatDescription?.dimensions {
-                    var videoSettings = await session?.stream.videoSettings
-                    videoSettings?.videoSize = .init(
-                        width: CGFloat(dimensions.width),
-                        height: CGFloat(dimensions.height)
-                    )
-                    videoSettings?.profileLevel = kVTProfileLevel_H264_Baseline_AutoLevel as String
-                    if let videoSettings {
-                        try? await session?.stream.setVideoSettings(videoSettings)
-                    }
-                    needVideoConfiguration = false
+            // ReplayKit owns the sample until return. The shallow copy retains the same pixel buffer.
+            guard let video = try? CMSampleBuffer(copying: sampleBuffer) else { return }
+            if needsVideoSize, let dimensions = video.formatDescription?.dimensions {
+                needsVideoSize = false
+                let size = CGSize(width: CGFloat(dimensions.width), height: CGFloat(dimensions.height))
+                Task { @MainActor in
+                    pendingVideoSize = size
+                    await configureVideoIfReady()
                 }
             }
-            Task { await mixer.append(sampleBuffer) }
+            mixer.append(video)
         case .audioMic:
-            if sampleBuffer.dataReadiness == .ready {
-                Task { await mixer.append(sampleBuffer, track: 0) }
-            }
+            mixer.append(sampleBuffer, track: 0)
         case .audioApp:
-            Task { @MainActor in
-                if let volume = slider?.value {
-                    var audioMixerSettings = await mixer.audioMixerSettings
-                    audioMixerSettings.tracks[1] = .default
-                    audioMixerSettings.tracks[1]?.volume = volume * 0.5
-                    await mixer.setAudioMixerSettings(audioMixerSettings)
-                }
-            }
-            if sampleBuffer.dataReadiness == .ready {
-                Task { await mixer.append(sampleBuffer, track: 1) }
-            }
+            mixer.append(sampleBuffer, track: 1)
         @unknown default:
             break
         }

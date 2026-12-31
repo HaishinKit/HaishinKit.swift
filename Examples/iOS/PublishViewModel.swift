@@ -33,7 +33,7 @@ final class PublishViewModel: ObservableObject {
     @Published private(set) var readyState: StreamSessionReadyState = .closed
     @Published var audioSource: AudioSource = .empty {
         didSet {
-            guard audioSource != oldValue else {
+            guard audioSource != oldValue, audioSources.contains(audioSource) else {
                 return
             }
             selectAudioSource(audioSource)
@@ -69,6 +69,8 @@ final class PublishViewModel: ObservableObject {
         }
     }
     @Published private(set) var mixer = MediaMixer()
+    // A capture run owns one PCM stream. Finish the previous transition before attaching another consumer.
+    private var captureTransition: Task<Void, Never>?
     private var tasks: [Task<Void, Swift.Error>] = []
     private var session: (any StreamSession)?
     private var recorder: StreamRecorder?
@@ -299,9 +301,12 @@ final class PublishViewModel: ObservableObject {
         isMixerReady = false
         isDualCameraEnabled = false
 
-        Task {
+        captureTransition = Task { [self, previous = captureTransition] in
+            await previous?.value
+            isMixerReady = false
             tasks.forEach { $0.cancel() }
             tasks.removeAll()
+            audioSources = []
 
             await audioSourceService.stopRunning()
             await mixer.stopRunning()
@@ -361,6 +366,29 @@ final class PublishViewModel: ObservableObject {
             await audioSourceService.startRunning()
             await mixer.startRunning()
 
+            if let buffers = await audioSourceService.buffers {
+                tasks.append(Task.detached { [mixer] in
+                    for await (buffer, when) in buffers {
+                        guard !Task.isCancelled else { break }
+                        mixer.append(buffer, when: when)
+                    }
+                })
+            }
+            if audioCaptureMode == .audioSourceWithStereo {
+                let updates = await audioSourceService.sourcesUpdates()
+                tasks.append(Task { [weak self] in
+                    for await sources in updates {
+                        guard let self, !Task.isCancelled else { break }
+                        audioSources = sources
+                        if let first = sources.first, audioSource == .empty {
+                            audioSource = first
+                        }
+                    }
+                })
+            } else {
+                audioSource = .empty
+            }
+
             isMixerReady = true
             if let mtView {
                 await mixer.addOutput(mtView)
@@ -387,19 +415,6 @@ final class PublishViewModel: ObservableObject {
             isLoading = false
         }
         orientationDidChange()
-        tasks.append(Task {
-            for await buffer in await audioSourceService.buffer {
-                await mixer.append(buffer.0, when: buffer.1)
-            }
-        })
-        tasks.append(Task {
-            for await sources in await audioSourceService.sourcesUpdates() {
-                audioSources = sources
-                if let first = sources.first, audioSource == .empty {
-                    audioSource = first
-                }
-            }
-        })
         startVolumeMonitoring()
     }
 
@@ -444,7 +459,9 @@ final class PublishViewModel: ObservableObject {
     func stopRunning() {
         isMixerReady = false
         stopVolumeMonitoring()
-        Task {
+        captureTransition = Task { [previous = captureTransition] in
+            await previous?.value
+            isMixerReady = false
             await audioSourceService.stopRunning()
             await mixer.stopRunning()
             try? await mixer.attachAudio(nil)
@@ -628,8 +645,9 @@ final class PublishViewModel: ObservableObject {
     }
 
     private func selectAudioSource(_ audioSource: AudioSource) {
-        Task {
+        Task { [mixer] in
             try await audioSourceService.selectAudioSource(audioSource)
+            guard self.mixer === mixer, audioSources.contains(audioSource) else { return }
             await mixer.stopCapturing()
             try await mixer.attachAudio(AVCaptureDevice.default(for: .audio))
             await mixer.startCapturing()
