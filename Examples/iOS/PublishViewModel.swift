@@ -69,6 +69,8 @@ final class PublishViewModel: ObservableObject {
         }
     }
     @Published private(set) var mixer = MediaMixer()
+    // A capture run owns one PCM stream. Finish the previous transition before attaching another consumer.
+    private var captureTransition: Task<Void, Never>?
     private var tasks: [Task<Void, Swift.Error>] = []
     private var session: (any StreamSession)?
     private var recorder: StreamRecorder?
@@ -299,7 +301,9 @@ final class PublishViewModel: ObservableObject {
         isMixerReady = false
         isDualCameraEnabled = false
 
-        Task { [self] in
+        captureTransition = Task { [self, previous = captureTransition] in
+            await previous?.value
+            isMixerReady = false
             tasks.forEach { $0.cancel() }
             tasks.removeAll()
 
@@ -450,7 +454,9 @@ final class PublishViewModel: ObservableObject {
     func stopRunning() {
         isMixerReady = false
         stopVolumeMonitoring()
-        Task {
+        captureTransition = Task { [previous = captureTransition] in
+            await previous?.value
+            isMixerReady = false
             await audioSourceService.stopRunning()
             await mixer.stopRunning()
             try? await mixer.attachAudio(nil)
