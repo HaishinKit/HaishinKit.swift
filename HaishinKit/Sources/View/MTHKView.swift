@@ -3,13 +3,17 @@
 import AVFoundation
 import MetalKit
 
-/// A view that displays a video content of a NetStream object which uses Metal api.
+/// Displays video from a mixer or stream using Metal.
+///
+/// When the main actor is busy, only the latest waiting image is kept.
 public class MTHKView: MTKView {
     /// Specifies how the video is displayed within a player layer’s bounds.
     public var videoGravity: AVLayerVideoGravity = .resizeAspect
-    private nonisolated let trackSelection = MixerTrackSelection(audioTrackId: nil)
     /// The explicitly selected display range. HDR expects BT.2100 HLG video.
     public private(set) var dynamicRangeMode: DynamicRangeMode = .sdr
+
+    private nonisolated let trackSelection = MixerTrackSelection(audioTrackId: nil)
+    private nonisolated let frames = MediaQueue<CMSampleBuffer>.preview()
     private var displayImage: CIImage?
     private var outputColorSpace: CGColorSpace?
     private var restoreSDRConfiguration: (@MainActor () -> Void)?
@@ -22,24 +26,30 @@ public class MTHKView: MTKView {
     /// Initializes and returns a newly allocated view object with the specified frame rectangle.
     public init(frame: CGRect) {
         super.init(frame: frame, device: MTLCreateSystemDefaultDevice())
-        awakeFromNib()
+        configurePreview()
     }
 
     /// Returns an object initialized from data in a given unarchiver.
     public required init(coder aDecoder: NSCoder) {
         super.init(coder: aDecoder)
         self.device = MTLCreateSystemDefaultDevice()
+        configurePreview()
     }
 
-    /// Prepares the receiver for service after it has been loaded from an Interface Builder archive, or nib file.
-    override public func awakeFromNib() {
-        super.awakeFromNib()
-        Task { @MainActor in
-            framebufferOnly = false
-            enableSetNeedsDisplay = true
-            if let device {
-                context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false, .name: "MTHKView", .workingFormat: CIFormat.RGBAh.rawValue])
-            }
+    private func configurePreview() {
+        framebufferOnly = false
+        enableSetNeedsDisplay = true
+        if let device {
+            context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false, .name: "MTHKView", .workingFormat: CIFormat.RGBAh.rawValue])
+        }
+        frames.startIsolated { [weak self] sampleBuffer in
+            guard let self else { return }
+            self.displayImage = try? sampleBuffer.imageBuffer?.makeCIImage()
+            #if os(macOS)
+            self.needsDisplay = true
+            #else
+            self.setNeedsDisplay()
+            #endif
         }
     }
 
@@ -202,35 +212,25 @@ extension MTHKView: MediaMixerOutput {
         }
     }
 
+    /// Ignores audio from the mixer.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {
     }
 
+    /// Queues a read-only mixer sample for display on the main actor.
     nonisolated public func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-        Task { @MainActor in
-            displayImage = try? sampleBuffer.imageBuffer?.makeCIImage()
-            #if os(macOS)
-            self.needsDisplay = true
-            #else
-            self.setNeedsDisplay()
-            #endif
-        }
+        frames.append(sampleBuffer)
     }
 }
 
 extension MTHKView: StreamOutput {
-    // MARK: HKStreamOutput
+    // MARK: StreamOutput
+    /// Ignores audio from the stream.
     nonisolated public func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {
     }
 
+    /// Queues a read-only stream sample for display on the main actor.
     nonisolated public func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {
-        Task { @MainActor in
-            displayImage = try? video.imageBuffer?.makeCIImage()
-            #if os(macOS)
-            self.needsDisplay = true
-            #else
-            self.setNeedsDisplay()
-            #endif
-        }
+        frames.append(video)
     }
 }
 

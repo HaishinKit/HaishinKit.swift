@@ -3,26 +3,21 @@ import CoreGraphics
 import CoreImage
 import Foundation
 
-/// An object that manages offscreen rendering a streaming video track source.
+/// Renders stream video in an offscreen composition.
+///
+/// While the screen actor is busy, a new image replaces the previous waiting image.
 ///
 /// ## Usage
 /// ```swift
-/// var streamScreenObject = StreamScreenObject()
-///
-/// Task {
-///   // Register to the Stream's Output observer.
-///   stream.addOutput(streamScreenObject)
-///   stream.play("yourStreamName")
-/// }
-///
 /// Task { @ScreenActor in
-///  streamScreenObject.layoutMargin = .init(top: 16, left: 0, bottom: 0, right: 16)
-///  streamScreenObject.size = .init(width: 160 * 2, height: 90 * 2)
-///
-///  try? await mixer.screen.addChild(streamScreenObject)
+///     let video = StreamScreenObject()
+///     video.size = .init(width: 320, height: 180)
+///     try await mixer.screen.addChild(video)
+///     await stream.addOutput(video)
 /// }
 /// ```
 public final class StreamScreenObject: ScreenObject, ChromaKeyProcessable {
+    /// The optional color to remove from the image during composition.
     public var chromaKeyColor: CGColor?
 
     /// The video is displayed within a player layer’s bounds.
@@ -35,6 +30,7 @@ public final class StreamScreenObject: ScreenObject, ChromaKeyProcessable {
         }
     }
 
+    private nonisolated let frames = MediaQueue<CMSampleBuffer>.preview()
     private var sampleBuffer: CMSampleBuffer? {
         didSet {
             guard sampleBuffer != oldValue else {
@@ -52,6 +48,15 @@ public final class StreamScreenObject: ScreenObject, ChromaKeyProcessable {
             return .alpha
         }
         return .normal
+    }
+
+    /// Creates a stream video object and starts receiving frames on the screen actor.
+    /// - Parameter id: A unique scene identifier. Pass `nil` to generate one.
+    override public init(id: String? = nil) {
+        super.init(id: id)
+        frames.startIsolated { [weak self] video in
+            self?.sampleBuffer = video
+        }
     }
 
     override public func makeBounds(_ size: CGSize) -> CGRect {
@@ -83,13 +88,13 @@ public final class StreamScreenObject: ScreenObject, ChromaKeyProcessable {
 }
 
 extension StreamScreenObject: StreamOutput {
-    // MARK: HKStreamOutput
+    // MARK: StreamOutput
+    /// Ignores audio from the stream.
     nonisolated public func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {
     }
 
+    /// Queues a read-only video frame for the next screen update.
     nonisolated public func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {
-        Task { @ScreenActor in
-            self.sampleBuffer = video
-        }
+        frames.append(video)
     }
 }

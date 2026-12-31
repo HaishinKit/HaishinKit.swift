@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import HaishinKit
+import os
 import SwiftUI
 
 /// A stable output keeps renderer changes independent of capture and connection lifetimes.
@@ -22,9 +23,17 @@ final class PreviewController: NSObject, ObservableObject, NSWindowDelegate, Med
     }
     nonisolated let videoTrackId: UInt8? = .max
     nonisolated let audioTrackId: UInt8? = nil
-    private var inlineView: NSView?
+    private var inlineView: NSView? { didSet { updateOutputs() } }
     private var panel: NSPanel?
-    private var floatingView: NSView?
+    private var floatingView: NSView? { didSet { updateOutputs() } }
+    private nonisolated let outputs = OSAllocatedUnfairLock(initialState: [any MediaMixerOutput & StreamOutput]())
+
+    // Only the main actor changes views. Producers forward samples directly
+    // to each view's preview queue after releasing the lock.
+    private func updateOutputs() {
+        let views = [inlineView, floatingView].compactMap { $0 as? any MediaMixerOutput & StreamOutput }
+        outputs.withLock { $0 = views }
+    }
 
     func install(_ view: NSView) {
         inlineView = view
@@ -94,15 +103,15 @@ final class PreviewController: NSObject, ObservableObject, NSWindowDelegate, Med
     nonisolated func mixer(_ mixer: MediaMixer, didOutput buffer: AVAudioPCMBuffer, when: AVAudioTime) {}
     nonisolated func stream(_ stream: some StreamConvertible, didOutput audio: AVAudioBuffer, when: AVAudioTime) {}
     nonisolated func mixer(_ mixer: MediaMixer, didOutput sampleBuffer: CMSampleBuffer) {
-        Task { @MainActor in
-            (self.inlineView as? any MediaMixerOutput)?.mixer(mixer, didOutput: sampleBuffer)
-            (self.floatingView as? any MediaMixerOutput)?.mixer(mixer, didOutput: sampleBuffer)
+        let views = outputs.withLock { $0 }
+        for view in views {
+            view.mixer(mixer, didOutput: sampleBuffer)
         }
     }
     nonisolated func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {
-        Task { @MainActor in
-            (self.inlineView as? any StreamOutput)?.stream(stream, didOutput: video)
-            (self.floatingView as? any StreamOutput)?.stream(stream, didOutput: video)
+        let views = outputs.withLock { $0 }
+        for view in views {
+            view.stream(stream, didOutput: video)
         }
     }
 }

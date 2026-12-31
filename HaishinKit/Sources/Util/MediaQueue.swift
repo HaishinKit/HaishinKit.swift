@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 
 /// One FIFO and one long-lived consumer per run. Admission is synchronous.
@@ -27,6 +28,20 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         }
     }
 
+    /// Dequeue on the rendering actor so the latest image remains replaceable until rendering starts.
+    /// The task retains the actor. Use start(on:) for an instance actor that owns its queue.
+    func startIsolated(isolation: isolated any Actor = #isolation, _ consume: @escaping (Element) -> Void) {
+        install { inbox in
+            Task {
+                while await inbox.waitForWork(isolation: isolation) {
+                    inbox.drain(consume)
+                    // A continuous producer must still give the renderer a turn.
+                    if inbox.hasPendingItems { await Task.yield() }
+                }
+            }
+        }
+    }
+
     /// For consumers that must suspend while processing a value.
     package func start(_ consume: @escaping @Sendable (Element) async -> Void) {
         startWorker { inbox in
@@ -44,10 +59,14 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
     }
 
     private func startWorker(_ run: @escaping @Sendable (Inbox) async -> Void) {
+        install { inbox in Task { await run(inbox) } }
+    }
+
+    private func install(_ makeTask: (Inbox) -> Task<Void, Never>) {
         lock.withLock {
             guard worker == nil else { return }
             let inbox = Inbox()
-            worker = (inbox, Task { await run(inbox) })
+            worker = (inbox, makeTask(inbox))
         }
     }
 
@@ -103,6 +122,8 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         private var waiter: CheckedContinuation<Bool, Never>?
         private var closed = false
 
+        var hasPendingItems: Bool { lock.withLock { !pending.isEmpty } }
+
         func send(_ item: Item, limit: Int) {
             // A buffer's deallocator can call back into the queue.
             var discarded: [Item] = []
@@ -125,7 +146,7 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
             }
         }
 
-        func waitForWork() async -> Bool {
+        func waitForWork(isolation: isolated (any Actor)? = #isolation) async -> Bool {
             await withCheckedContinuation { continuation in
                 lock.withLock {
                     if !pending.isEmpty || closed {
@@ -145,10 +166,14 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         }
 
         func drain<Receiver: Actor>(on receiver: isolated Receiver, _ consume: @Sendable (isolated Receiver, Element) -> Void) {
+            drain { consume(receiver, $0) }
+        }
+
+        func drain(_ consume: (Element) -> Void) {
             for item in takeBatch() {
                 switch item {
                 case .value(let value, _):
-                    if !Task.isCancelled { consume(receiver, value) }
+                    if !Task.isCancelled { consume(value) }
                 case .barrier(let continuation):
                     continuation.resume()
                 }
@@ -166,5 +191,15 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
                 waiter = nil
             }
         }
+    }
+}
+
+extension MediaQueue where Element == CMSampleBuffer {
+    /// Only decoded images can replace one another. Keep compressed samples
+    /// and control buffers in order for AVSampleBufferDisplayLayer.
+    static func preview() -> MediaQueue {
+        let queue = MediaQueue(isVideo: { $0.imageBuffer != nil })
+        queue.setVideoLimit(1)
+        return queue
     }
 }
