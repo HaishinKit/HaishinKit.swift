@@ -5,6 +5,50 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct MediaMixerInputTests {
+    @Test(arguments: [false, true])
+    func removingAnOutputDuringDeliveryInvalidatesTheCurrentFrame(readd: Bool) {
+        let outputs = RenderOutputs()
+        let first = Output()
+        let second = Output()
+        let source = Output(videoTrackId: 0)
+        outputs.add(first)
+        outputs.add(second)
+        outputs.add(source)
+        var received: [ObjectIdentifier] = []
+        outputs.forEachSelected { output in
+            received.append(ObjectIdentifier(output))
+            if output === first {
+                outputs.remove(second)
+                if readd { outputs.add(second) }
+            }
+        }
+        #expect(received == [ObjectIdentifier(first)])
+        received.removeAll()
+        outputs.forEachSelected { received.append(ObjectIdentifier($0)) }
+        #expect(received == (readd ? [first, second] : [first]).map(ObjectIdentifier.init))
+    }
+
+    @ScreenActor
+    @Test func passthroughFollowsTheLastOffscreenDelivery() async throws {
+        let mixer = MediaMixer(captureSessionMode: .manual)
+        mixer.screen.size = .init(width: 32, height: 32)
+        let output = Output()
+        let input = try makeImage(1)
+        await mixer.addOutput(output)
+        await mixer.setVideoMixerSettings(.init(mode: .offscreen))
+        await mixer.startRunning()
+        var frames = output.video.stream.makeAsyncIterator()
+        _ = try #require(await frames.next())
+        await mixer.setVideoMixerSettings(.init(mode: .passthrough))
+        mixer.append(input)
+        while let sample = await frames.next() {
+            if sample === input { break }
+        }
+        await mixer.stopRunning()
+        output.video.continuation.finish()
+        #expect(await frames.next() == nil)
+    }
+
     @Test func manualVideoKeepsInputOrderAndStorageAcrossRestarts() async throws {
         let mixer = MediaMixer(captureSessionMode: .manual)
         let output = Output()

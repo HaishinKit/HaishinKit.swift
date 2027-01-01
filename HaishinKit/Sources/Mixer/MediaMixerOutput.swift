@@ -38,15 +38,41 @@ public protocol MediaMixerOutput: AnyObject, Sendable {
     func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async
 }
 
-// The mixer is the only writer. The renderer takes a copy-on-write snapshot
-// so no user-defined getter or callback runs under the lock.
+// The lock protects the list and each registration's lifetime. A new
+// registration of the same output must not receive a frame already in flight.
 final class RenderOutputs: @unchecked Sendable {
-    private let lock = NSLock()
-    private var outputs: [any MediaMixerOutput] = []
+    private final class Registration {
+        let output: any MediaMixerOutput
+        var active = true
 
-    var snapshot: [any MediaMixerOutput] {
-        get { lock.withLock { outputs } }
-        set { lock.withLock { outputs = newValue } }
+        init(_ output: any MediaMixerOutput) {
+            self.output = output
+        }
+    }
+
+    private let lock = NSLock()
+    private var registrations: [Registration] = []
+
+    func add(_ output: any MediaMixerOutput) {
+        lock.withLock { registrations.append(Registration(output)) }
+    }
+
+    func remove(_ output: any MediaMixerOutput) {
+        lock.withLock {
+            guard let index = registrations.firstIndex(where: { $0.output === output }) else { return }
+            registrations.remove(at: index).active = false
+        }
+    }
+
+    func forEachSelected(_ deliver: (any MediaMixerOutput) -> Void) {
+        let snapshot = lock.withLock { registrations }
+        for entry in snapshot {
+            guard !Task.isCancelled else { return }
+            // Both the getter and the callback can run application code.
+            guard lock.withLock({ entry.active }), entry.output.videoTrackId == .max,
+                  lock.withLock({ entry.active }), !Task.isCancelled else { continue }
+            deliver(entry.output)
+        }
     }
 }
 

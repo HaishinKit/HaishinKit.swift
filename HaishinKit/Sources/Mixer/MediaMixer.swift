@@ -131,9 +131,7 @@ public final actor MediaMixer {
     /// Whether the mixer is accepting captured and manually supplied samples.
     public private(set) var isRunning = false
 
-    private var outputs: [any MediaMixerOutput] = [] {
-        didSet { renderOutputs.snapshot = outputs }
-    }
+    private var outputs: [any MediaMixerOutput] = []
     private nonisolated let renderOutputs = RenderOutputs()
     private var subscriptions: [Task<Void, Never>] = []
     private var audioInterruption: Task<Void, Never>?
@@ -430,11 +428,18 @@ public final actor MediaMixer {
             return
         }
         outputs.append(output)
+        renderOutputs.add(output)
     }
 
     /// Removes an output observer.
+    ///
+    /// Removing an output invalidates its pending offscreen notifications.
+    /// A delivery already in progress can finish after this method returns.
+    /// Adding the same output again creates a new registration.
+    /// - Parameter output: The observer to remove. Removing an unregistered observer has no effect.
     public func removeOutput(_ output: some MediaMixerOutput) {
         if let index = outputs.firstIndex(where: { $0 === output }) {
+            renderOutputs.remove(output)
             outputs.remove(at: index)
         }
     }
@@ -470,8 +475,7 @@ public final actor MediaMixer {
     // of milliseconds. Keep ordered offscreen delivery on the render task.
     @ScreenActor
     private func deliverRenderedVideo(_ sample: CMSampleBuffer) {
-        for output in renderOutputs.snapshot where output.videoTrackId == .max {
-            guard !Task.isCancelled else { return }
+        renderOutputs.forEachSelected { output in
             output.mixer(self, didOutput: sample)
         }
     }
@@ -489,11 +493,14 @@ public final actor MediaMixer {
 
     private func deliver(_ frame: VideoMixer.Frame) async {
         guard !Task.isCancelled else { return }
-        if frame.isOffscreen {
-            await screenTrackUpdate?.value
-            if frame.modeGeneration == videoModeGeneration {
-                await appendToScreen(frame)
-            }
+        // The track update runs on ScreenActor after any in-flight render
+        // callback. Cross that boundary once before sending a new mode's video.
+        if frame.modeGeneration == videoModeGeneration, let update = screenTrackUpdate {
+            await update.value
+            if screenTrackUpdate == update { screenTrackUpdate = nil }
+        }
+        if frame.isOffscreen, frame.modeGeneration == videoModeGeneration {
+            await appendToScreen(frame)
         }
         for output in outputs {
             guard !Task.isCancelled else { return }
