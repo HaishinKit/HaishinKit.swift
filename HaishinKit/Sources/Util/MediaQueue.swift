@@ -34,21 +34,16 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         precondition(maxBatchSize > 0)
         @Sendable func drain(_ inbox: Inbox, on receiver: isolated Receiver) async {
             var remaining = maxBatchSize
-            for item in inbox.takeBatch() {
-                switch item {
-                case .value(let value, _):
+            var batch = inbox.takeBatch()
+            for index in batch.indices {
+                guard let value = batch[index].takeValue(), !Task.isCancelled else { continue }
+                if remaining == 0 {
+                    await Task.yield()
                     guard !Task.isCancelled else { continue }
-                    if remaining == 0 {
-                        await Task.yield()
-                        guard !Task.isCancelled else { continue }
-                        remaining = maxBatchSize
-                    }
-                    await consume(receiver, value)
-                    remaining -= 1
-                case .barrier(let continuation):
-                    // A stop during a yield must still release flush waiters.
-                    continuation.resume()
+                    remaining = maxBatchSize
                 }
+                await consume(receiver, value)
+                remaining -= 1
             }
         }
         startWorker { [weak receiver] inbox in
@@ -80,13 +75,10 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
     package func start(_ consume: @escaping @Sendable (Element) async -> Void) {
         startWorker { inbox in
             while await inbox.waitForWork() {
-                for item in inbox.takeBatch() {
-                    switch item {
-                    case .value(let value, _):
-                        if !Task.isCancelled { await consume(value) }
-                    case .barrier(let continuation):
-                        continuation.resume()
-                    }
+                var batch = inbox.takeBatch()
+                for index in batch.indices {
+                    guard let value = batch[index].takeValue(), !Task.isCancelled else { continue }
+                    await consume(value)
                 }
             }
         }
@@ -142,10 +134,26 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
     private enum Item: Sendable {
         case value(Element, video: Bool)
         case barrier(CheckedContinuation<Void, Never>)
+        case consumed
 
         var isVideo: Bool {
             if case .value(_, true) = self { return true }
             return false
+        }
+
+        // Transfer ownership out of the snapshot before calling the consumer.
+        // Process barriers even after cancellation so flush() can always resume.
+        mutating func takeValue() -> Element? {
+            defer { self = .consumed }
+            switch consume self {
+            case .value(let value, _):
+                return value
+            case .barrier(let continuation):
+                continuation.resume()
+                return nil
+            case .consumed:
+                return nil
+            }
         }
     }
 
@@ -227,18 +235,16 @@ package final class MediaQueue<Element: Sendable>: @unchecked Sendable {
         }
 
         func drain(forPreview: Bool = false, _ consume: (Element) -> Void) {
-            for item in takeBatch(forPreview: forPreview) {
-                switch item {
-                case .value(let value, _):
-                    if !Task.isCancelled { consume(value) }
-                case .barrier(let continuation):
-                    continuation.resume()
-                }
+            var batch = takeBatch(forPreview: forPreview)
+            for index in batch.indices {
+                guard let value = batch[index].takeValue(), !Task.isCancelled else { continue }
+                consume(value)
             }
         }
 
         func discard() {
-            for case .barrier(let continuation) in takeBatch() { continuation.resume() }
+            var batch = takeBatch()
+            for index in batch.indices { _ = batch[index].takeValue() }
         }
 
         func close() {

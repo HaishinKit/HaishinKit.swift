@@ -99,20 +99,59 @@ import Testing
         #expect(await values.items == (1...98).map { -$0 } + [99, -99, 100, -100])
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func singleWaitingImageIsReleasedOutsideTheLockAfterReplacement() async {
-        final class Sample: Sendable {
-            let id: Int
-            let release: @Sendable () -> Void
+    private final class Sample: Sendable {
+        let id: Int
+        let release: @Sendable () -> Void
 
-            init(_ id: Int, release: @escaping @Sendable () -> Void = {}) {
-                self.id = id
-                self.release = release
-            }
-
-            deinit { release() }
+        init(_ id: Int, release: @escaping @Sendable () -> Void = {}) {
+            self.id = id
+            self.release = release
         }
 
+        deinit { release() }
+    }
+
+    enum Consumer: CaseIterable, Sendable {
+        case synchronous, batched, asynchronous, preview
+    }
+
+    @MainActor
+    @Test(.timeLimit(.minutes(1)), arguments: Consumer.allCases)
+    func releasesEachSampleBeforeDeliveringTheNext(consumer: Consumer) async {
+        let queue = MediaQueue<Sample>()
+        let events = AsyncStream<Int>.makeStream()
+        let receive: @Sendable (Sample) -> Void = { sample in
+            guard sample.id == 0 else {
+                events.continuation.yield(sample.id)
+                return
+            }
+            // Reenter from the initial callback so all 17 samples share the next
+            // snapshot, including the first delivery after the batched consumer yields.
+            for id in 1...17 {
+                queue.append(Sample(id) { events.continuation.yield(-id) })
+            }
+        }
+        switch consumer {
+        case .synchronous:
+            queue.start(on: MainActor.shared) { _, sample in receive(sample) }
+        case .batched:
+            queue.startBatched(on: MainActor.shared) { _, sample in receive(sample) }
+        case .asynchronous:
+            queue.start { receive($0) }
+        case .preview:
+            queue.startIsolated(receive)
+        }
+        queue.append(Sample(0))
+        await queue.flush() // Finish the initial callback before detaching the queue.
+        await queue.finish()
+        events.continuation.finish()
+        var recorded: [Int] = []
+        for await event in events.stream { recorded.append(event) }
+        #expect(recorded == (1...17).flatMap { [$0, -$0] })
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func singleWaitingImageIsReleasedOutsideTheLockAfterReplacement() async {
         let queue = MediaQueue<Sample>(isVideo: { $0.id > 0 })
         let receiver = Values()
         func submit(to receiver: isolated Values) {
