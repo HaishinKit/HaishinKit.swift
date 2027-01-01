@@ -465,13 +465,16 @@ public final actor MediaMixer {
 
     private func setVideoRenderingMode(_ mode: VideoMixerSettings.Mode, preserveTimeline: Bool = false) {
         guard isRunning else { return }
-        renderingTask?.cancel()
-        renderingTask = nil
+        // Cancellation cannot interrupt Core Image. Keep the task until stop
+        // or the next render loop has waited for its in-flight frame.
+        let previous = renderingTask
+        previous?.cancel()
         guard mode == .offscreen, !isInBackground || allowsBackgroundCapture,
               let duration = FrameClock.frameDuration(frameRate) else { return }
         let generation = videoModeGeneration
         let update = backgroundUpdate
         renderingTask = Task { @ScreenActor [weak self] in
+            await previous?.value
             await update?.value
             guard !Task.isCancelled, let screen = self?.screen, let gate = self?.cameraGate,
                   screen.prepareVideo(generation: generation) else { return }
@@ -571,7 +574,8 @@ public final actor MediaMixer {
             cameraGate.requiresCamera = isInBackground
         }
         let multitasking = allowsBackgroundCapture
-        if isRunning && (!multitasking || renderingTask == nil) {
+        let needsRenderTask = renderingTask?.isCancelled ?? true
+        if isRunning && (!multitasking || needsRenderTask) {
             setVideoRenderingMode(videoMixerSettings.mode)
         }
         guard #available(tvOS 17.0, *), !multitasking, isRunning || session.isRunning else {

@@ -51,6 +51,45 @@ import Testing
         return await task.value
     }
 
+    @Test(arguments: [false, true])
+    func stopDrainsRenderingAfterReconfiguration(changeRate: Bool) async throws {
+        let mixer = MediaMixer(captureSessionMode: .manual)
+        let screen = mixer.screen
+        screen.size = .init(width: 32, height: 32)
+        let signal = LayoutSignal()
+        screen.delegate = signal
+        await mixer.setVideoMixerSettings(.init(mode: .offscreen))
+        var events = signal.events.stream.makeAsyncIterator()
+        var released = false
+        let stop: Task<Bool, Never>
+        do {
+            screen.renderQueue.suspend()
+            defer {
+                released = true
+                screen.renderQueue.resume()
+            }
+            await mixer.startRunning()
+            _ = try #require(await events.next())
+            if changeRate {
+                try await mixer.setFrameRate(50)
+            } else {
+                await mixer.setVideoMixerSettings(.init(mode: .passthrough))
+            }
+            stop = Task { @ScreenActor in
+                await mixer.stopRunning()
+                return released
+            }
+            while await mixer.isRunning { await Task.yield() }
+            // Give a premature reset time to complete with the worker still paused.
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        #expect(await stop.value)
+        await mixer.setVideoMixerSettings(.init(mode: .offscreen))
+        await mixer.startRunning()
+        _ = try #require(await events.next())
+        await mixer.stopRunning()
+    }
+
     @Test func inputArrivingDuringRenderingIsUsedByTheNextLayout() async throws {
         let screen = Screen()
         screen.size = .init(width: 32, height: 32)
