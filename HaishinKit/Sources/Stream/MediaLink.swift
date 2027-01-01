@@ -4,7 +4,6 @@ import Foundation
 
 final actor MediaLink {
     static let capacity = 90
-    static let duration: TimeInterval = 0.0
 
     var dequeue: AsyncStream<CMSampleBuffer> {
         AsyncStream { continutation in
@@ -20,12 +19,14 @@ final actor MediaLink {
     }
     private var bufferTime: TimeInterval = 0
     private var arrivals: [ObjectIdentifier: DispatchTime] = [:]
-    private var duration: TimeInterval = MediaLink.duration
+    private var playbackOrigin: TimeInterval?
     private var presentationTimeStampOrigin: CMTime = .invalid
-    private lazy var displayLink = DisplayLinkChoreographer()
+    private let displayLink: DisplayLinkChoreographer?
+    private var displayTask: Task<Void, Never>?
     private weak var audioPlayer: AudioPlayerNode?
 
-    init() {
+    init(displayLink: DisplayLinkChoreographer? = DisplayLinkChoreographer()) {
+        self.displayLink = displayLink
         do {
             storage = try .init(capacity: Self.capacity, handlers: .outputPTSSortedSampleBuffers)
         } catch {
@@ -56,21 +57,21 @@ final actor MediaLink {
         self.audioPlayer = audioPlayer
     }
 
-    private func getCurrentTime(_ timestamp: TimeInterval) async -> TimeInterval {
+    private func getCurrentTime(_ elapsed: TimeInterval) async -> TimeInterval {
         // The video-only clock is relative to the first decoded frame. Startup
         // time must not make later B frames overdue before their references arrive.
         guard audioPlayer != nil || presentationTimeStampOrigin.isValid else { return 0 }
-        defer {
-            duration += timestamp
-        }
+        let origin = playbackOrigin ?? elapsed
+        playbackOrigin = origin
         if let time = await audioPlayer?.currentTime { return time }
-        return duration - bufferTime
+        return elapsed - origin - bufferTime
     }
 
     // One display tick, kept separate from the platform display-link driver.
-    func advanceFrame(_ elapsed: TimeInterval) async {
+    func advanceFrame(at elapsed: TimeInterval) async {
         guard isRunning, let storage else { return }
         let currentTime = await getCurrentTime(elapsed)
+        guard isRunning, !Task.isCancelled else { return }
         var frameCount = 0
         while !storage.isEmpty {
             guard let first = storage.head else { break }
@@ -96,11 +97,14 @@ extension MediaLink: AsyncRunner {
             return
         }
         isRunning = true
-        duration = 0.0
+        playbackOrigin = nil
+        guard let displayLink else { return }
+        let frames = displayLink.updateFrames
         displayLink.startRunning()
-        Task {
-            for await currentTime in displayLink.updateFrames {
-                await advanceFrame(currentTime.targetTimestamp - currentTime.timestamp)
+        displayTask = Task { [weak self] in
+            for await frame in frames {
+                guard let self, !Task.isCancelled else { return }
+                await self.advanceFrame(at: frame.elapsed)
             }
         }
     }
@@ -110,7 +114,9 @@ extension MediaLink: AsyncRunner {
             return
         }
         continutation = nil
-        displayLink.stopRunning()
+        displayTask?.cancel()
+        displayTask = nil
+        displayLink?.stopRunning()
         presentationTimeStampOrigin = .invalid
         try? storage?.reset()
         arrivals.removeAll(keepingCapacity: true)

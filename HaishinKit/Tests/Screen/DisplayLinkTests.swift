@@ -1,10 +1,30 @@
-#if os(macOS)
 import Foundation
 import Testing
 
 @testable import HaishinKit
 
 @Suite struct DisplayLinkTests {
+    @Test(.timeLimit(.minutes(1)))
+    func slowSubscriberReceivesOnlyTheLatestTickAndAllElapsedTime() async throws {
+        let choreographer = DisplayLinkChoreographer()
+        var frames = choreographer.updateFrames.makeAsyncIterator()
+        choreographer.update(timestamp: 2, targetTimestamp: 2.25)
+        let first = try #require(await frames.next())
+        #expect(first.elapsed == 0)
+        choreographer.update(timestamp: 2.25, targetTimestamp: 2.75)
+        choreographer.update(timestamp: 2.75, targetTimestamp: 3)
+        choreographer.update(timestamp: 3, targetTimestamp: 3.125)
+        var restarted = choreographer.updateFrames.makeAsyncIterator()
+        let latest = try #require(await frames.next())
+        #expect(latest.timestamp == 3)
+        #expect(latest.targetTimestamp == 3.125)
+        #expect(latest.elapsed == 1)
+        #expect(await frames.next() == nil)
+        choreographer.update(timestamp: 10, targetTimestamp: 10.125)
+        #expect(await restarted.next()?.elapsed == 0)
+    }
+
+    #if os(macOS)
     @MainActor @Test(.enabled(if: !TestEnvironment.isCI))
     func defaultFrameRateAdvancesPlaybackClock() async {
         let choreographer = DisplayLinkChoreographer()
@@ -24,5 +44,5 @@ import Testing
         }
         #expect(receivedFrame)
     }
+    #endif
 }
-#endif

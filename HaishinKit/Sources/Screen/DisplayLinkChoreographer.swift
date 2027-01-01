@@ -72,7 +72,7 @@ final class DisplayLink: NSObject, @unchecked Sendable {
     }
 
     func invalidate() {
-        guard let displayLink, isPaused else {
+        guard let displayLink, CVDisplayLinkIsRunning(displayLink) else {
             return
         }
         CVDisplayLinkStop(displayLink)
@@ -96,15 +96,24 @@ typealias DisplayLink = CADisplayLink
 struct DisplayLinkTime {
     let timestamp: TimeInterval
     let targetTimestamp: TimeInterval
+    // Sum of preceding display intervals, including updates replaced in the stream.
+    var elapsed: TimeInterval = 0
 }
 
 final class DisplayLinkChoreographer: NSObject {
     private static let preferredFramesPerSecond = 0
 
     var updateFrames: AsyncStream<DisplayLinkTime> {
-        AsyncStream { continuation in
-            self.continutation = continuation
+        let frames = AsyncStream<DisplayLinkTime>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let previous = lock.withLock {
+            defer {
+                continuation = frames.continuation
+                elapsed = 0
+            }
+            return continuation
         }
+        previous?.finish()
+        return frames.stream
     }
     var preferredFramesPerSecond = DisplayLinkChoreographer.preferredFramesPerSecond {
         didSet {
@@ -115,19 +124,24 @@ final class DisplayLinkChoreographer: NSObject {
         }
     }
     private(set) var isRunning = false
-    private var displayLink: DisplayLink? {
-        didSet {
-            oldValue?.invalidate()
-            displayLink?.preferredFramesPerSecond = preferredFramesPerSecond
-            displayLink?.isPaused = false
-            displayLink?.add(to: .main, forMode: .common)
-        }
-    }
-    private var continutation: AsyncStream<DisplayLinkTime>.Continuation?
+    // CVDisplayLink can publish from a different thread than the subscriber.
+    private let lock = NSLock()
+    private var displayLink: DisplayLink?
+    private var continuation: AsyncStream<DisplayLinkTime>.Continuation?
+    private var elapsed: TimeInterval = 0
 
     @objc
     private func update(displayLink: DisplayLink) {
-        continutation?.yield(.init(timestamp: displayLink.timestamp, targetTimestamp: displayLink.targetTimestamp))
+        update(timestamp: displayLink.timestamp, targetTimestamp: displayLink.targetTimestamp, from: displayLink)
+    }
+
+    func update(timestamp: TimeInterval, targetTimestamp: TimeInterval, from source: DisplayLink? = nil) {
+        lock.withLock {
+            // A callback already in flight at stop must not advance the next run.
+            guard source === displayLink else { return }
+            continuation?.yield(.init(timestamp: timestamp, targetTimestamp: targetTimestamp, elapsed: elapsed))
+            elapsed += targetTimestamp - timestamp
+        }
     }
 }
 
@@ -136,7 +150,11 @@ extension DisplayLinkChoreographer: Runner {
         guard !isRunning else {
             return
         }
-        displayLink = DisplayLink(target: self, selector: #selector(self.update(displayLink:)))
+        let link = DisplayLink(target: self, selector: #selector(self.update(displayLink:)))
+        lock.withLock { displayLink = link }
+        link.preferredFramesPerSecond = preferredFramesPerSecond
+        link.isPaused = false
+        link.add(to: .main, forMode: .common)
         isRunning = true
     }
 
@@ -145,7 +163,14 @@ extension DisplayLinkChoreographer: Runner {
             return
         }
         isRunning = false
-        displayLink = nil
-        continutation?.finish()
+        let (link, previous) = lock.withLock {
+            defer {
+                displayLink = nil
+                continuation = nil
+            }
+            return (displayLink, continuation)
+        }
+        link?.invalidate()
+        previous?.finish()
     }
 }
