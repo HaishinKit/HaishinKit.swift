@@ -8,7 +8,12 @@ import UIKit
 final class VideoToolboxCodec {
     private var registeredCodec: VideoCodecType?
     private var registeredOperation: VideoCodecOperation?
-    init() {}
+    typealias SessionFactory = (VTSessionMode, VideoToolboxCodec) throws -> any VTSessionConvertible
+    private let makeSession: SessionFactory
+
+    init(makeSession: @escaping SessionFactory = { try $0.makeSession($1) }) {
+        self.makeSession = makeSession
+    }
     deinit { session?.invalidate() }
 
     private let pendingLifecycleInvalidation = PendingVideoToolboxInvalidation()
@@ -60,11 +65,7 @@ final class VideoToolboxCodec {
             guard isCompressed || sampleBuffer.imageBuffer != nil else { return }
             inputFormat = sampleBuffer.formatDescription
             if invalidateSession {
-                if isCompressed {
-                    session = try VTSessionMode.decompression.makeSession(self)
-                } else {
-                    session = try VTSessionMode.compression.makeSession(self)
-                }
+                session = try makeSession(isCompressed ? .decompression : .compression, self)
             }
             guard let session, let output = currentOutput else {
                 return
@@ -75,11 +76,25 @@ final class VideoToolboxCodec {
                 let time = sampleBuffer.presentationTimeStamp
                 guard startedAt <= time,
                       fpsController.shouldEncode(time, minimumInterval: settings.frameInterval) else { return }
-                try session.convert(sampleBuffer, output: output)
+                try encode(sampleBuffer, using: session, output: output)
                 if isRunning { fpsController.didSubmit(time) }
             }
         } catch {
             logger.warn(error)
+        }
+    }
+
+    private func encode(_ sampleBuffer: CMSampleBuffer, using session: any VTSessionConvertible, output: @escaping VideoCodecOutputHandler) throws {
+        do {
+            try session.convert(sampleBuffer, output: output)
+        } catch let error as VTSessionError {
+            // A codec service restart can invalidate the encoder without a media services notification.
+            if case .failedToConvert(let status) = error,
+               status == kVTVideoEncoderMalfunctionErr || status == kVTInvalidSessionErr {
+                self.session = nil
+                invalidateSession = true
+            }
+            throw error
         }
     }
 
@@ -198,8 +213,14 @@ extension VideoToolboxCodec: Runner {
 }
 
 extension VideoToolboxCodec: VideoCodecConvertible {
-    convenience init(codec: VideoCodecType, operation: VideoCodecOperation, configuration: VideoCodecConfiguration, initialSession: (any VTSessionConvertible)? = nil) throws {
-        self.init()
+    convenience init(
+        codec: VideoCodecType,
+        operation: VideoCodecOperation,
+        configuration: VideoCodecConfiguration,
+        initialSession: (any VTSessionConvertible)? = nil,
+        makeSession: @escaping SessionFactory = { try $0.makeSession($1) }
+    ) throws {
+        self.init(makeSession: makeSession)
         registeredCodec = codec
         registeredOperation = operation
         if operation == .encode { try update(configuration) }
@@ -268,10 +289,14 @@ extension VideoToolboxCodec: VideoCodecConvertible {
         if !isRunning { startRunning() }
         inputFormat = format
         if invalidateSession {
-            session = try (registeredOperation == .encode ? VTSessionMode.compression : .decompression).makeSession(self)
+            session = try makeSession(registeredOperation == .encode ? .compression : .decompression, self)
         }
         guard let session else { throw VideoCodecError.invalidState }
-        try session.convert(sampleBuffer, output: output)
+        if registeredOperation == .encode {
+            try encode(sampleBuffer, using: session, output: output)
+        } else {
+            try session.convert(sampleBuffer, output: output)
+        }
     }
 
     func finish(output: VideoCodecOutputHandler) throws {
