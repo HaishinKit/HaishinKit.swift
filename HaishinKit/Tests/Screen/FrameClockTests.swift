@@ -4,6 +4,61 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct FrameClockTests {
+    @Test(arguments: [24.0, 30, 50, 60, 120])
+    func cameraWaitPreservesTheOutputTimeline(fps: Double) throws {
+        let duration = try #require(FrameClock.frameDuration(fps))
+        var clock = FrameClock(duration: duration, now: 10)
+        for index in -8...0 {
+            let arrival = 10 + Double(index) * duration.seconds
+            clock.observe(capture: arrival - 0.025, arrival: arrival, isCamera: true)
+            if index < 0 {
+                #expect(clock.cameraWait(at: arrival) == nil)
+            }
+        }
+        let tick = clock.deadline
+        let first = clock.advance(at: tick)
+        #expect(clock.cameraWait(at: tick) == min(0.005, duration.seconds / 4))
+        #expect(clock.cameraWait(at: clock.deadline - 0.001) == nil)
+        let next = clock.deadline
+        #expect(clock.advance(at: next) == first + duration)
+        #expect(clock.cameraWait(at: next) == nil)
+        clock.resetInput()
+        #expect(clock.cameraWait(at: tick) == nil)
+    }
+
+    @Test func onlyMatchingLiveCameraInputEnablesWaiting() throws {
+        let duration = try #require(FrameClock.frameDuration(30))
+        for (rate, camera) in [(50.0, true), (24.0, true), (30.0, false), (30.0, true)] {
+            var clock = FrameClock(duration: duration, now: 10)
+            for index in -10...0 {
+                let arrival = 10 + Double(index) / rate
+                clock.observe(capture: arrival - 0.02, arrival: arrival, isCamera: camera)
+            }
+            let tick = clock.deadline
+            _ = clock.advance(at: tick)
+            #expect((clock.cameraWait(at: tick) != nil) == (camera && rate == 30))
+            var switched = clock
+            switched.observe(capture: tick - 0.02, arrival: tick)
+            #expect(switched.cameraWait(at: tick) == nil)
+            clock.observe(capture: .nan, arrival: tick, isCamera: true)
+            #expect(clock.cameraWait(at: tick) == nil)
+        }
+    }
+
+    @ScreenActor
+    @Test func mainInputWakesTheCurrentWaitOnly() async {
+        let gate = FrameClock.CameraGate()
+        let clock = CMClock.hostTimeClock
+        let start = clock.time.seconds
+        let input = Task { @ScreenActor in gate.resumeMainInput() }
+        await gate.waitForMainInput(for: 5)
+        await input.value
+        #expect(clock.time.seconds - start < 2)
+        let next = clock.time.seconds
+        await gate.waitForMainInput(for: 0.005)
+        #expect(clock.time.seconds - next >= 0.004)
+    }
+
     @ScreenActor
     @Test func onlyRecentCameraInputKeepsBackgroundCompositionActive() {
         let gate = FrameClock.CameraGate()

@@ -95,6 +95,9 @@ public final class Screen: ScreenObjectContainerConvertible {
     private(set) var videoTrackScreenObject = VideoScreenObject()
     private var videoModeGeneration: UInt64?
     private var pendingCapture: (track: UInt8, time: CMTime)?
+    var hasPendingMainInput: Bool {
+        pendingCapture?.track == videoTrackScreenObject.track
+    }
     private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
     private let pixelBufferPool = PixelBufferPool()

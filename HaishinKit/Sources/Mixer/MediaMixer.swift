@@ -313,6 +313,7 @@ public final actor MediaMixer {
             guard !Task.isCancelled else { return }
             if screen.videoTrackScreenObject.track != settings.mainTrack {
                 frameClock?.resetInput()
+                cameraGate.resumeMainInput()
                 screen.videoTrackScreenObject.track = settings.mainTrack
             }
         }
@@ -386,6 +387,7 @@ public final actor MediaMixer {
         let synchronizationClock = session.synchronizationClock
         Task { @ScreenActor in
             frameClock?.resetInput()
+            cameraGate.resumeMainInput()
             screen.synchronizationClock = synchronizationClock
         }
         let errors = session.runtimeError
@@ -409,6 +411,7 @@ public final actor MediaMixer {
         session.stopRunning()
         Task { @ScreenActor in
             frameClock?.resetInput()
+            cameraGate.resumeMainInput()
             screen.synchronizationClock = nil
         }
     }
@@ -492,9 +495,13 @@ public final actor MediaMixer {
                 } catch {
                     return
                 }
-                guard !Task.isCancelled, let self,
-                      let time = frameClock?.advance(at: CMClock.hostTimeClock.time.seconds) else { return }
+                let now = CMClock.hostTimeClock.time.seconds
+                guard !Task.isCancelled, let self, let time = frameClock?.advance(at: now) else { return }
                 let outputs = renderOutputs.snapshot()
+                if !screen.hasPendingMainInput, let limit = frameClock?.cameraWait(at: now) {
+                    await gate.waitForMainInput(for: limit)
+                    guard !Task.isCancelled else { return }
+                }
                 guard let buffer = await screen.makeSampleBuffer(presentationTimeStamp: time, duration: duration) else { continue }
                 renderOutputs.forEachSelected(in: outputs) { output in
                     output.mixer(self, didOutput: buffer)
@@ -513,7 +520,8 @@ public final actor MediaMixer {
         screen.append(frame.track, buffer: frame.input, isMainTrack: isMainTrack)
         if isMainTrack {
             let capture = frame.input.presentationTimeStamp.convertTime(from: screen.synchronizationClock)
-            frameClock?.observe(capture: capture.seconds, arrival: CMClock.hostTimeClock.time.seconds)
+            frameClock?.observe(capture: capture.seconds, arrival: CMClock.hostTimeClock.time.seconds, isCamera: frame.cameraArrival != nil)
+            cameraGate.resumeMainInput()
         }
     }
 
