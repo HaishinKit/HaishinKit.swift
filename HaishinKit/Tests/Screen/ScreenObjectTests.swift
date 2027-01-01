@@ -6,7 +6,7 @@ import Testing
 
 @ScreenActor
 @Suite struct ScreenObjectTests {
-    @Test func screenHorizontalAlignmentRect() {
+    @Test func screenHorizontalAlignmentRect() async {
         let screen = Screen()
 
         let object1 = ScreenObject()
@@ -26,14 +26,14 @@ import Testing
         try? screen.addChild(object3)
 
         if let sampleBuffer = CMVideoSampleBufferFactory.makeSampleBuffer(width: 1600, height: 900) {
-            _ = screen.render(sampleBuffer)
+            _ = await screen.render(sampleBuffer)
         }
         #expect(object1.bounds == .init(origin: .zero, size: object1.size))
         #expect(object2.bounds == .init(x: 750, y: 0, width: 100, height: 100))
         #expect(object3.bounds == .init(x: 1500, y: 0, width: 100, height: 100))
     }
 
-    @Test func screenVerticalAlignmentRect() {
+    @Test func screenVerticalAlignmentRect() async {
         let screen = Screen()
 
         let object0 = ScreenObject()
@@ -58,7 +58,7 @@ import Testing
         try? screen.addChild(object3)
 
         if let sampleBuffer = CMVideoSampleBufferFactory.makeSampleBuffer(width: 1600, height: 900) {
-            _ = screen.render(sampleBuffer)
+            _ = await screen.render(sampleBuffer)
         }
         #expect(object0.bounds == .init(x: 0, y: 0, width: 1600, height: 900))
         #expect(object1.bounds == .init(x: 0, y: 0, width: object1.size.width, height: object1.size.height))
@@ -66,7 +66,7 @@ import Testing
         #expect(object3.bounds == .init(x: 0, y: 800, width: 100, height: 100))
     }
 
-    @Test func screenWithContainerTests() {
+    @Test func screenWithContainerTests() async {
         let screen = Screen()
 
         let container = ScreenObjectContainer()
@@ -87,7 +87,7 @@ import Testing
         try? screen.addChild(container)
 
         if let sampleBuffer = CMVideoSampleBufferFactory.makeSampleBuffer(width: 1600, height: 900) {
-            _ = screen.render(sampleBuffer)
+            _ = await screen.render(sampleBuffer)
         }
 
         #expect(object0.bounds == .init(x: 16, y: 16, width: 200, height: 100))

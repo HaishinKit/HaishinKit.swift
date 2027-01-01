@@ -41,11 +41,11 @@ public protocol MediaMixerOutput: AnyObject, Sendable {
 // The lock protects the list and each registration's lifetime. A new
 // registration of the same output must not receive a frame already in flight.
 final class RenderOutputs: @unchecked Sendable {
-    private final class Registration {
-        let output: any MediaMixerOutput
-        var active = true
+    final class Registration {
+        fileprivate let output: any MediaMixerOutput
+        fileprivate var active = true
 
-        init(_ output: any MediaMixerOutput) {
+        fileprivate init(_ output: any MediaMixerOutput) {
             self.output = output
         }
     }
@@ -64,8 +64,11 @@ final class RenderOutputs: @unchecked Sendable {
         }
     }
 
-    func forEachSelected(_ deliver: (any MediaMixerOutput) -> Void) {
-        let snapshot = lock.withLock { registrations }
+    func snapshot() -> [Registration] {
+        lock.withLock { registrations }
+    }
+
+    func forEachSelected(in snapshot: [Registration], _ deliver: (any MediaMixerOutput) -> Void) {
         for entry in snapshot {
             guard !Task.isCancelled else { return }
             // Both the getter and the callback can run application code.

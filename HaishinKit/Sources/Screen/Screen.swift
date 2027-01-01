@@ -20,8 +20,6 @@ public final class Screen: ScreenObjectContainerConvertible {
     /// The default screen size.
     public static let size = CGSize(width: 1280, height: 720)
 
-    private static let lockFlags = CVPixelBufferLockFlags(rawValue: 0)
-
     /// The total of child counts.
     public var childCounts: Int {
         return root.childCounts
@@ -100,6 +98,9 @@ public final class Screen: ScreenObjectContainerConvertible {
     private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
     private let pixelBufferPool = PixelBufferPool()
+    let renderQueue = DispatchQueue(label: "com.haishinkit.screen.render", qos: .userInitiated, autoreleaseFrequency: .workItem)
+    private var renderGeneration: UInt64 = 0
+    private var isRendering = false
     private var presentationTimeStamp: CMTime = .zero
 
     /// Creates a screen object.
@@ -146,12 +147,17 @@ public final class Screen: ScreenObjectContainerConvertible {
     }
 
     private func updatePixelBufferPool() {
+        renderGeneration &+= 1
         outputFormat = nil
         try? pixelBufferPool.setAttributes(dynamicRangeMode.makePixelBufferAttributes(size))
     }
 
-    func makeSampleBuffer(presentationTimeStamp: CMTime, duration: CMTime) -> CMSampleBuffer? {
-        defer { pendingCapture = nil }
+    func makeSampleBuffer(presentationTimeStamp: CMTime, duration: CMTime) async -> CMSampleBuffer? {
+        guard !isRendering, !Task.isCancelled else { return nil }
+        // Consume this capture before suspending. Input for the next layout can
+        // arrive while Core Image is still rendering the current frame.
+        let capture = pendingCapture
+        pendingCapture = nil
         guard self.presentationTimeStamp <= presentationTimeStamp else {
             return nil
         }
@@ -188,29 +194,31 @@ public final class Screen: ScreenObjectContainerConvertible {
         ) == noErr else {
             return nil
         }
-        if let sampleBuffer {
-            renderer.videoCapture = pendingCapture?.track == videoTrackScreenObject.track ? pendingCapture : nil
-            defer { renderer.videoCapture = nil }
-            return render(sampleBuffer)
-        } else {
-            return nil
-        }
+        guard let sampleBuffer else { return nil }
+        return await render(sampleBuffer, capture: capture)
     }
 
-    func render(_ sampleBuffer: CMSampleBuffer) -> CMSampleBuffer {
-        try? sampleBuffer.imageBuffer?.lockBaseAddress(Self.lockFlags)
-        defer {
-            try? sampleBuffer.imageBuffer?.unlockBaseAddress(Self.lockFlags)
-        }
+    func render(_ sampleBuffer: CMSampleBuffer, capture: (track: UInt8, time: CMTime)? = nil) async -> CMSampleBuffer? {
+        guard !isRendering, !Task.isCancelled, let pixelBuffer = sampleBuffer.imageBuffer else { return nil }
+        isRendering = true
+        defer { isRendering = false }
+        let generation = renderGeneration
+        let track = videoTrackScreenObject.track
+        let renderer = self.renderer
+        renderer.videoCapture = capture?.track == track ? capture : nil
         renderer.presentationTimeStamp = sampleBuffer.presentationTimeStamp
-        renderer.setTarget(sampleBuffer.imageBuffer)
+        renderer.setTarget(pixelBuffer)
         if let dimensions = sampleBuffer.formatDescription?.dimensions {
             root.size = dimensions.size
         }
         delegate?.screen(self, willLayout: sampleBuffer.presentationTimeStamp)
         root.layout(renderer)
         root.draw(renderer)
-        renderer.render()
+        renderer.videoCapture = nil
+        guard await renderer.render(to: pixelBuffer, on: renderQueue),
+              !Task.isCancelled, generation == renderGeneration, track == videoTrackScreenObject.track else {
+            return nil
+        }
         return sampleBuffer
     }
 
@@ -227,6 +235,7 @@ public final class Screen: ScreenObjectContainerConvertible {
     }
 
     func reset() {
+        renderGeneration &+= 1
         videoModeGeneration = nil
         pendingCapture = nil
         presentationTimeStamp = .zero
