@@ -5,6 +5,68 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct MediaMixerInputTests {
+    @Test func applicationStateTracksSetupAndRestartsBeforeTheConsumerRuns() async {
+        let center = NotificationCenter()
+        let background = Notification.Name("background")
+        let foreground = Notification.Name("foreground")
+        let state = MixerApplicationState(center: center, background: background, foreground: foreground)
+        #expect(!state.isInBackground)
+        center.post(name: background, object: nil)
+        #expect(state.isInBackground)
+        var changes = state.changes.makeAsyncIterator()
+        _ = await changes.next()
+        center.post(name: foreground, object: nil)
+        center.post(name: background, object: nil)
+        center.post(name: foreground, object: nil)
+        #expect(!state.isInBackground)
+        _ = await changes.next()
+        #expect(!state.isInBackground)
+    }
+
+    @Test(arguments: [false, true])
+    func removingAnOutputDuringDeliveryInvalidatesTheCurrentFrame(readd: Bool) {
+        let outputs = RenderOutputs()
+        let first = Output()
+        let second = Output()
+        let source = Output(videoTrackId: 0)
+        outputs.add(first)
+        outputs.add(second)
+        outputs.add(source)
+        var received: [ObjectIdentifier] = []
+        outputs.forEachSelected { output in
+            received.append(ObjectIdentifier(output))
+            if output === first {
+                outputs.remove(second)
+                if readd { outputs.add(second) }
+            }
+        }
+        #expect(received == [ObjectIdentifier(first)])
+        received.removeAll()
+        outputs.forEachSelected { received.append(ObjectIdentifier($0)) }
+        #expect(received == (readd ? [first, second] : [first]).map(ObjectIdentifier.init))
+    }
+
+    @ScreenActor
+    @Test func passthroughFollowsTheLastOffscreenDelivery() async throws {
+        let mixer = MediaMixer(captureSessionMode: .manual)
+        mixer.screen.size = .init(width: 32, height: 32)
+        let output = Output()
+        let input = try makeImage(1)
+        await mixer.addOutput(output)
+        await mixer.setVideoMixerSettings(.init(mode: .offscreen))
+        await mixer.startRunning()
+        var frames = output.video.stream.makeAsyncIterator()
+        _ = try #require(await frames.next())
+        await mixer.setVideoMixerSettings(.init(mode: .passthrough))
+        mixer.append(input)
+        while let sample = await frames.next() {
+            if sample === input { break }
+        }
+        await mixer.stopRunning()
+        output.video.continuation.finish()
+        #expect(await frames.next() == nil)
+    }
+
     @Test func manualVideoKeepsInputOrderAndStorageAcrossRestarts() async throws {
         let mixer = MediaMixer(captureSessionMode: .manual)
         let output = Output()
@@ -32,13 +94,20 @@ struct MediaMixerInputTests {
         let audio = AudioMixerInput(multiTrack: false)
         let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
         let sample = try #require(pcm.makeSampleBuffer(AVAudioTime(sampleTime: 1024, atRate: 48_000)))
-        video.start { $0.start { _ in } }
+        let frames = AsyncStream<VideoMixer.Frame>.makeStream()
+        video.start { $0.start { frame in frames.continuation.yield(frame) } }
         audio.start { $0.start { _ in } }
         defer {
             video.finish()
             audio.finish()
         }
         video.queue.sync { video.append(0, buffer: image) }
+        video.queue.sync { video.capture(0, sampleBuffer: image, cameraArrival: 10) }
+        var input = frames.stream.makeAsyncIterator()
+        let manual = try #require(await input.next())
+        #expect(manual.input === image)
+        #expect(manual.cameraArrival == nil)
+        #expect(await input.next()?.cameraArrival == 10)
         audio.queue.sync {
             audio.append(0, buffer: pcm, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
             audio.append(0, buffer: sample)

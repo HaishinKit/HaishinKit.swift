@@ -10,11 +10,14 @@ struct FpsController {
         guard time > lastPresentationTime else { return false }
         // A new epoch starts a new timeline. Durations only apply within an epoch.
         guard minimumInterval > 0, time.epoch == lastPresentationTime.epoch else { return true }
+        // Dividing by a decimal rate can round one ULP above the same
+        // rational duration (for example, 1 / 29.97 versus 100 / 2997).
+        let threshold = minimumInterval.nextDown
         let elapsed = time - lastPresentationTime
         if elapsed.hasBeenRounded, time.timescale != lastPresentationTime.timescale {
-            return Self.seconds(from: lastPresentationTime, to: time) >= minimumInterval
+            return Self.seconds(from: lastPresentationTime, to: time) >= threshold
         }
-        return elapsed.seconds >= minimumInterval
+        return elapsed.seconds >= threshold
     }
 
     /// Only advance after a successful submission to the same encoder.

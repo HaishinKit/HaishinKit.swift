@@ -9,6 +9,9 @@ final class VideoMixer: @unchecked Sendable {
         let track: UInt8
         let isMainTrack: Bool
         let isOffscreen: Bool
+        // Only the AVCapture delegate supplies an arrival time. A manual
+        // append may have identical timestamps and even use the same queue.
+        let cameraArrival: TimeInterval?
         let input: CMSampleBuffer
         let output: CMSampleBuffer?
     }
@@ -77,7 +80,7 @@ final class VideoMixer: @unchecked Sendable {
         }
     }
 
-    func capture(_ track: UInt8, sampleBuffer: CMSampleBuffer) {
+    func capture(_ track: UInt8, sampleBuffer: CMSampleBuffer, cameraArrival: TimeInterval? = nil) {
         dispatchPrecondition(condition: .onQueue(queue))
         guard let output, sampleBuffer.isValid else { return }
         // Publish this frame before a release callback can enqueue its successor.
@@ -97,6 +100,6 @@ final class VideoMixer: @unchecked Sendable {
             }
         }
         output.append(Frame(modeGeneration: modeGeneration, track: track, isMainTrack: main,
-                            isOffscreen: offscreen, input: sampleBuffer, output: mixed))
+                            isOffscreen: offscreen, cameraArrival: cameraArrival, input: sampleBuffer, output: mixed))
     }
 }

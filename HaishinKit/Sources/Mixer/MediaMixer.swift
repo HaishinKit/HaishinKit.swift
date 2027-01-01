@@ -14,6 +14,8 @@ public final actor MediaMixer {
         case failedToAttach(_ error: any Swift.Error)
         /// The mixer missing a device of track.
         case deviceNotFound
+        /// The requested rate cannot be expressed as a positive frame duration.
+        case invalidFrameRate
     }
 
     /// An enumeration defines the capture session mode used for video/audio input.
@@ -104,7 +106,8 @@ public final actor MediaMixer {
         videoInput.inputFormats
     }
 
-    /// The output frame rate.
+    /// The requested frame rate in frames per second. Defaults to 30.
+    /// Offscreen composition runs independently of the display refresh rate.
     public private(set) var frameRate = MediaMixer.defaultFrameRate
 
     /// The AVCaptureSession is in a running state or not.
@@ -129,8 +132,23 @@ public final actor MediaMixer {
     public private(set) var isRunning = false
 
     private var outputs: [any MediaMixerOutput] = []
-    private var subscriptions: [Task<Void, Never>] = []
+    private nonisolated let renderOutputs = RenderOutputs()
+    #if os(iOS) || os(tvOS) || os(visionOS)
+    private let applicationState = MixerApplicationState(
+        background: UIApplication.didEnterBackgroundNotification,
+        foreground: UIApplication.willEnterForegroundNotification
+    )
+    private var applicationUpdates: Task<Void, Never>?
+    #endif
+    private var audioInterruption: Task<Void, Never>?
     private var isInBackground = false
+    private var backgroundUpdate: Task<Void, Never>?
+    private var allowsBackgroundCapture: Bool {
+        if #available(tvOS 17.0, *) {
+            return session.isMultitaskingCameraAccessEnabled
+        }
+        return false
+    }
     private var renderingTask: Task<Void, Never>?
     private var videoModeGeneration: UInt64 = 0
     private var screenReset: Task<Void, Never>?
@@ -142,7 +160,9 @@ public final actor MediaMixer {
     private lazy var videoIO = VideoCaptureUnit(session, input: videoInput)
     private lazy var session: (any CaptureSessionConvertible) = captureSessionMode.makeSession()
     @ScreenActor
-    private lazy var displayLink = DisplayLinkChoreographer()
+    private var frameClock: FrameClock?
+    @ScreenActor
+    private lazy var cameraGate = FrameClock.CameraGate()
 
     /// Creates a new instance.
     ///
@@ -156,6 +176,13 @@ public final actor MediaMixer {
         audioInput = AudioMixerInput(multiTrack: multiTrackAudioMixingEnabled)
         self.captureSessionMode = captureSessionMode
         self.isMultiTrackAudioMixingEnabled = multiTrackAudioMixingEnabled
+    }
+
+    deinit {
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        applicationUpdates?.cancel()
+        #endif
+        renderingTask?.cancel()
     }
 
     /// Attaches a video device.
@@ -284,30 +311,42 @@ public final actor MediaMixer {
         screenTrackUpdate?.cancel()
         screenTrackUpdate = Task { @ScreenActor in
             guard !Task.isCancelled else { return }
-            screen.videoTrackScreenObject.track = settings.mainTrack
+            if screen.videoTrackScreenObject.track != settings.mainTrack {
+                frameClock?.resetInput()
+                screen.videoTrackScreenObject.track = settings.mainTrack
+            }
         }
     }
 
     /// Sets the output frame rate of the mixer.
     ///
-    /// This is distinct from the camera capture rate, which can be configured separately as shown below.
+    /// Foreground offscreen composition continues without a camera. Frames have a fixed
+    /// duration and a slow render skips missed intervals. Configure the capture
+    /// rate separately for this mode. Passthrough applies the rate to the first
+    /// attached camera and preserves the input timestamps.
     /// ```swift
     /// try? await mixer.configuration(video: 0) { video in
     ///     try? video.setFrameRate(fps)
     /// }
     /// ```
+    /// - Parameter frameRate: A finite, positive rate in frames per second.
+    ///   Offscreen composition preserves common NTSC fractions and rounds other
+    ///   rates down to six decimal places. Integer rates up to 2147 fps are
+    ///   representable. Actual throughput depends on the device and render cost.
+    /// - Throws: ``Error/invalidFrameRate`` for an invalid rate, or a camera configuration error in passthrough mode.
     public func setFrameRate(_ frameRate: Float64) throws {
-        switch videoMixerSettings.mode {
-        case .passthrough:
-            if #available(tvOS 17.0, *) {
-                try videoIO.devices.first?.value.setFrameRate(frameRate)
-            }
-        case .offscreen:
-            Task { @ScreenActor in
-                displayLink.preferredFramesPerSecond = Int(frameRate)
-            }
+        guard FrameClock.frameDuration(frameRate) != nil else {
+            throw Error.invalidFrameRate
         }
+        let mode = videoMixerSettings.mode
+        if mode == .passthrough, #available(tvOS 17.0, *) {
+            try videoIO.devices.first?.value.setFrameRate(frameRate)
+        }
+        guard self.frameRate != frameRate else { return }
         self.frameRate = frameRate
+        if mode == .offscreen {
+            setVideoRenderingMode(mode, preserveTimeline: true)
+        }
     }
 
     /// Sets the dynamic range mode.
@@ -346,6 +385,7 @@ public final actor MediaMixer {
         session.startRunning()
         let synchronizationClock = session.synchronizationClock
         Task { @ScreenActor in
+            frameClock?.resetInput()
             screen.synchronizationClock = synchronizationClock
         }
         let errors = session.runtimeError
@@ -368,6 +408,7 @@ public final actor MediaMixer {
         }
         session.stopRunning()
         Task { @ScreenActor in
+            frameClock?.resetInput()
             screen.synchronizationClock = nil
         }
     }
@@ -406,38 +447,61 @@ public final actor MediaMixer {
             return
         }
         outputs.append(output)
+        renderOutputs.add(output)
     }
 
     /// Removes an output observer.
+    ///
+    /// Removing an output invalidates its pending offscreen notifications.
+    /// A delivery already in progress can finish after this method returns.
+    /// Adding the same output again creates a new registration.
+    /// - Parameter output: The observer to remove. Removing an unregistered observer has no effect.
     public func removeOutput(_ output: some MediaMixerOutput) {
         if let index = outputs.firstIndex(where: { $0 === output }) {
+            renderOutputs.remove(output)
             outputs.remove(at: index)
         }
     }
 
-    private func setVideoRenderingMode(_ mode: VideoMixerSettings.Mode) {
+    private func setVideoRenderingMode(_ mode: VideoMixerSettings.Mode, preserveTimeline: Bool = false) {
         guard isRunning else { return }
         renderingTask?.cancel()
-        let preferredRate = Int(frameRate)
+        renderingTask = nil
+        guard mode == .offscreen, !isInBackground || allowsBackgroundCapture,
+              let duration = FrameClock.frameDuration(frameRate) else { return }
         let generation = videoModeGeneration
+        let update = backgroundUpdate
         renderingTask = Task { @ScreenActor [weak self] in
-            guard !Task.isCancelled, let displayLink = self?.displayLink else { return }
-            displayLink.stopRunning()
-            guard mode == .offscreen, self?.screen.prepareVideo(generation: generation) == true else { return }
-            displayLink.preferredFramesPerSecond = preferredRate
-            let frames = displayLink.updateFrames
-            displayLink.startRunning()
-            for await update in frames {
-                guard !Task.isCancelled, let self else { return }
-                guard let buffer = screen.makeSampleBuffer(update) else { continue }
-                await deliverRenderedVideo(buffer)
+            await update?.value
+            guard !Task.isCancelled, let screen = self?.screen, let gate = self?.cameraGate,
+                  screen.prepareVideo(generation: generation) else { return }
+            self?.frameClock = FrameClock(
+                duration: duration,
+                now: CMClock.hostTimeClock.time.seconds,
+                previous: preserveTimeline ? self?.frameClock : nil
+            )
+            while !Task.isCancelled, let deadline = self?.frameClock?.deadline {
+                do {
+                    try await FrameClock.sleep(until: deadline)
+                    if gate.requiresCamera {
+                        await gate.waitForCamera()
+                    }
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self,
+                      let time = frameClock?.advance(at: CMClock.hostTimeClock.time.seconds) else { return }
+                guard let buffer = screen.makeSampleBuffer(presentationTimeStamp: time, duration: duration) else { continue }
+                deliverRenderedVideo(buffer)
             }
         }
     }
 
+    // Reconfiguring AVCaptureSession can hold the mixer actor for hundreds
+    // of milliseconds. Keep ordered offscreen delivery on the render task.
+    @ScreenActor
     private func deliverRenderedVideo(_ sample: CMSampleBuffer) {
-        for output in outputs where output.videoTrackId == .max {
-            guard !Task.isCancelled else { return }
+        renderOutputs.forEachSelected { output in
             output.mixer(self, didOutput: sample)
         }
     }
@@ -445,19 +509,27 @@ public final actor MediaMixer {
     @ScreenActor
     private func appendToScreen(_ frame: VideoMixer.Frame) {
         guard !Task.isCancelled, screen.prepareVideo(generation: frame.modeGeneration) else { return }
-        screen.append(frame.track, buffer: frame.input)
-        if frame.isMainTrack {
-            screen.setVideoCaptureLatency(frame.input.presentationTimeStamp, track: frame.track)
+        if let arrival = frame.cameraArrival {
+            cameraGate.observe(arrival: arrival, duration: frame.input.duration)
+        }
+        let isMainTrack = frame.isMainTrack && frame.track == screen.videoTrackScreenObject.track
+        screen.append(frame.track, buffer: frame.input, isMainTrack: isMainTrack)
+        if isMainTrack {
+            let capture = frame.input.presentationTimeStamp.convertTime(from: screen.synchronizationClock)
+            frameClock?.observe(capture: capture.seconds, arrival: CMClock.hostTimeClock.time.seconds)
         }
     }
 
     private func deliver(_ frame: VideoMixer.Frame) async {
         guard !Task.isCancelled else { return }
-        if frame.isOffscreen {
-            await screenTrackUpdate?.value
-            if frame.modeGeneration == videoModeGeneration {
-                await appendToScreen(frame)
-            }
+        // The track update runs on ScreenActor after any in-flight render
+        // callback. Cross that boundary once before sending a new mode's video.
+        if frame.modeGeneration == videoModeGeneration, let update = screenTrackUpdate {
+            await update.value
+            if screenTrackUpdate == update { screenTrackUpdate = nil }
+        }
+        if frame.isOffscreen, frame.modeGeneration == videoModeGeneration {
+            await appendToScreen(frame)
         }
         for output in outputs {
             guard !Task.isCancelled else { return }
@@ -480,9 +552,35 @@ public final actor MediaMixer {
     }
 
     #if os(iOS) || os(tvOS) || os(visionOS)
-    private func setInBackground(_ isInBackground: Bool) {
+    // Read the latest state before starting the render task, including changes
+    // during asynchronous setup and between runs.
+    private func observeApplicationState() {
+        if applicationUpdates == nil {
+            let changes = applicationState.changes
+            applicationUpdates = Task { [weak self] in
+                for await _ in changes {
+                    guard !Task.isCancelled else { return }
+                    await self?.updateApplicationState()
+                }
+            }
+        }
+        updateApplicationState()
+    }
+
+    private func updateApplicationState() {
+        let isInBackground = applicationState.isInBackground
+        guard self.isInBackground != isInBackground else { return }
         self.isInBackground = isInBackground
-        guard #available(tvOS 17.0, *), !session.isMultitaskingCameraAccessEnabled else {
+        backgroundUpdate?.cancel()
+        backgroundUpdate = Task { @ScreenActor in
+            guard !Task.isCancelled else { return }
+            cameraGate.requiresCamera = isInBackground
+        }
+        let multitasking = allowsBackgroundCapture
+        if isRunning && (!multitasking || renderingTask == nil) {
+            setVideoRenderingMode(videoMixerSettings.mode)
+        }
+        guard #available(tvOS 17.0, *), !multitasking, isRunning || session.isRunning else {
             return
         }
         if isInBackground {
@@ -564,12 +662,21 @@ extension MediaMixer: AsyncRunner {
     // MARK: AsyncRunner
     /// Starts mixing and installs the audio and video consumers before returning.
     /// Calling this method again while running has no effect.
+    ///
+    /// In the background, offscreen rendering requires multitasking camera
+    /// access and recent capture callbacks. Manual input alone does not keep it
+    /// active. The system controls camera, GPU and background execution access.
+    /// On UIKit platforms, create the mixer in the foreground. The mixer tracks
+    /// transitions from initialization and cannot detect an earlier background entry.
     public func startRunning() async {
         while let reset = screenReset {
             await reset.value
             if screenReset == reset { screenReset = nil }
         }
         guard !isRunning else { return }
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        observeApplicationState()
+        #endif
         isRunning = true
         videoInput.start { queue in
             queue.startBatched(on: self) { mixer, frame in
@@ -581,34 +688,29 @@ extension MediaMixer: AsyncRunner {
                 mixer.deliver(frame)
             }
         }
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        if #available(tvOS 17.0, *) {
+            if isInBackground && !allowsBackgroundCapture {
+                videoIO.suspend()
+            } else if videoIO.isSuspended {
+                videoIO.resume()
+            }
+        }
+        #endif
         setVideoRenderingMode(videoMixerSettings.mode)
         if #available(tvOS 17.0, *) {
             startCapturing()
         }
         #if os(iOS) || os(tvOS) || os(visionOS)
-        subscriptions.append(Task {
-            for await _ in NotificationCenter.default.notifications(
-                named: UIApplication.didEnterBackgroundNotification
-            ) {
-                setInBackground(true)
-            }
-        })
-        subscriptions.append(Task {
-            for await _ in NotificationCenter.default.notifications(
-                named: UIApplication.willEnterForegroundNotification
-            ) {
-                setInBackground(false)
-            }
-        })
         if #available(tvOS 17.0, *) {
-            subscriptions.append(Task {
+            audioInterruption = Task {
                 for await notification in NotificationCenter.default.notifications(
                     named: AVAudioSession.interruptionNotification,
                     object: AVAudioSession.sharedInstance()
                 ) {
                     didAudioSessionInterruption(notification)
                 }
-            })
+            }
         }
         #endif
     }
@@ -623,19 +725,57 @@ extension MediaMixer: AsyncRunner {
         isRunning = false
         renderingTask?.cancel()
         renderingTask = nil
-        subscriptions.forEach { $0.cancel() }
-        subscriptions.removeAll()
+        audioInterruption?.cancel()
+        audioInterruption = nil
         audioInput.finish()
         videoInput.finish()
         if #available(tvOS 17.0, *) {
             stopCapturing()
         }
         let reset = Task { @ScreenActor in
-            displayLink.stopRunning()
+            frameClock = nil
+            cameraGate.reset()
             screen.reset()
         }
         screenReset = reset
         await reset.value
         if screenReset == reset { screenReset = nil }
+    }
+}
+
+// Notifications are delivered synchronously. Capture state even before the
+// first start, without accessing UIApplication.shared in a broadcast extension.
+final class MixerApplicationState: NSObject {
+    private let lock = NSLock()
+    private var background = false
+    private let events = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    private let center: NotificationCenter
+
+    var isInBackground: Bool { lock.withLock { background } }
+    var changes: AsyncStream<Void> { events.stream }
+
+    init(center: NotificationCenter = .default, background: Notification.Name, foreground: Notification.Name) {
+        self.center = center
+        super.init()
+        center.addObserver(self, selector: #selector(enterBackground), name: background, object: nil)
+        center.addObserver(self, selector: #selector(enterForeground), name: foreground, object: nil)
+    }
+
+    deinit {
+        center.removeObserver(self)
+        events.continuation.finish()
+    }
+
+    @objc private func enterBackground(_ notification: Notification) {
+        update(true)
+    }
+
+    @objc private func enterForeground(_ notification: Notification) {
+        update(false)
+    }
+
+    private func update(_ value: Bool) {
+        lock.withLock { background = value }
+        events.continuation.yield()
     }
 }

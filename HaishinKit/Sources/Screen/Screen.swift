@@ -21,7 +21,6 @@ public final class Screen: ScreenObjectContainerConvertible {
     public static let size = CGSize(width: 1280, height: 720)
 
     private static let lockFlags = CVPixelBufferLockFlags(rawValue: 0)
-    private static let preferredTimescale: CMTimeScale = 1000000000
 
     /// The total of child counts.
     public var childCounts: Int {
@@ -95,11 +94,9 @@ public final class Screen: ScreenObjectContainerConvertible {
             objects.forEach { $0.invalidateLayout() }
         }
     }
-    private(set) var targetTimestamp: TimeInterval = 0.0
     private(set) var videoTrackScreenObject = VideoScreenObject()
     private var videoModeGeneration: UInt64?
-    private var videoCaptureLatency: TimeInterval = 0.0
-    private var pendingCapture: (track: UInt8, time: CMTime, hostTime: TimeInterval)?
+    private var pendingCapture: (track: UInt8, time: CMTime)?
     private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
     private let pixelBufferPool = PixelBufferPool()
@@ -137,7 +134,11 @@ public final class Screen: ScreenObjectContainerConvertible {
         return root.findById(id)
     }
 
-    func append(_ track: UInt8, buffer: CMSampleBuffer) {
+    func append(_ track: UInt8, buffer: CMSampleBuffer, isMainTrack: Bool = false) {
+        // Only the next layout may use this track's exact input time for selection.
+        if isMainTrack, buffer.presentationTimeStamp.isNumeric {
+            pendingCapture = (track, buffer.presentationTimeStamp)
+        }
         let screens: [VideoScreenObject] = root.getScreenObjects()
         for screen in screens where screen.track == track {
             screen.enqueue(buffer)
@@ -149,16 +150,10 @@ public final class Screen: ScreenObjectContainerConvertible {
         try? pixelBufferPool.setAttributes(dynamicRangeMode.makePixelBufferAttributes(size))
     }
 
-    func makeSampleBuffer(_ updateFrame: DisplayLinkTime) -> CMSampleBuffer? {
-        defer {
-            targetTimestamp = updateFrame.targetTimestamp
-            pendingCapture = nil
-        }
-        if let pendingCapture {
-            // The preceding display tick may have been replaced before layout.
-            // Using the last rendered target would add the skipped time to the PTS.
-            let target = updateFrame.previousTargetTimestamp ?? targetTimestamp
-            videoCaptureLatency = ceil((target - pendingCapture.hostTime) * 10000) / 10000
+    func makeSampleBuffer(presentationTimeStamp: CMTime, duration: CMTime) -> CMSampleBuffer? {
+        defer { pendingCapture = nil }
+        guard self.presentationTimeStamp <= presentationTimeStamp else {
+            return nil
         }
         guard let pixelBuffer = try? pixelBufferPool.makePixelBuffer() else {
             return nil
@@ -177,13 +172,9 @@ public final class Screen: ScreenObjectContainerConvertible {
         if let dictionary = CVBufferCopyAttachments(pixelBuffer, .shouldNotPropagate) {
             CVBufferSetAttachments(pixelBuffer, dictionary, .shouldPropagate)
         }
-        let presentationTimeStamp = CMTime(seconds: updateFrame.timestamp - videoCaptureLatency, preferredTimescale: Self.preferredTimescale)
-        guard self.presentationTimeStamp <= presentationTimeStamp else {
-            return nil
-        }
         self.presentationTimeStamp = presentationTimeStamp
         var timingInfo = CMSampleTimingInfo(
-            duration: CMTime(seconds: updateFrame.targetTimestamp - updateFrame.timestamp, preferredTimescale: Self.preferredTimescale),
+            duration: duration,
             presentationTimeStamp: presentationTimeStamp,
             decodeTimeStamp: .invalid
         )
@@ -198,7 +189,7 @@ public final class Screen: ScreenObjectContainerConvertible {
             return nil
         }
         if let sampleBuffer {
-            renderer.videoCapture = pendingCapture.map { ($0.track, $0.time) }
+            renderer.videoCapture = pendingCapture?.track == videoTrackScreenObject.track ? pendingCapture : nil
             defer { renderer.videoCapture = nil }
             return render(sampleBuffer)
         } else {
@@ -223,17 +214,6 @@ public final class Screen: ScreenObjectContainerConvertible {
         return sampleBuffer
     }
 
-    func setVideoCaptureLatency(_ presentationTimeStamp: CMTime, track: UInt8 = 0) {
-        guard 0 < targetTimestamp, presentationTimeStamp.isNumeric else {
-            return
-        }
-        let hostPresentationTimeStamp = presentationTimeStamp.convertTime(from: synchronizationClock)
-        guard hostPresentationTimeStamp.isNumeric else { return }
-        // Rounding the latency can put the composite PTS just before this
-        // input. Keep its exact capture-clock time for the next layout only.
-        pendingCapture = (track, presentationTimeStamp, hostPresentationTimeStamp.seconds)
-    }
-
     // Rendering and the first queued frame can reach ScreenActor in either order.
     // Preserve preloaded frames on first use and reject late work from an old mode.
     func prepareVideo(generation: UInt64) -> Bool {
@@ -248,9 +228,6 @@ public final class Screen: ScreenObjectContainerConvertible {
 
     func reset() {
         videoModeGeneration = nil
-        // Capture may resume before the first display tick of the new run.
-        targetTimestamp = 0
-        videoCaptureLatency = 0
         pendingCapture = nil
         presentationTimeStamp = .zero
         let screens: [VideoScreenObject] = root.getScreenObjects()

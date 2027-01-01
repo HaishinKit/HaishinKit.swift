@@ -2,7 +2,8 @@ import AVFoundation
 
 /// Receives read-only media in delivery order for each track.
 ///
-/// Callbacks are synchronous. Return promptly and retain buffers as needed.
+/// Callbacks are synchronous. Offscreen video is delivered on the rendering
+/// task and may overlap audio delivery. Return promptly and retain buffers as needed.
 /// Other outputs can share their storage. Do not mutate or invalidate it.
 ///
 /// The mixer reads the selected track synchronously before each delivery.
@@ -35,6 +36,44 @@ public protocol MediaMixerOutput: AnyObject, Sendable {
     ///   - id: Use `UInt8.max` for mixed output or `nil` to disable delivery. Source IDs select video only.
     ///   - mediaType: Audio or video.
     func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async
+}
+
+// The lock protects the list and each registration's lifetime. A new
+// registration of the same output must not receive a frame already in flight.
+final class RenderOutputs: @unchecked Sendable {
+    private final class Registration {
+        let output: any MediaMixerOutput
+        var active = true
+
+        init(_ output: any MediaMixerOutput) {
+            self.output = output
+        }
+    }
+
+    private let lock = NSLock()
+    private var registrations: [Registration] = []
+
+    func add(_ output: any MediaMixerOutput) {
+        lock.withLock { registrations.append(Registration(output)) }
+    }
+
+    func remove(_ output: any MediaMixerOutput) {
+        lock.withLock {
+            guard let index = registrations.firstIndex(where: { $0.output === output }) else { return }
+            registrations.remove(at: index).active = false
+        }
+    }
+
+    func forEachSelected(_ deliver: (any MediaMixerOutput) -> Void) {
+        let snapshot = lock.withLock { registrations }
+        for entry in snapshot {
+            guard !Task.isCancelled else { return }
+            // Both the getter and the callback can run application code.
+            guard lock.withLock({ entry.active }), entry.output.videoTrackId == .max,
+                  lock.withLock({ entry.active }), !Task.isCancelled else { continue }
+            deliver(entry.output)
+        }
+    }
 }
 
 // The lock protects both IDs. Reads release it before output callbacks run.
