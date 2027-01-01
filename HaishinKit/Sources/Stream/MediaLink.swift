@@ -69,7 +69,7 @@ final actor MediaLink {
 
     // One display tick, kept separate from the platform display-link driver.
     func advanceFrame(at elapsed: TimeInterval) async {
-        guard isRunning, let storage else { return }
+        guard isRunning, !Task.isCancelled, let storage else { return }
         let currentTime = await getCurrentTime(elapsed)
         guard isRunning, !Task.isCancelled else { return }
         var frameCount = 0

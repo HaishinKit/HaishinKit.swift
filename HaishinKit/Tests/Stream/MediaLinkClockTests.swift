@@ -31,6 +31,12 @@ import Testing
         }
         await link.startRunning()
         await link.enqueue(try frame(seconds: 0))
+        // A tick from the previous run can reach the actor after cancellation.
+        let staleTick = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await link.advanceFrame(at: 60)
+        }
+        await staleTick.value
         await link.advanceFrame(at: 0)
         await link.stopRunning()
         #expect(await next.value == [.zero])
