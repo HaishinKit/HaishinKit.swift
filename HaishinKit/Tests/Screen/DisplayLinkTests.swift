@@ -11,6 +11,7 @@ import Testing
         choreographer.update(timestamp: 2, targetTimestamp: 2.25)
         let first = try #require(await frames.next())
         #expect(first.elapsed == 0)
+        #expect(first.previousTargetTimestamp == nil)
         choreographer.update(timestamp: 2.25, targetTimestamp: 2.75)
         choreographer.update(timestamp: 2.75, targetTimestamp: 3)
         choreographer.update(timestamp: 3, targetTimestamp: 3.125)
@@ -19,9 +20,12 @@ import Testing
         #expect(latest.timestamp == 3)
         #expect(latest.targetTimestamp == 3.125)
         #expect(latest.elapsed == 1)
+        #expect(latest.previousTargetTimestamp == 3)
         #expect(await frames.next() == nil)
         choreographer.update(timestamp: 10, targetTimestamp: 10.125)
-        #expect(await restarted.next()?.elapsed == 0)
+        let next = try #require(await restarted.next())
+        #expect(next.elapsed == 0)
+        #expect(next.previousTargetTimestamp == nil)
     }
 
     #if os(macOS)

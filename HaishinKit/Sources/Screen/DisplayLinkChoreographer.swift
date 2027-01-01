@@ -98,6 +98,7 @@ struct DisplayLinkTime {
     let targetTimestamp: TimeInterval
     // Sum of preceding display intervals, including updates replaced in the stream.
     var elapsed: TimeInterval = 0
+    var previousTargetTimestamp: TimeInterval?
 }
 
 final class DisplayLinkChoreographer: NSObject {
@@ -109,6 +110,7 @@ final class DisplayLinkChoreographer: NSObject {
             defer {
                 continuation = frames.continuation
                 elapsed = 0
+                previousTargetTimestamp = nil
             }
             return continuation
         }
@@ -129,6 +131,7 @@ final class DisplayLinkChoreographer: NSObject {
     private var displayLink: DisplayLink?
     private var continuation: AsyncStream<DisplayLinkTime>.Continuation?
     private var elapsed: TimeInterval = 0
+    private var previousTargetTimestamp: TimeInterval?
 
     @objc
     private func update(displayLink: DisplayLink) {
@@ -139,7 +142,13 @@ final class DisplayLinkChoreographer: NSObject {
         lock.withLock {
             // A callback already in flight at stop must not advance the next run.
             guard source === displayLink else { return }
-            continuation?.yield(.init(timestamp: timestamp, targetTimestamp: targetTimestamp, elapsed: elapsed))
+            continuation?.yield(.init(
+                timestamp: timestamp,
+                targetTimestamp: targetTimestamp,
+                elapsed: elapsed,
+                previousTargetTimestamp: previousTargetTimestamp
+            ))
+            previousTargetTimestamp = targetTimestamp
             elapsed += targetTimestamp - timestamp
         }
     }

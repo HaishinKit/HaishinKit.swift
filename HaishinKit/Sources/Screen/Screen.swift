@@ -99,7 +99,7 @@ public final class Screen: ScreenObjectContainerConvertible {
     private(set) var videoTrackScreenObject = VideoScreenObject()
     private var videoModeGeneration: UInt64?
     private var videoCaptureLatency: TimeInterval = 0.0
-    private var pendingCapture: (track: UInt8, time: CMTime)?
+    private var pendingCapture: (track: UInt8, time: CMTime, hostTime: TimeInterval)?
     private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
     private let pixelBufferPool = PixelBufferPool()
@@ -154,6 +154,12 @@ public final class Screen: ScreenObjectContainerConvertible {
             targetTimestamp = updateFrame.targetTimestamp
             pendingCapture = nil
         }
+        if let pendingCapture {
+            // The preceding display tick may have been replaced before layout.
+            // Using the last rendered target would add the skipped time to the PTS.
+            let target = updateFrame.previousTargetTimestamp ?? targetTimestamp
+            videoCaptureLatency = ceil((target - pendingCapture.hostTime) * 10000) / 10000
+        }
         guard let pixelBuffer = try? pixelBufferPool.makePixelBuffer() else {
             return nil
         }
@@ -192,7 +198,7 @@ public final class Screen: ScreenObjectContainerConvertible {
             return nil
         }
         if let sampleBuffer {
-            renderer.videoCapture = pendingCapture
+            renderer.videoCapture = pendingCapture.map { ($0.track, $0.time) }
             defer { renderer.videoCapture = nil }
             return render(sampleBuffer)
         } else {
@@ -225,9 +231,7 @@ public final class Screen: ScreenObjectContainerConvertible {
         guard hostPresentationTimeStamp.isNumeric else { return }
         // Rounding the latency can put the composite PTS just before this
         // input. Keep its exact capture-clock time for the next layout only.
-        pendingCapture = (track, presentationTimeStamp)
-        let diff = ceil((targetTimestamp - hostPresentationTimeStamp.seconds) * 10000) / 10000
-        videoCaptureLatency = diff
+        pendingCapture = (track, presentationTimeStamp, hostPresentationTimeStamp.seconds)
     }
 
     // Rendering and the first queued frame can reach ScreenActor in either order.

@@ -43,6 +43,33 @@ import Testing
         #expect(counter.count == 12)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func skippedDisplayTicksDoNotPushCaptureTimeAheadOfFollowingFrames() async throws {
+        let screen = Screen()
+        screen.size = .init(width: 32, height: 32)
+        let link = DisplayLinkChoreographer()
+        var frames = link.updateFrames.makeAsyncIterator()
+        func publish(_ index: Int) {
+            link.update(timestamp: 5 + Double(index) / 30, targetTimestamp: 5 + Double(index + 1) / 30)
+        }
+        publish(-1)
+        let first = try #require(await frames.next())
+        _ = try #require(screen.makeSampleBuffer(first))
+
+        // Three display requests are replaced before layout can run again.
+        for index in 0..<3 {
+            publish(index)
+        }
+        for index in 3...6 {
+            publish(index)
+            let tick = try #require(await frames.next())
+            let capture = CMTime(value: 150_000 + Int64(index) * 1_000 - 300, timescale: 30_000)
+            screen.setVideoCaptureLatency(capture)
+            let output = try #require(screen.makeSampleBuffer(tick))
+            #expect(abs(output.presentationTimeStamp.seconds - capture.seconds) <= 0.000101)
+        }
+    }
+
     @Test func captureTimeOnlyAppliesToTheMatchingTrackForOneDisplayTick() throws {
         let screen = Screen()
         screen.size = .init(width: 32, height: 32)
