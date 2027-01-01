@@ -69,6 +69,9 @@ public final class Screen: ScreenObjectContainerConvertible {
             return renderer.synchronizationClock
         }
         set {
+            if renderer.synchronizationClock !== newValue {
+                pendingCapture = nil
+            }
             renderer.synchronizationClock = newValue
         }
     }
@@ -81,7 +84,7 @@ public final class Screen: ScreenObjectContainerConvertible {
             updatePixelBufferPool()
         }
     }
-    private(set) var renderer: (any ScreenRenderer) = ScreenRendererByGPU(dynamicRangeMode: .sdr) {
+    private(set) var renderer = ScreenRendererByGPU(dynamicRangeMode: .sdr) {
         didSet {
             renderer.bounds = oldValue.bounds
             renderer.backgroundColor = oldValue.backgroundColor
@@ -96,6 +99,7 @@ public final class Screen: ScreenObjectContainerConvertible {
     private(set) var videoTrackScreenObject = VideoScreenObject()
     private var videoModeGeneration: UInt64?
     private var videoCaptureLatency: TimeInterval = 0.0
+    private var pendingCapture: (track: UInt8, time: CMTime)?
     private(set) var root: ScreenObjectContainer = .init()
     private var outputFormat: CMFormatDescription?
     private let pixelBufferPool = PixelBufferPool()
@@ -116,7 +120,7 @@ public final class Screen: ScreenObjectContainerConvertible {
     public func removeChild(_ child: ScreenObject?) {
         guard let child, child.parent === root else { return }
         root.removeChild(child)
-        (renderer as? ScreenRendererByGPU)?.removeImages(for: child)
+        renderer.removeImages(for: child)
     }
 
     /// Registers a video effect.
@@ -148,6 +152,7 @@ public final class Screen: ScreenObjectContainerConvertible {
     func makeSampleBuffer(_ updateFrame: DisplayLinkTime) -> CMSampleBuffer? {
         defer {
             targetTimestamp = updateFrame.targetTimestamp
+            pendingCapture = nil
         }
         guard let pixelBuffer = try? pixelBufferPool.makePixelBuffer() else {
             return nil
@@ -187,6 +192,8 @@ public final class Screen: ScreenObjectContainerConvertible {
             return nil
         }
         if let sampleBuffer {
+            renderer.videoCapture = pendingCapture
+            defer { renderer.videoCapture = nil }
             return render(sampleBuffer)
         } else {
             return nil
@@ -210,11 +217,15 @@ public final class Screen: ScreenObjectContainerConvertible {
         return sampleBuffer
     }
 
-    func setVideoCaptureLatency(_ presentationTimeStamp: CMTime) {
-        guard 0 < targetTimestamp else {
+    func setVideoCaptureLatency(_ presentationTimeStamp: CMTime, track: UInt8 = 0) {
+        guard 0 < targetTimestamp, presentationTimeStamp.isNumeric else {
             return
         }
         let hostPresentationTimeStamp = presentationTimeStamp.convertTime(from: synchronizationClock)
+        guard hostPresentationTimeStamp.isNumeric else { return }
+        // Rounding the latency can put the composite PTS just before this
+        // input. Keep its exact capture-clock time for the next layout only.
+        pendingCapture = (track, presentationTimeStamp)
         let diff = ceil((targetTimestamp - hostPresentationTimeStamp.seconds) * 10000) / 10000
         videoCaptureLatency = diff
     }
@@ -236,11 +247,12 @@ public final class Screen: ScreenObjectContainerConvertible {
         // Capture may resume before the first display tick of the new run.
         targetTimestamp = 0
         videoCaptureLatency = 0
+        pendingCapture = nil
         presentationTimeStamp = .zero
         let screens: [VideoScreenObject] = root.getScreenObjects()
         for screen in screens {
             screen.reset()
-            (renderer as? ScreenRendererByGPU)?.removeImages(for: screen)
+            renderer.removeImages(for: screen)
         }
     }
 }

@@ -447,7 +447,7 @@ public final actor MediaMixer {
         guard !Task.isCancelled, screen.prepareVideo(generation: frame.modeGeneration) else { return }
         screen.append(frame.track, buffer: frame.input)
         if frame.isMainTrack {
-            screen.setVideoCaptureLatency(frame.input.presentationTimeStamp)
+            screen.setVideoCaptureLatency(frame.input.presentationTimeStamp, track: frame.track)
         }
     }
 
