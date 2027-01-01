@@ -2,7 +2,8 @@ import AVFoundation
 
 /// Receives read-only media in delivery order for each track.
 ///
-/// Callbacks are synchronous. Return promptly and retain buffers as needed.
+/// Callbacks are synchronous. Offscreen video is delivered on the rendering
+/// task and may overlap audio delivery. Return promptly and retain buffers as needed.
 /// Other outputs can share their storage. Do not mutate or invalidate it.
 ///
 /// The mixer reads the selected track synchronously before each delivery.
@@ -35,6 +36,18 @@ public protocol MediaMixerOutput: AnyObject, Sendable {
     ///   - id: Use `UInt8.max` for mixed output or `nil` to disable delivery. Source IDs select video only.
     ///   - mediaType: Audio or video.
     func selectTrack(_ id: UInt8?, mediaType: CMFormatDescription.MediaType) async
+}
+
+// The mixer is the only writer. The renderer takes a copy-on-write snapshot
+// so no user-defined getter or callback runs under the lock.
+final class RenderOutputs: @unchecked Sendable {
+    private let lock = NSLock()
+    private var outputs: [any MediaMixerOutput] = []
+
+    var snapshot: [any MediaMixerOutput] {
+        get { lock.withLock { outputs } }
+        set { lock.withLock { outputs = newValue } }
+    }
 }
 
 // The lock protects both IDs. Reads release it before output callbacks run.

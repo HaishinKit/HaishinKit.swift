@@ -151,7 +151,7 @@ import Testing
         screen.size = .init(width: 360, height: 240)
         screen.dynamicRangeMode = .hdr
         try screen.addChild(asset)
-        let sample = try #require(screen.makeSampleBuffer(.init(timestamp: 1, targetTimestamp: 1 + 1.0 / 30)))
+        let sample = try #require(screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: 1, preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
         return (sample, expected)
     }
 }
@@ -164,7 +164,7 @@ import Testing
         screen.dynamicRangeMode = .hdr
         var retainedSamples: [CMSampleBuffer] = []
         for index in 1...6 {
-            let sample = try #require(screen.makeSampleBuffer(.init(timestamp: Double(index), targetTimestamp: Double(index) + 1.0 / 30)))
+            let sample = try #require(screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: Double(index), preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
             let format = try #require(sample.formatDescription)
             let image = try #require(sample.imageBuffer)
             #expect(format.isHDR)
@@ -177,7 +177,7 @@ import Testing
             }
         }
         screen.dynamicRangeMode = .sdr
-        let sdr = try #require(screen.makeSampleBuffer(.init(timestamp: 7, targetTimestamp: 7 + 1.0 / 30)))
+        let sdr = try #require(screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: 7, preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
         #expect(sdr.formatDescription?.isHDR == false)
     }
 }

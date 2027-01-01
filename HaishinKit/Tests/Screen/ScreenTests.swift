@@ -15,62 +15,35 @@ import Testing
         }
     }
 
+    private let duration = CMTime(value: 1, timescale: 30)
+
+    private func sample(at time: CMTime) throws -> CMSampleBuffer {
+        let source = try #require(CMVideoSampleBufferFactory.makeSampleBuffer(width: 32, height: 32))
+        let timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+        return try CMSampleBuffer(copying: source, withNewTiming: [timing])
+    }
+
     @Test func captureTimingDoesNotHoldBackTheMainImageOrRetimeTheOutput() throws {
         let screen = Screen()
         screen.size = .init(width: 32, height: 32)
         let counter = FrameCounter()
         try #require(screen.registerVideoEffect(counter))
-        let source = try #require(CMVideoSampleBufferFactory.makeSampleBuffer(width: 32, height: 32))
-        let interval = 1.0 / 30
-        _ = try #require(screen.makeSampleBuffer(.init(timestamp: 5 - interval, targetTimestamp: 5)))
 
-        // Alternate 31 and 35 2/3 ms. Neither capture latency lands on the
-        // 0.1 ms grid used to timestamp the composed output.
+        // The camera alternates between 31 and 35 2/3 ms, just ahead of the output.
         for index in 0..<12 {
-            let tick = 5 + Double(index) * interval
-            let offset = index.isMultiple(of: 2) ? 301 : 371
-            let pts = CMTime(value: Int64(150_000 + 1_000 * index - offset), timescale: 30_000)
-            let timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
-            let frame = try CMSampleBuffer(copying: source, withNewTiming: [timing])
-            screen.append(0, buffer: frame)
-            screen.setVideoCaptureLatency(pts)
-            let output = try #require(screen.makeSampleBuffer(.init(timestamp: tick, targetTimestamp: tick + interval)))
-            let latency = index.isMultiple(of: 2) ? 0.0101 : 0.0124
-            #expect(output.presentationTimeStamp == CMTime(seconds: tick - latency, preferredTimescale: 1_000_000_000))
-            #expect(output.presentationTimeStamp < pts)
-            #expect(screen.renderer.presentationTimeStamp == output.presentationTimeStamp)
+            let tick = CMTime(value: 150 + Int64(index), timescale: 30)
+            let offset: Int64 = index.isMultiple(of: 2) ? 130 : 60
+            let pts = tick + CMTime(value: offset, timescale: 30_000)
+            screen.append(0, buffer: try sample(at: pts), isMainTrack: true)
+            let output = try #require(screen.makeSampleBuffer(presentationTimeStamp: tick, duration: duration))
+            #expect(output.presentationTimeStamp == tick)
+            #expect(output.duration == duration)
+            #expect(screen.renderer.presentationTimeStamp == tick)
         }
         #expect(counter.count == 12)
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func skippedDisplayTicksDoNotPushCaptureTimeAheadOfFollowingFrames() async throws {
-        let screen = Screen()
-        screen.size = .init(width: 32, height: 32)
-        let link = DisplayLinkChoreographer()
-        var frames = link.updateFrames.makeAsyncIterator()
-        func publish(_ index: Int) {
-            link.update(timestamp: 5 + Double(index) / 30, targetTimestamp: 5 + Double(index + 1) / 30)
-        }
-        publish(-1)
-        let first = try #require(await frames.next())
-        _ = try #require(screen.makeSampleBuffer(first))
-
-        // Three display requests are replaced before layout can run again.
-        for index in 0..<3 {
-            publish(index)
-        }
-        for index in 3...6 {
-            publish(index)
-            let tick = try #require(await frames.next())
-            let capture = CMTime(value: 150_000 + Int64(index) * 1_000 - 300, timescale: 30_000)
-            screen.setVideoCaptureLatency(capture)
-            let output = try #require(screen.makeSampleBuffer(tick))
-            #expect(abs(output.presentationTimeStamp.seconds - capture.seconds) <= 0.000101)
-        }
-    }
-
-    @Test func captureTimeOnlyAppliesToTheMatchingTrackForOneDisplayTick() throws {
+    @Test func captureTimeOnlyAppliesToTheMatchingTrackForOneLayout() throws {
         let screen = Screen()
         screen.size = .init(width: 32, height: 32)
         screen.videoTrackScreenObject.track = 7
@@ -80,62 +53,56 @@ import Testing
         let other = FrameCounter()
         try #require(screen.registerVideoEffect(main))
         try #require(second.registerVideoEffect(other))
-        let source = try #require(CMVideoSampleBufferFactory.makeSampleBuffer(width: 32, height: 32))
-        let pts = CMTime(value: 99_799, timescale: 20_000)
-        let timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
-        let frame = try CMSampleBuffer(copying: source, withNewTiming: [timing])
-        _ = try #require(screen.makeSampleBuffer(.init(timestamp: 4.97, targetTimestamp: 5)))
+        let tick = CMTime(value: 150, timescale: 30)
+        let frame = try sample(at: tick + CMTime(value: 1, timescale: 1_000))
         screen.append(0, buffer: frame)
-        screen.append(7, buffer: frame)
-        screen.setVideoCaptureLatency(pts, track: 7)
-        let tick = DisplayLinkTime(timestamp: 5, targetTimestamp: 5.03)
-        _ = try #require(screen.makeSampleBuffer(tick))
+        screen.append(7, buffer: frame, isMainTrack: true)
+        _ = try #require(screen.makeSampleBuffer(presentationTimeStamp: tick, duration: duration))
         #expect(main.count == 1)
         #expect(other.count == 0)
-        // The next draw without a new capture uses only its own timestamp.
         screen.append(7, buffer: frame)
-        _ = try #require(screen.makeSampleBuffer(tick))
+        _ = try #require(screen.makeSampleBuffer(presentationTimeStamp: tick, duration: duration))
         #expect(main.count == 1)
-        _ = try #require(screen.makeSampleBuffer(.init(timestamp: 5.03, targetTimestamp: 5.06)))
+        _ = try #require(screen.makeSampleBuffer(presentationTimeStamp: tick + duration, duration: duration))
         #expect(main.count == 2)
         #expect(other.count == 1)
     }
 
     @Test(arguments: [false, true])
-    func restartUsesFreshTimingWhetherCaptureOrDisplayArrivesFirst(captureFirst: Bool) throws {
+    func restartUsesFreshTimingWhetherCaptureOrRenderArrivesFirst(captureFirst: Bool) throws {
         let screen = Screen()
-        screen.size = .init(width: 64, height: 64)
-        let interval = 1.0 / 32
-        func render(at time: Double) throws -> Double {
-            let frame = try #require(screen.makeSampleBuffer(.init(timestamp: time, targetTimestamp: time + interval)))
-            return frame.presentationTimeStamp.seconds
-        }
-
+        screen.size = .init(width: 32, height: 32)
+        let counter = FrameCounter()
+        try #require(screen.registerVideoEffect(counter))
         try #require(screen.prepareVideo(generation: 1))
-        _ = try render(at: 10)
-        screen.setVideoCaptureLatency(CMTime(value: 10, timescale: 1))
+        let start = CMTime(value: 600, timescale: 30)
+        screen.append(0, buffer: try sample(at: start + duration), isMainTrack: true)
         screen.reset()
-        try #require(screen.prepareVideo(generation: 1))
-
-        // Simulate a ten-second pause. A stale display target would push the
-        // first PTS into the future and block the next frame after capture resumes.
         if captureFirst {
-            screen.setVideoCaptureLatency(CMTime(value: 20, timescale: 1))
+            screen.append(0, buffer: try sample(at: start + duration), isMainTrack: true)
         }
-        #expect(try render(at: 20) == 20)
-        screen.setVideoCaptureLatency(CMTime(value: 20 * 32 + 1, timescale: 32))
-        #expect(try render(at: 20 + interval) == 20 + interval)
+        try #require(screen.prepareVideo(generation: 1))
+        let frame = try #require(screen.makeSampleBuffer(presentationTimeStamp: start, duration: duration))
+        #expect(frame.presentationTimeStamp == start)
+        #expect(counter.count == (captureFirst ? 1 : 0))
+        if !captureFirst {
+            screen.append(0, buffer: try sample(at: start + duration), isMainTrack: true)
+        }
+        _ = try #require(screen.makeSampleBuffer(presentationTimeStamp: start + duration, duration: duration))
+        #expect(counter.count == 1)
     }
 
     @Test func modeChangeDiscardsThePreviousPresentationTimestamp() throws {
         let screen = Screen()
         screen.size = .init(width: 64, height: 64)
         try #require(screen.prepareVideo(generation: 1))
-        _ = try #require(screen.makeSampleBuffer(.init(timestamp: 30, targetTimestamp: 30.03)))
-        let earlier = DisplayLinkTime(timestamp: 20, targetTimestamp: 20.03)
-        #expect(screen.makeSampleBuffer(earlier) == nil)
+        let later = CMTime(value: 30, timescale: 1)
+        let earlier = CMTime(value: 20, timescale: 1)
+        _ = try #require(screen.makeSampleBuffer(presentationTimeStamp: later, duration: duration))
+        #expect(screen.makeSampleBuffer(presentationTimeStamp: earlier, duration: duration) == nil)
         try #require(screen.prepareVideo(generation: 2))
-        let frame = try #require(screen.makeSampleBuffer(earlier))
-        #expect(frame.presentationTimeStamp.seconds == 20)
+        #expect(!screen.prepareVideo(generation: 1))
+        let frame = try #require(screen.makeSampleBuffer(presentationTimeStamp: earlier, duration: duration))
+        #expect(frame.presentationTimeStamp == earlier)
     }
 }
