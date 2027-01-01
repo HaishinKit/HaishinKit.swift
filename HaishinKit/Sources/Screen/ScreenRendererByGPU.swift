@@ -8,6 +8,7 @@ final class ScreenRendererByGPU: ScreenRenderer {
     let imageOptions: [CIImageOption: Any]?
     var synchronizationClock: CMClock?
     var presentationTimeStamp: CMTime = .zero
+    var videoCapture: (track: UInt8, time: CMTime)?
 
     let context: CIContext
 

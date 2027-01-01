@@ -6,7 +6,7 @@ import Testing
 
 @Suite struct MediaLinkClockTests {
     @Test func earlierPresentationTimesRemainDeliverableAndRestartAcceptsANewTimeline() async throws {
-        let link = MediaLink()
+        let link = MediaLink(displayLink: nil)
         let output = await link.dequeue
         let reader = Task { () -> [CMTime] in
             var times: [CMTime] = []
@@ -15,11 +15,11 @@ import Testing
         }
         await link.startRunning()
         await link.enqueue(try frame(seconds: 20))
-        await link.advanceFrame(1.0 / 60)
+        await link.advanceFrame(at: 10)
         await link.enqueue(try frame(seconds: 0))
         await link.enqueue(try frame(seconds: 21))
-        await link.advanceFrame(2)
-        await link.advanceFrame(0)
+        // The next delivered tick includes the two seconds skipped by the consumer.
+        await link.advanceFrame(at: 12)
         await link.stopRunning()
         #expect(await reader.value == [CMTime(value: 20, timescale: 1), .zero, CMTime(value: 21, timescale: 1)])
 
@@ -31,13 +31,19 @@ import Testing
         }
         await link.startRunning()
         await link.enqueue(try frame(seconds: 0))
-        await link.advanceFrame(1.0 / 60)
+        // A tick from the previous run can reach the actor after cancellation.
+        let staleTick = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await link.advanceFrame(at: 60)
+        }
+        await staleTick.value
+        await link.advanceFrame(at: 0)
         await link.stopRunning()
         #expect(await next.value == [.zero])
     }
 
     @Test func waitingForFirstVideoDoesNotMakeFutureFramesDue() async throws {
-        let link = MediaLink()
+        let link = MediaLink(displayLink: nil)
         let output = await link.dequeue
         let reader = Task { () -> [CMTime] in
             var times: [CMTime] = []
@@ -47,16 +53,16 @@ import Testing
         await link.startRunning()
         // Simulate elapsed startup time without waiting on a real display. The
         // first decoded frame should establish time zero for video-only playback.
-        await link.advanceFrame(60)
+        await link.advanceFrame(at: 60)
         await link.enqueue(try frame(seconds: 20))
         await link.enqueue(try frame(seconds: 50))
-        await link.advanceFrame(1.0 / 60)
+        await link.advanceFrame(at: 60 + 1.0 / 60)
         await link.stopRunning()
         #expect(await reader.value == [CMTime(value: 20, timescale: 1)])
     }
 
     @Test func bufferingHoldsAnEarlyReferenceUntilEarlierPicturesArrive() async throws {
-        let link = MediaLink()
+        let link = MediaLink(displayLink: nil)
         let engine = AVAudioEngine()
         let player = AudioPlayer(audioEngine: engine)
         let node = await player.makePlayerNode()
@@ -70,13 +76,13 @@ import Testing
             return times
         }
         await link.startRunning()
-        await link.advanceFrame(100)
+        await link.advanceFrame(at: 0)
         await link.enqueue(try frame(seconds: 3))
         // Even an overdue reference must remain buffered for the configured window.
-        await link.advanceFrame(0)
+        await link.advanceFrame(at: 100)
         await link.enqueue(try frame(seconds: 1))
         try await Task.sleep(nanoseconds: 350_000_000)
-        await link.advanceFrame(0)
+        await link.advanceFrame(at: 100.35)
         await link.stopRunning()
         #expect(await reader.value == [CMTime(value: 1, timescale: 1), CMTime(value: 3, timescale: 1)])
     }

@@ -90,8 +90,11 @@ public final class VideoScreenObject: ScreenObject, ChromaKeyProcessable {
     }
 
     override public func makeImage(_ renderer: some ScreenRenderer) -> CIImage? {
-        let presentationTimeStamp = renderer.presentationTimeStamp.convertTime(from: CMClock.hostTimeClock, to: renderer.synchronizationClock)
-        guard let sampleBuffer = queue?.dequeue(presentationTimeStamp),
+        var selectionTime = renderer.presentationTimeStamp.convertTime(from: CMClock.hostTimeClock, to: renderer.synchronizationClock)
+        if let capture = (renderer as? ScreenRendererByGPU)?.videoCapture, capture.track == track {
+            selectionTime = max(selectionTime, capture.time)
+        }
+        guard let sampleBuffer = queue?.dequeue(selectionTime),
               let pixelBuffer = sampleBuffer.imageBuffer else {
             return nil
         }
