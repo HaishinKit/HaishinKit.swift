@@ -19,7 +19,10 @@ struct FrameClock {
         // Keep common fractional rates exact, without rounding 1/30 s to nanoseconds.
         let ntsc = (frameRate * 1001).rounded()
         let scale: Double = frameRate != frameRate.rounded() && frameRate == ntsc / 1001 ? 1_001_000 : 1_000_000
-        let ticks = (frameRate * scale).rounded()
+        // Rounding the rate up would make every interval shorter than 1 / frameRate.
+        // Compare rates after scaling back so exact decimal rates keep their ticks.
+        let nearest = (frameRate * scale).rounded()
+        let ticks = nearest / scale > frameRate ? nearest - 1 : nearest
         guard ticks >= 1, ticks <= Double(Int32.max) else { return nil }
         return CMTime(value: Int64(scale), timescale: CMTimeScale(ticks))
     }

@@ -80,6 +80,21 @@ import Testing
         #expect(abs((late - first).seconds - Double(count) / fps) < 0.000001)
     }
 
+    @Test(arguments: [Double(Float(59.94)), 29.97002997])
+    func fractionalRatesNeverRunAheadOfTheEncoder(fps: Double) throws {
+        let interval = try #require(FrameClock.frameDuration(fps))
+        let rate = Double(interval.timescale) / Double(interval.value)
+        #expect(rate <= fps)
+        #expect(fps - rate < 0.000001)
+        var clock = FrameClock(duration: interval, now: 345_678)
+        var encoder = FpsController()
+        for _ in 0..<120 {
+            let pts = clock.advance(at: clock.deadline)
+            try #require(encoder.shouldEncode(pts, minimumInterval: 1 / fps))
+            encoder.didSubmit(pts)
+        }
+    }
+
     @Test(arguments: [false, true])
     func cameraJitterMovesOnlyTheRenderDeadline(jitterInPTS: Bool) throws {
         let duration = try #require(FrameClock.frameDuration(30))

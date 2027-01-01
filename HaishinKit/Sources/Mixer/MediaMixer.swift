@@ -329,8 +329,10 @@ public final actor MediaMixer {
     ///     try? video.setFrameRate(fps)
     /// }
     /// ```
-    /// - Parameter frameRate: A finite, positive rate in frames per second. The
-    ///   mixer rounds to six decimal places and supports rates up to 2147 fps.
+    /// - Parameter frameRate: A finite, positive rate in frames per second.
+    ///   Offscreen composition preserves common NTSC fractions and rounds other
+    ///   rates down to six decimal places. Integer rates up to 2147 fps are
+    ///   representable. Actual throughput depends on the device and render cost.
     /// - Throws: ``Error/invalidFrameRate`` for an invalid rate, or a camera configuration error in passthrough mode.
     public func setFrameRate(_ frameRate: Float64) throws {
         guard FrameClock.frameDuration(frameRate) != nil else {
