@@ -8,7 +8,12 @@ import UIKit
 final class VideoToolboxCodec {
     private var registeredCodec: VideoCodecType?
     private var registeredOperation: VideoCodecOperation?
-    init() {}
+    typealias SessionFactory = (VTSessionMode, VideoToolboxCodec) throws -> any VTSessionConvertible
+    private let makeSession: SessionFactory
+
+    init(makeSession: @escaping SessionFactory = { try $0.makeSession($1) }) {
+        self.makeSession = makeSession
+    }
     deinit { session?.invalidate() }
 
     static let frameInterval: Double = 0.0
@@ -68,9 +73,9 @@ final class VideoToolboxCodec {
             inputFormat = sampleBuffer.formatDescription
             if invalidateSession {
                 if sampleBuffer.formatDescription?.isCompressed == true {
-                    session = try VTSessionMode.decompression.makeSession(self)
+                    session = try makeSession(.decompression, self)
                 } else {
-                    session = try VTSessionMode.compression.makeSession(self)
+                    session = try makeSession(.compression, self)
                 }
             }
             guard let session, let output = currentOutput else {
@@ -80,12 +85,26 @@ final class VideoToolboxCodec {
                 try session.convert(sampleBuffer, output: output)
             } else {
                 if useFrame(sampleBuffer.presentationTimeStamp) {
-                    try session.convert(sampleBuffer, output: output)
+                    try encode(sampleBuffer, using: session, output: output)
                     presentationTimeStamp = sampleBuffer.presentationTimeStamp
                 }
             }
         } catch {
             logger.warn(error)
+        }
+    }
+
+    private func encode(_ sampleBuffer: CMSampleBuffer, using session: any VTSessionConvertible, output: @escaping VideoCodecOutputHandler) throws {
+        do {
+            try session.convert(sampleBuffer, output: output)
+        } catch let error as VTSessionError {
+            // A codec service restart can invalidate the encoder without a media services notification.
+            if case .failedToConvert(let status) = error,
+               status == kVTVideoEncoderMalfunctionErr || status == kVTInvalidSessionErr {
+                self.session = nil
+                invalidateSession = true
+            }
+            throw error
         }
     }
 
@@ -224,8 +243,14 @@ extension VideoToolboxCodec: Runner {
 }
 
 extension VideoToolboxCodec: VideoCodecConvertible {
-    convenience init(codec: VideoCodecType, operation: VideoCodecOperation, configuration: VideoCodecConfiguration, initialSession: (any VTSessionConvertible)? = nil) throws {
-        self.init()
+    convenience init(
+        codec: VideoCodecType,
+        operation: VideoCodecOperation,
+        configuration: VideoCodecConfiguration,
+        initialSession: (any VTSessionConvertible)? = nil,
+        makeSession: @escaping SessionFactory = { try $0.makeSession($1) }
+    ) throws {
+        self.init(makeSession: makeSession)
         registeredCodec = codec
         registeredOperation = operation
         if operation == .encode { try update(configuration) }
@@ -295,10 +320,14 @@ extension VideoToolboxCodec: VideoCodecConvertible {
         if !isRunning { startRunning() }
         inputFormat = format
         if invalidateSession {
-            session = try (registeredOperation == .encode ? VTSessionMode.compression : .decompression).makeSession(self)
+            session = try makeSession(registeredOperation == .encode ? .compression : .decompression, self)
         }
         guard let session else { throw VideoCodecError.invalidState }
-        try session.convert(sampleBuffer, output: output)
+        if registeredOperation == .encode {
+            try encode(sampleBuffer, using: session, output: output)
+        } else {
+            try session.convert(sampleBuffer, output: output)
+        }
     }
 
     func finish(output: VideoCodecOutputHandler) throws {
