@@ -23,6 +23,20 @@ struct MediaMixerInputTests {
         #expect(!state.isInBackground)
     }
 
+    @Test func anOutputAddedDuringRenderingStartsWithTheNextFrame() {
+        let outputs = RenderOutputs()
+        let output = Output()
+        outputs.add(output)
+        let frame = outputs.snapshot()
+        outputs.remove(output)
+        outputs.add(output)
+        var count = 0
+        outputs.forEachSelected(in: frame) { _ in count += 1 }
+        #expect(count == 0)
+        outputs.forEachSelected(in: outputs.snapshot()) { _ in count += 1 }
+        #expect(count == 1)
+    }
+
     @Test(arguments: [false, true])
     func removingAnOutputDuringDeliveryInvalidatesTheCurrentFrame(readd: Bool) {
         let outputs = RenderOutputs()
@@ -33,7 +47,7 @@ struct MediaMixerInputTests {
         outputs.add(second)
         outputs.add(source)
         var received: [ObjectIdentifier] = []
-        outputs.forEachSelected { output in
+        outputs.forEachSelected(in: outputs.snapshot()) { output in
             received.append(ObjectIdentifier(output))
             if output === first {
                 outputs.remove(second)
@@ -42,7 +56,7 @@ struct MediaMixerInputTests {
         }
         #expect(received == [ObjectIdentifier(first)])
         received.removeAll()
-        outputs.forEachSelected { received.append(ObjectIdentifier($0)) }
+        outputs.forEachSelected(in: outputs.snapshot()) { received.append(ObjectIdentifier($0)) }
         #expect(received == (readd ? [first, second] : [first]).map(ObjectIdentifier.init))
     }
 

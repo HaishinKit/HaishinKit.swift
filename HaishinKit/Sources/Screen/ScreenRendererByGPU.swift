@@ -87,11 +87,53 @@ final class ScreenRendererByGPU: ScreenRenderer {
         }
     }
 
+    // Detach the destination before yielding ScreenActor. The queued job must
+    // never read the renderer's mutable canvas or a later frame's target.
+    func render(to pixelBuffer: CVPixelBuffer, on queue: DispatchQueue) async -> Bool {
+        let matchesTarget = self.pixelBuffer === pixelBuffer
+        self.pixelBuffer = nil
+        guard matchesTarget else { return false }
+        let job = RenderJob(context: context, image: canvas, pixelBuffer: pixelBuffer, colorSpace: dynamicRangeMode.colorSpace)
+        let completed = await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: job.run())
+            }
+        }
+        if completed {
+            dynamicRangeMode.attach(pixelBuffer)
+        }
+        return completed
+    }
+
     func render() {
         guard let pixelBuffer else {
             return
         }
         context.render(canvas, to: pixelBuffer, bounds: canvas.extent, colorSpace: dynamicRangeMode.colorSpace)
         dynamicRangeMode.attach(pixelBuffer)
+    }
+}
+
+// CIImage is immutable and CIContext supports concurrent use. The destination
+// has a single writer and is not delivered until the render task completes.
+private struct RenderJob: @unchecked Sendable {
+    let context: CIContext
+    let image: CIImage
+    let pixelBuffer: CVPixelBuffer
+    let colorSpace: CGColorSpace?
+
+    func run() -> Bool {
+        let destination = CIRenderDestination(pixelBuffer: pixelBuffer)
+        destination.colorSpace = colorSpace
+        // Effects can return an infinite extent. Only render the output pixels.
+        let bounds = CGRect(origin: .zero, size: pixelBuffer.size)
+        do {
+            let task = try context.startTask(toRender: image, from: bounds, to: destination, at: .zero)
+            _ = try task.waitUntilCompleted()
+            return true
+        } catch {
+            logger.error(error)
+            return false
+        }
     }
 }

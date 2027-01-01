@@ -7,7 +7,7 @@ import Testing
 @ScreenActor
 struct ImageScreenObjectTests {
     @Test(arguments: [false, true])
-    func imageRemainsVisibleWhenSwitchingDynamicRange(nested: Bool) throws {
+    func imageRemainsVisibleWhenSwitchingDynamicRange(nested: Bool) async throws {
         let screen = Screen()
         screen.size = .init(width: 64, height: 64)
         let image = ImageScreenObject()
@@ -22,7 +22,7 @@ struct ImageScreenObjectTests {
         let modes: [DynamicRangeMode] = [.sdr, .hdr, .sdr, .hdr]
         for (index, mode) in modes.enumerated() {
             screen.dynamicRangeMode = mode
-            let sample = try #require(screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: Double(index + 1), preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
+            let sample = try #require(await screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: Double(index + 1), preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
             let pixel = try #require(sample.imageBuffer)
             #expect(image.isVisible)
             #expect(CVPixelBufferLockBaseAddress(pixel, .readOnly) == kCVReturnSuccess)

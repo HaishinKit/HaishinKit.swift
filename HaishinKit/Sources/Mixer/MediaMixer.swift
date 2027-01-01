@@ -491,18 +491,12 @@ public final actor MediaMixer {
                 }
                 guard !Task.isCancelled, let self,
                       let time = frameClock?.advance(at: CMClock.hostTimeClock.time.seconds) else { return }
-                guard let buffer = screen.makeSampleBuffer(presentationTimeStamp: time, duration: duration) else { continue }
-                deliverRenderedVideo(buffer)
+                let outputs = renderOutputs.snapshot()
+                guard let buffer = await screen.makeSampleBuffer(presentationTimeStamp: time, duration: duration) else { continue }
+                renderOutputs.forEachSelected(in: outputs) { output in
+                    output.mixer(self, didOutput: buffer)
+                }
             }
-        }
-    }
-
-    // Reconfiguring AVCaptureSession can hold the mixer actor for hundreds
-    // of milliseconds. Keep ordered offscreen delivery on the render task.
-    @ScreenActor
-    private func deliverRenderedVideo(_ sample: CMSampleBuffer) {
-        renderOutputs.forEachSelected { output in
-            output.mixer(self, didOutput: sample)
         }
     }
 
@@ -723,8 +717,9 @@ extension MediaMixer: AsyncRunner {
             return
         }
         isRunning = false
+        let renderingTask = self.renderingTask
         renderingTask?.cancel()
-        renderingTask = nil
+        self.renderingTask = nil
         audioInterruption?.cancel()
         audioInterruption = nil
         audioInput.finish()
@@ -733,6 +728,7 @@ extension MediaMixer: AsyncRunner {
             stopCapturing()
         }
         let reset = Task { @ScreenActor in
+            await renderingTask?.value
             frameClock = nil
             cameraGate.reset()
             screen.reset()

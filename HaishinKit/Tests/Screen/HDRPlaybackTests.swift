@@ -136,7 +136,7 @@ import Testing
 }
 
 @ScreenActor private enum AssetHDRReference {
-    static func makeSample() throws -> (CMSampleBuffer, [Float]) {
+    static func makeSample() async throws -> (CMSampleBuffer, [Float]) {
         let url = try #require(Bundle.module.url(forResource: "SampleVideo_360x240_5mb", withExtension: "mp4"))
         let asset = AssetScreenObject()
         try asset.startReading(AVURLAsset(url: url))
@@ -151,20 +151,20 @@ import Testing
         screen.size = .init(width: 360, height: 240)
         screen.dynamicRangeMode = .hdr
         try screen.addChild(asset)
-        let sample = try #require(screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: 1, preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
+        let sample = try #require(await screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: 1, preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
         return (sample, expected)
     }
 }
 #endif
 
 @Suite @ScreenActor struct ScreenHDRTests {
-    @Test func offscreenSamplesCarryHLGFormatDescription() throws {
+    @Test func offscreenSamplesCarryHLGFormatDescription() async throws {
         let screen = Screen()
         screen.size = .init(width: 192, height: 108)
         screen.dynamicRangeMode = .hdr
         var retainedSamples: [CMSampleBuffer] = []
         for index in 1...6 {
-            let sample = try #require(screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: Double(index), preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
+            let sample = try #require(await screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: Double(index), preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
             let format = try #require(sample.formatDescription)
             let image = try #require(sample.imageBuffer)
             #expect(format.isHDR)
@@ -177,7 +177,7 @@ import Testing
             }
         }
         screen.dynamicRangeMode = .sdr
-        let sdr = try #require(screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: 7, preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
+        let sdr = try #require(await screen.makeSampleBuffer(presentationTimeStamp: CMTime(seconds: 7, preferredTimescale: 600), duration: CMTime(value: 1, timescale: 30)))
         #expect(sdr.formatDescription?.isHDR == false)
     }
 }
