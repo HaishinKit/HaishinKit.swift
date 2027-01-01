@@ -120,22 +120,29 @@ extension FrameClock {
             }
         }
         private var lastArrival: TimeInterval?
+        private var validUntil = -TimeInterval.infinity
         private var waiter: AsyncStream<Void>.Continuation?
 
-        func observe(arrival: TimeInterval) {
+        func observe(arrival: TimeInterval, duration: CMTime) {
+            // Allow for jitter at normal rates, and at least two capture periods
+            // for slower cameras. Bound the grace period after disconnection.
+            let seconds = duration.seconds
+            let period = seconds.isFinite && seconds > 0 ? seconds : arrival - (lastArrival ?? arrival)
+            let timeout = min(2, max(0.1, 2 * period))
+            // A faster secondary camera must not shorten a slower camera's window.
+            validUntil = max(validUntil, arrival + timeout)
             lastArrival = arrival
             if requiresCamera { wake() }
         }
 
         func reset() {
             lastArrival = nil
+            validUntil = -.infinity
             wake()
         }
 
         func shouldWait(at now: TimeInterval) -> Bool {
-            // Allow three 30 fps periods for normal jitter and transient gaps.
-            guard requiresCamera, let lastArrival else { return requiresCamera }
-            return now - lastArrival > 0.1
+            requiresCamera && now > validUntil
         }
 
         func waitForCamera() async {

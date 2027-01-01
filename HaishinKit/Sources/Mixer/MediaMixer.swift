@@ -133,7 +133,13 @@ public final actor MediaMixer {
 
     private var outputs: [any MediaMixerOutput] = []
     private nonisolated let renderOutputs = RenderOutputs()
-    private var subscriptions: [Task<Void, Never>] = []
+    #if os(iOS) || os(tvOS) || os(visionOS)
+    private let applicationState = MixerApplicationState(
+        background: UIApplication.didEnterBackgroundNotification,
+        foreground: UIApplication.willEnterForegroundNotification
+    )
+    private var applicationUpdates: Task<Void, Never>?
+    #endif
     private var audioInterruption: Task<Void, Never>?
     private var isInBackground = false
     private var backgroundUpdate: Task<Void, Never>?
@@ -173,7 +179,9 @@ public final actor MediaMixer {
     }
 
     deinit {
-        subscriptions.forEach { $0.cancel() }
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        applicationUpdates?.cancel()
+        #endif
         renderingTask?.cancel()
     }
 
@@ -460,7 +468,9 @@ public final actor MediaMixer {
         guard mode == .offscreen, !isInBackground || allowsBackgroundCapture,
               let duration = FrameClock.frameDuration(frameRate) else { return }
         let generation = videoModeGeneration
+        let update = backgroundUpdate
         renderingTask = Task { @ScreenActor [weak self] in
+            await update?.value
             guard !Task.isCancelled, let screen = self?.screen, let gate = self?.cameraGate,
                   screen.prepareVideo(generation: generation) else { return }
             self?.frameClock = FrameClock(
@@ -498,7 +508,7 @@ public final actor MediaMixer {
     private func appendToScreen(_ frame: VideoMixer.Frame) {
         guard !Task.isCancelled, screen.prepareVideo(generation: frame.modeGeneration) else { return }
         if let arrival = frame.cameraArrival {
-            cameraGate.observe(arrival: arrival)
+            cameraGate.observe(arrival: arrival, duration: frame.input.duration)
         }
         let isMainTrack = frame.isMainTrack && frame.track == screen.videoTrackScreenObject.track
         screen.append(frame.track, buffer: frame.input, isMainTrack: isMainTrack)
@@ -540,22 +550,23 @@ public final actor MediaMixer {
     }
 
     #if os(iOS) || os(tvOS) || os(visionOS)
-    // A stop in the background can be followed by a foreground notification
-    // before the next start. Keep observing the lifecycle between runs.
+    // Read the latest state before starting the render task, including changes
+    // during asynchronous setup and between runs.
     private func observeApplicationState() {
-        guard subscriptions.isEmpty else { return }
-        for (name, background) in [(UIApplication.didEnterBackgroundNotification, true),
-                                   (UIApplication.willEnterForegroundNotification, false)] {
-            let notifications = NotificationCenter.default.notifications(named: name)
-            subscriptions.append(Task { [weak self] in
-                for await _ in notifications {
-                    await self?.setInBackground(background)
+        if applicationUpdates == nil {
+            let changes = applicationState.changes
+            applicationUpdates = Task { [weak self] in
+                for await _ in changes {
+                    guard !Task.isCancelled else { return }
+                    await self?.updateApplicationState()
                 }
-            })
+            }
         }
+        updateApplicationState()
     }
 
-    private func setInBackground(_ isInBackground: Bool) {
+    private func updateApplicationState() {
+        let isInBackground = applicationState.isInBackground
         guard self.isInBackground != isInBackground else { return }
         self.isInBackground = isInBackground
         backgroundUpdate?.cancel()
@@ -564,7 +575,7 @@ public final actor MediaMixer {
             cameraGate.requiresCamera = isInBackground
         }
         let multitasking = allowsBackgroundCapture
-        if !multitasking || renderingTask == nil {
+        if isRunning && (!multitasking || renderingTask == nil) {
             setVideoRenderingMode(videoMixerSettings.mode)
         }
         guard #available(tvOS 17.0, *), !multitasking, isRunning || session.isRunning else {
@@ -653,12 +664,17 @@ extension MediaMixer: AsyncRunner {
     /// In the background, offscreen rendering requires multitasking camera
     /// access and recent capture callbacks. Manual input alone does not keep it
     /// active. The system controls camera, GPU and background execution access.
+    /// On UIKit platforms, create the mixer in the foreground. The mixer tracks
+    /// transitions from initialization and cannot detect an earlier background entry.
     public func startRunning() async {
         while let reset = screenReset {
             await reset.value
             if screenReset == reset { screenReset = nil }
         }
         guard !isRunning else { return }
+        #if os(iOS) || os(tvOS) || os(visionOS)
+        observeApplicationState()
+        #endif
         isRunning = true
         videoInput.start { queue in
             queue.startBatched(on: self) { mixer, frame in
@@ -671,9 +687,12 @@ extension MediaMixer: AsyncRunner {
             }
         }
         #if os(iOS) || os(tvOS) || os(visionOS)
-        observeApplicationState()
-        if #available(tvOS 17.0, *), !isInBackground, videoIO.isSuspended {
-            videoIO.resume()
+        if #available(tvOS 17.0, *) {
+            if isInBackground && !allowsBackgroundCapture {
+                videoIO.suspend()
+            } else if videoIO.isSuspended {
+                videoIO.resume()
+            }
         }
         #endif
         setVideoRenderingMode(videoMixerSettings.mode)
@@ -719,5 +738,42 @@ extension MediaMixer: AsyncRunner {
         screenReset = reset
         await reset.value
         if screenReset == reset { screenReset = nil }
+    }
+}
+
+// Notifications are delivered synchronously. Capture state even before the
+// first start, without accessing UIApplication.shared in a broadcast extension.
+final class MixerApplicationState: NSObject {
+    private let lock = NSLock()
+    private var background = false
+    private let events = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    private let center: NotificationCenter
+
+    var isInBackground: Bool { lock.withLock { background } }
+    var changes: AsyncStream<Void> { events.stream }
+
+    init(center: NotificationCenter = .default, background: Notification.Name, foreground: Notification.Name) {
+        self.center = center
+        super.init()
+        center.addObserver(self, selector: #selector(enterBackground), name: background, object: nil)
+        center.addObserver(self, selector: #selector(enterForeground), name: foreground, object: nil)
+    }
+
+    deinit {
+        center.removeObserver(self)
+        events.continuation.finish()
+    }
+
+    @objc private func enterBackground(_ notification: Notification) {
+        update(true)
+    }
+
+    @objc private func enterForeground(_ notification: Notification) {
+        update(false)
+    }
+
+    private func update(_ value: Bool) {
+        lock.withLock { background = value }
+        events.continuation.yield()
     }
 }

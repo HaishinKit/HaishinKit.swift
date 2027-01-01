@@ -5,6 +5,24 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct MediaMixerInputTests {
+    @Test func applicationStateTracksSetupAndRestartsBeforeTheConsumerRuns() async {
+        let center = NotificationCenter()
+        let background = Notification.Name("background")
+        let foreground = Notification.Name("foreground")
+        let state = MixerApplicationState(center: center, background: background, foreground: foreground)
+        #expect(!state.isInBackground)
+        center.post(name: background, object: nil)
+        #expect(state.isInBackground)
+        var changes = state.changes.makeAsyncIterator()
+        _ = await changes.next()
+        center.post(name: foreground, object: nil)
+        center.post(name: background, object: nil)
+        center.post(name: foreground, object: nil)
+        #expect(!state.isInBackground)
+        _ = await changes.next()
+        #expect(!state.isInBackground)
+    }
+
     @Test(arguments: [false, true])
     func removingAnOutputDuringDeliveryInvalidatesTheCurrentFrame(readd: Bool) {
         let outputs = RenderOutputs()

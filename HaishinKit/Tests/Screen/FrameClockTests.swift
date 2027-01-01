@@ -10,15 +10,38 @@ import Testing
         #expect(!gate.shouldWait(at: 10))
         gate.requiresCamera = true
         #expect(gate.shouldWait(at: 10))
-        gate.observe(arrival: 10)
+        gate.observe(arrival: 10, duration: CMTime(value: 1, timescale: 30))
         #expect(!gate.shouldWait(at: 10.050))
         #expect(gate.shouldWait(at: 10.101))
-        gate.observe(arrival: 11)
+        gate.observe(arrival: 11, duration: CMTime(value: 1, timescale: 30))
         #expect(!gate.shouldWait(at: 11))
         gate.reset()
         #expect(gate.shouldWait(at: 11))
         gate.requiresCamera = false
         #expect(!gate.shouldWait(at: 11))
+    }
+
+    @ScreenActor
+    @Test func slowCameraKeepsEveryBackgroundRenderSlotUntilCaptureStops() {
+        let gate = FrameClock.CameraGate()
+        gate.requiresCamera = true
+        for slot in 0..<30 {
+            let now = 10 + Double(slot) / 30
+            if slot.isMultiple(of: 6) {
+                gate.observe(arrival: now, duration: CMTime(value: 1, timescale: 5))
+            }
+            #expect(!gate.shouldWait(at: now))
+        }
+        gate.observe(arrival: 10.81, duration: CMTime(value: 1, timescale: 60))
+        #expect(!gate.shouldWait(at: 10.99))
+        #expect(gate.shouldWait(at: 11.21))
+        gate.reset()
+        gate.observe(arrival: 12, duration: .invalid)
+        gate.observe(arrival: 12.2, duration: .invalid)
+        #expect(!gate.shouldWait(at: 12.39))
+        #expect(gate.shouldWait(at: 12.61))
+        gate.observe(arrival: 13, duration: CMTime(value: 60, timescale: 1))
+        #expect(gate.shouldWait(at: 15.01))
     }
 
     @ScreenActor
