@@ -76,13 +76,20 @@ struct MediaMixerInputTests {
         let audio = AudioMixerInput(multiTrack: false)
         let pcm = try #require(AVAudioPCMBufferFactory.makeSinWave(48_000))
         let sample = try #require(pcm.makeSampleBuffer(AVAudioTime(sampleTime: 1024, atRate: 48_000)))
-        video.start { $0.start { _ in } }
+        let frames = AsyncStream<VideoMixer.Frame>.makeStream()
+        video.start { $0.start { frame in frames.continuation.yield(frame) } }
         audio.start { $0.start { _ in } }
         defer {
             video.finish()
             audio.finish()
         }
         video.queue.sync { video.append(0, buffer: image) }
+        video.queue.sync { video.capture(0, sampleBuffer: image, cameraArrival: 10) }
+        var input = frames.stream.makeAsyncIterator()
+        let manual = try #require(await input.next())
+        #expect(manual.input === image)
+        #expect(manual.cameraArrival == nil)
+        #expect(await input.next()?.cameraArrival == 10)
         audio.queue.sync {
             audio.append(0, buffer: pcm, when: AVAudioTime(sampleTime: 0, atRate: 48_000))
             audio.append(0, buffer: sample)

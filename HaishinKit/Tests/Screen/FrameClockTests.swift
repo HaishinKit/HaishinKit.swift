@@ -4,6 +4,39 @@ import Testing
 @testable import HaishinKit
 
 @Suite struct FrameClockTests {
+    @ScreenActor
+    @Test func onlyRecentCameraInputKeepsBackgroundCompositionActive() {
+        let gate = FrameClock.CameraGate()
+        #expect(!gate.shouldWait(at: 10))
+        gate.requiresCamera = true
+        #expect(gate.shouldWait(at: 10))
+        gate.observe(arrival: 10)
+        #expect(!gate.shouldWait(at: 10.050))
+        #expect(gate.shouldWait(at: 10.101))
+        gate.observe(arrival: 11)
+        #expect(!gate.shouldWait(at: 11))
+        gate.reset()
+        #expect(gate.shouldWait(at: 11))
+        gate.requiresCamera = false
+        #expect(!gate.shouldWait(at: 11))
+    }
+
+    @ScreenActor
+    @Test(.timeLimit(.minutes(1)))
+    func backgroundWaitEndsOnForegroundOrCancellation() async {
+        let gate = FrameClock.CameraGate()
+        gate.requiresCamera = true
+        let foreground = Task { @ScreenActor in await gate.waitForCamera() }
+        await Task.yield()
+        gate.requiresCamera = false
+        await foreground.value
+        gate.requiresCamera = true
+        let cancelled = Task { @ScreenActor in await gate.waitForCamera() }
+        await Task.yield()
+        cancelled.cancel()
+        await cancelled.value
+    }
+
     @Test(arguments: [24.0, 30, 50, 60, 29.97, 30_000.0 / 1_001, 60_000.0 / 1_001])
     func exactCadenceSurvivesLongRunsAndEncoderRateControl(fps: Double) throws {
         let interval = try #require(FrameClock.frameDuration(fps))

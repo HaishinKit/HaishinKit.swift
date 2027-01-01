@@ -136,6 +136,13 @@ public final actor MediaMixer {
     private var subscriptions: [Task<Void, Never>] = []
     private var audioInterruption: Task<Void, Never>?
     private var isInBackground = false
+    private var backgroundUpdate: Task<Void, Never>?
+    private var allowsBackgroundCapture: Bool {
+        if #available(tvOS 17.0, *) {
+            return session.isMultitaskingCameraAccessEnabled
+        }
+        return false
+    }
     private var renderingTask: Task<Void, Never>?
     private var videoModeGeneration: UInt64 = 0
     private var screenReset: Task<Void, Never>?
@@ -148,6 +155,8 @@ public final actor MediaMixer {
     private lazy var session: (any CaptureSessionConvertible) = captureSessionMode.makeSession()
     @ScreenActor
     private var frameClock: FrameClock?
+    @ScreenActor
+    private lazy var cameraGate = FrameClock.CameraGate()
 
     /// Creates a new instance.
     ///
@@ -303,7 +312,7 @@ public final actor MediaMixer {
 
     /// Sets the output frame rate of the mixer.
     ///
-    /// Offscreen composition continues without a camera. Frames have a fixed
+    /// Foreground offscreen composition continues without a camera. Frames have a fixed
     /// duration and a slow render skips missed intervals. Configure the capture
     /// rate separately for this mode. Passthrough applies the rate to the first
     /// attached camera and preserves the input timestamps.
@@ -448,10 +457,12 @@ public final actor MediaMixer {
         guard isRunning else { return }
         renderingTask?.cancel()
         renderingTask = nil
-        guard mode == .offscreen, !isInBackground, let duration = FrameClock.frameDuration(frameRate) else { return }
+        guard mode == .offscreen, !isInBackground || allowsBackgroundCapture,
+              let duration = FrameClock.frameDuration(frameRate) else { return }
         let generation = videoModeGeneration
         renderingTask = Task { @ScreenActor [weak self] in
-            guard !Task.isCancelled, let screen = self?.screen, screen.prepareVideo(generation: generation) else { return }
+            guard !Task.isCancelled, let screen = self?.screen, let gate = self?.cameraGate,
+                  screen.prepareVideo(generation: generation) else { return }
             self?.frameClock = FrameClock(
                 duration: duration,
                 now: CMClock.hostTimeClock.time.seconds,
@@ -460,6 +471,9 @@ public final actor MediaMixer {
             while !Task.isCancelled, let deadline = self?.frameClock?.deadline {
                 do {
                     try await FrameClock.sleep(until: deadline)
+                    if gate.requiresCamera {
+                        await gate.waitForCamera()
+                    }
                 } catch {
                     return
                 }
@@ -483,6 +497,9 @@ public final actor MediaMixer {
     @ScreenActor
     private func appendToScreen(_ frame: VideoMixer.Frame) {
         guard !Task.isCancelled, screen.prepareVideo(generation: frame.modeGeneration) else { return }
+        if let arrival = frame.cameraArrival {
+            cameraGate.observe(arrival: arrival)
+        }
         let isMainTrack = frame.isMainTrack && frame.track == screen.videoTrackScreenObject.track
         screen.append(frame.track, buffer: frame.input, isMainTrack: isMainTrack)
         if isMainTrack {
@@ -541,8 +558,16 @@ public final actor MediaMixer {
     private func setInBackground(_ isInBackground: Bool) {
         guard self.isInBackground != isInBackground else { return }
         self.isInBackground = isInBackground
-        setVideoRenderingMode(videoMixerSettings.mode)
-        guard #available(tvOS 17.0, *), !session.isMultitaskingCameraAccessEnabled, isRunning || session.isRunning else {
+        backgroundUpdate?.cancel()
+        backgroundUpdate = Task { @ScreenActor in
+            guard !Task.isCancelled else { return }
+            cameraGate.requiresCamera = isInBackground
+        }
+        let multitasking = allowsBackgroundCapture
+        if !multitasking || renderingTask == nil {
+            setVideoRenderingMode(videoMixerSettings.mode)
+        }
+        guard #available(tvOS 17.0, *), !multitasking, isRunning || session.isRunning else {
             return
         }
         if isInBackground {
@@ -624,6 +649,10 @@ extension MediaMixer: AsyncRunner {
     // MARK: AsyncRunner
     /// Starts mixing and installs the audio and video consumers before returning.
     /// Calling this method again while running has no effect.
+    ///
+    /// In the background, offscreen rendering requires multitasking camera
+    /// access and recent capture callbacks. Manual input alone does not keep it
+    /// active. The system controls camera, GPU and background execution access.
     public func startRunning() async {
         while let reset = screenReset {
             await reset.value
@@ -684,6 +713,7 @@ extension MediaMixer: AsyncRunner {
         }
         let reset = Task { @ScreenActor in
             frameClock = nil
+            cameraGate.reset()
             screen.reset()
         }
         screenReset = reset

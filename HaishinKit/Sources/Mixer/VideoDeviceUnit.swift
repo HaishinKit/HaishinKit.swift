@@ -204,6 +204,6 @@ final class VideoCaptureUnitDataOutput: NSObject, AVCaptureVideoDataOutputSample
     }
 
     func captureOutput(_ captureOutput: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        videoMixer.capture(track, sampleBuffer: sampleBuffer)
+        videoMixer.capture(track, sampleBuffer: sampleBuffer, cameraArrival: CMClock.hostTimeClock.time.seconds)
     }
 }

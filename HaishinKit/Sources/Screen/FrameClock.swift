@@ -108,3 +108,48 @@ struct FrameClock {
         }
     }
 }
+
+extension FrameClock {
+    /// PiP may keep a camera running in the background. Park the render task
+    /// when capture stops, without polling or starting a task for each input.
+    @ScreenActor
+    final class CameraGate {
+        var requiresCamera = false {
+            didSet {
+                if !requiresCamera { wake() }
+            }
+        }
+        private var lastArrival: TimeInterval?
+        private var waiter: AsyncStream<Void>.Continuation?
+
+        func observe(arrival: TimeInterval) {
+            lastArrival = arrival
+            if requiresCamera { wake() }
+        }
+
+        func reset() {
+            lastArrival = nil
+            wake()
+        }
+
+        func shouldWait(at now: TimeInterval) -> Bool {
+            // Allow three 30 fps periods for normal jitter and transient gaps.
+            guard requiresCamera, let lastArrival else { return requiresCamera }
+            return now - lastArrival > 0.1
+        }
+
+        func waitForCamera() async {
+            while !Task.isCancelled, shouldWait(at: CMClock.hostTimeClock.time.seconds) {
+                let signal = AsyncStream<Void>.makeStream()
+                waiter = signal.continuation
+                var iterator = signal.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+        }
+
+        private func wake() {
+            waiter?.finish()
+            waiter = nil
+        }
+    }
+}
