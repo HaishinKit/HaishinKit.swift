@@ -51,13 +51,57 @@ public actor SRTConnection: NetworkConnection {
         continuation.yield(currentStatus)
         return stream
     }
-    /// The latest socket statistics, or `nil` if no socket exists.
+    /// Reads fresh native statistics for the connected peer.
     ///
-    /// Reading this property returns the cached snapshot; it does not request a new measurement.
-    public var performanceData: SRTPerformanceData? {
-        get async {
-            return await socket.performanceData
-        }
+    /// The interval is shared by all readers of this connection, including session statistics
+    /// and the optional recorder. Coordinate one resetting reader per connection.
+    /// - Parameter resetInterval: When true, start a new interval after sampling. Totals are preserved.
+    /// - Returns: The snapshot, or nil when no peer is connected or the connection changed.
+    /// - Throws: A socket error if libsrt cannot read statistics for a connected peer.
+    public func getPerformanceData(resetInterval: Bool) async throws -> SRTPerformanceData? {
+        guard currentStatus == .connected else { return nil }
+        let active = socket
+        let snapshot = try await active.getPerformanceData(resetInterval: resetInterval)
+        guard isCurrent(active), currentStatus == .connected else { return nil }
+        return snapshot
+    }
+
+    /// Samples the same native interval as ``getPerformanceData(resetInterval:)`` in common units.
+    /// - Parameter resetInterval: When true, reset the native interval after sampling.
+    /// - Returns: SRT transport statistics in bits per second and milliseconds, or nil if unavailable.
+    public func getStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
+        guard let data = try? await getPerformanceData(resetInterval: resetInterval) else { return nil }
+        var result = StreamSessionStatistics(
+            timestampNanos: streamMonotonicTime(),
+            totalBytesSent: Int64(clamping: data.bytesSent),
+            totalBytesReceived: Int64(clamping: data.bytesReceived),
+            sendBitrate: data.sendRateMbps * 1_000_000,
+            receiveBitrate: data.receiveRateMbps * 1_000_000,
+            queuedSendBytes: Int64(data.sendBufferBytes),
+            transportLayer: "srt_transport"
+        )
+        result.roundTripTimeMillis = data.roundTripTimeMs
+        let bandwidth = data.mbpsBandwidth * 1_000_000
+        result.estimatedAvailableBitrate = bandwidth >= 1 && bandwidth < Double(Int64.max) ? Int64(bandwidth) : nil
+        result.totalPacketsSent = data.pktSentTotal
+        result.totalPacketsReceived = data.pktRecvTotal
+        result.totalPacketsLostOnSend = Int64(data.pktSndLossTotal)
+        result.totalPacketsLostOnReceive = Int64(data.pktRcvLossTotal)
+        result.totalPacketsRetransmitted = Int64(data.pktRetransTotal)
+        result.sendBufferDurationMillis = Double(data.msSndBuf)
+        return result
+    }
+
+    /// Samples the bitrate strategy without resetting the native SRT measurement interval.
+    /// - Parameter resetInterval: Advance the strategy interval and dispatch the event when true.
+    /// - Returns: The monitor event, or nil if disconnected or no interval is available.
+    public func updateStatistics(resetInterval: Bool) async -> NetworkMonitorEvent? {
+        guard currentStatus == .connected, let monitor = networkMonitor else { return nil }
+        let active = socket
+        guard let event = try? await monitor.collect(resetInterval: resetInterval),
+              isCurrent(active) else { return nil }
+        if resetInterval { await dispatch(event, from: active) }
+        return event
     }
 
     private weak var playback: Playback?
@@ -91,8 +135,7 @@ public actor SRTConnection: NetworkConnection {
             continuation.finish()
         }
         // Keep the runtime alive until epoll and any suspended I/O have been retired.
-        Task { [networkMonitor, streams, socket] in
-            await networkMonitor?.stopRunning()
+        Task { [streams, socket] in
             for stream in streams {
                 await stream.close()
             }
@@ -175,20 +218,8 @@ public actor SRTConnection: NetworkConnection {
             guard await active.attach(self), isCurrent(active) else {
                 throw Error.invalidState
             }
-            let monitor = NetworkMonitor(active)
-            let events = await monitor.event
-            await monitor.startRunning()
-            guard isCurrent(active) else {
-                await monitor.stopRunning()
-                throw Error.invalidState
-            }
-            networkMonitor = monitor
+            networkMonitor = NetworkMonitor(active)
             currentStatus = .connected
-            Task { [weak self, active] in
-                for await event in events {
-                    await self?.dispatch(event, from: active)
-                }
-            }
         } catch {
             await active.stopRunning()
             if isCurrent(active) {
@@ -208,7 +239,7 @@ public actor SRTConnection: NetworkConnection {
         }
     }
 
-    /// Closes the connection and its streams, stops network monitoring, and resets the socket.
+    /// Closes the connection and its streams, discards the monitoring baseline, and resets the socket.
     public func close() async {
         if let closeTask {
             await closeTask.value
@@ -274,7 +305,6 @@ public actor SRTConnection: NetworkConnection {
 
     private func finishClosing() async {
         defer { closeTask = nil }
-        await networkMonitor?.stopRunning()
         networkMonitor = nil
         for stream in streams {
             await stream.close()

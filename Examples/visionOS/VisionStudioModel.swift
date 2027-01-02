@@ -8,6 +8,7 @@ import SRTHaishinKit
 @MainActor
 final class VisionStudioModel: ObservableObject {
     @Published var softwareVideoCodec: SampleSoftwareVideoCodec = .system
+    let history = ConnectionHistoryModel()
     @Published var server = Preference.default.uri
     @Published var publishing = UserDefaults.standard.bool(forKey: "visionos.studio.publishing") {
         didSet { UserDefaults.standard.set(publishing, forKey: "visionos.studio.publishing") }
@@ -114,6 +115,7 @@ final class VisionStudioModel: ObservableObject {
                     self.readyState = state
                 }
             }
+            if publishing { await history.watch(next, protocolName: url.scheme?.uppercased() ?? "RTMP", mixer: mixer) }
             try await next.connect { [weak self] in
                 Task { @MainActor in
                     guard let self, self.generation == id else { return }
@@ -156,6 +158,7 @@ final class VisionStudioModel: ObservableObject {
         if let view { await mixer.removeOutput(view) }
         await mixer.stopRunning()
         try? await previous.close()
+        await history.stop()
         view?.layer.flushAndRemoveImage()
         readyState = .closed
         busy = false

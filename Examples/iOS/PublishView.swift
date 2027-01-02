@@ -397,6 +397,10 @@ struct PublishView: View {
                     Spacer()
 
                     VStack(alignment: .trailing, spacing: 8) {
+                        ConnectionHistoryButton(model: model.history)
+                            .tint(.white)
+                        ConnectionStatisticsBadge(model: model.history)
+                            .foregroundStyle(.white)
                         HStack(spacing: 6) {
                             if model.readyState == .open {
                                 StatusBadge(text: "LIVE", color: .red)

@@ -24,6 +24,7 @@ import Testing
         let session = SRTSession(uri: uri, mode: mode, configuration: nil)
         let stream = try #require(await session.stream as? SRTStream)
         let states = await session.readyState
+        let lifecycle = await session.events()
         let (callbacks, events) = AsyncStream<Int>.makeStream()
         for attempt in 1...2 {
             if mode == .publish {
@@ -33,9 +34,15 @@ import Testing
             let accepting = Task { try await session.connect { events.yield(attempt) } }
             do {
                 try await session.connection.waitUntilListening()
+                #expect(await session.getStatistics(resetInterval: false) == nil)
                 try await peer.connect(URL(string: "srt://127.0.0.1:\(port)?conntimeo=1000"))
                 try await accepting.value
                 try #require(await session.connected)
+                let stats = try #require(await session.getStatistics(resetInterval: false))
+                #expect(stats.transportLayer == "srt_transport")
+                #expect(stats.encoding != nil)
+                #expect(stats.totalBytesSent == 0)
+                #expect(stats.totalBytesReceived == 0)
                 try #require(await stream.readyState == (mode == .publish ? .publishing : .playing))
                 if attempt == 1 {
                     try await session.close()
@@ -48,6 +55,7 @@ import Testing
                     try #require(values == [.connecting, .open, .closed])
                 }
                 #expect(await !session.connected)
+                #expect(await session.getStatistics(resetInterval: true) == nil)
                 #expect(await stream.readyState == .idle)
             } catch {
                 accepting.cancel()
@@ -56,6 +64,12 @@ import Testing
                 throw error
             }
         }
+        let observed = await lifecycle.collect { $0.count == 8 }
+        let start = mode == .publish ? "publish_started" : "playback_started"
+        let cycle = ["connection_attempt", "connection_success", start, "session_closed"]
+        #expect(observed.map(\.name) == cycle + cycle)
+        #expect(Set(observed.map(\.attemptId)).count == 2)
+        #expect(observed.compactMap(\.reason) == ["client_closed", "transport_closed"])
         events.finish()
         let notifications = await callbacks.collect { _ in false }
         #expect(notifications == [2])
@@ -82,7 +96,7 @@ import Testing
             #expect(await !session.connected)
             #expect(await stream.readyState == .idle)
             events.finish()
-            let notifications = await callbacks.collect { _ in false }
+            let notifications: [Void] = await callbacks.collect { _ in false }
             #expect(notifications.count == 1)
         } catch {
             accepting.cancel()

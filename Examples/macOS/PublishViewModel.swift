@@ -38,6 +38,7 @@ final class PublishDestination: ObservableObject, Identifiable {
     var telemetryGeneration: UUID { attempt }
     @Published fileprivate(set) var measuredFPS: UInt16?
     @Published fileprivate(set) var activeEncodingDescription: String?
+    let history = ConnectionHistoryModel()
     fileprivate var session: (any StreamSession)?
     fileprivate var operation: Task<Void, Never>?
     fileprivate var monitor: Task<Void, Never>?
@@ -274,6 +275,8 @@ final class PublishViewModel: ObservableObject {
                 try await makeSession(destination, endpoint: url, encoding: encoding, configuration: configuration)
                 try Task.checkCancellation()
                 guard let session = destination.session else { throw StreamSessionBuilderFactory.Error.notFound }
+                await destination.history.watch(session, protocolName: destination.protocolScheme?.uppercased() ?? "RTMP", mixer: mixer)
+                try Task.checkCancellation()
                 try await session.connect { [weak self, weak destination] in
                     Task { @MainActor in
                         guard let self, let destination else { return }
@@ -353,6 +356,7 @@ final class PublishViewModel: ObservableObject {
             destination.session = nil
             await mixer.removeOutput(session.stream)
             try? await session.close()
+            await destination.history.stop()
         }
         destinationTelemetry.removeValue(forKey: destination.id)
         destination.endpoint = nil

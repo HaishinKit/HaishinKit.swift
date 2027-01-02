@@ -7,6 +7,21 @@ import libsrt
 /// `Total` are cumulative; other counters describe the library’s measurement interval.
 /// Rates, buffer sizes, and timing values describe the sampled state.
 public struct SRTPerformanceData: Sendable {
+    /// Cumulative outgoing bytes, including SRT overhead and retransmissions.
+    public var bytesSent: UInt64 { byteSentTotal }
+    /// Cumulative incoming bytes, including SRT overhead.
+    public var bytesReceived: UInt64 { byteRecvTotal }
+    /// Bytes awaiting acknowledgement in the native send buffer.
+    public var sendBufferBytes: Int32 { byteSndBuf }
+    /// Bytes in the native receive buffer.
+    public var receiveBufferBytes: Int32 { byteRcvBuf }
+    /// Estimated round-trip time in milliseconds.
+    public var roundTripTimeMs: Double { msRTT }
+    /// Outgoing rate in megabits per second.
+    public var sendRateMbps: Double { mbpsSendRate }
+    /// Incoming rate in megabits per second.
+    public var receiveRateMbps: Double { mbpsRecvRate }
+
     /// The elapsed time since the socket started, in milliseconds.
     public let msTimeStamp: Int64
     /// The total number of sent data packets, including retransmissions.

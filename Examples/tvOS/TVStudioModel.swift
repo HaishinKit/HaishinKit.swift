@@ -9,6 +9,7 @@ import SwiftUI
 
 @MainActor
 final class TVStudioModel: ObservableObject {
+    let history = ConnectionHistoryModel()
     enum Transport: String, CaseIterable {
         case srt = "SRT"
         case rtmp = "RTMP"
@@ -281,6 +282,7 @@ final class TVStudioModel: ObservableObject {
                         }
                     }
                 }
+                if direction == .send { await history.beginManual(stream: stream, protocolName: "SRT") }
                 try await connection.connect(url)
                 statusTask?.cancel()
                 discovery.stopAdvertising()
@@ -288,7 +290,9 @@ final class TVStudioModel: ObservableObject {
                     await connection.close()
                     return
                 }
+                if direction == .send { await history.event("connection_success") }
                 if direction == .receive { await stream.play() } else { await stream.publish() }
+                if direction == .send { await history.event("publish_started") }
                 guard run == generation, !Task.isCancelled else {
                     await stream.close()
                     return
@@ -297,16 +301,20 @@ final class TVStudioModel: ObservableObject {
                 statusTask = Task {
                     for await status in await connection.status where status == .closed {
                         guard run == generation, !Task.isCancelled else { return }
+                        if direction == .send { await history.event("session_closed", reason: "transport_closed") }
                         await stop()
                         return
                     }
                 }
                 monitorTask = Task {
                     while run == generation && !Task.isCancelled {
-                        if let stats = await connection.performanceData, !Task.isCancelled {
-                            let rate = direction == .send ? stats.mbpsSendRate : stats.mbpsRecvRate
-                            let loss = direction == .send ? stats.pktSndLoss : stats.pktRcvLoss
-                            networkSummary = String(format: "%@ %.2f Mbps · RTT %.1f ms · Loss %d", direction == .send ? "TX" : "RX", rate, stats.msRTT, loss)
+                        _ = await connection.updateStatistics(resetInterval: true)
+                        if let stats = await connection.getStatistics(resetInterval: true) {
+                            guard run == generation, !Task.isCancelled else { return }
+                            let rate = direction == .send ? stats.sendBitrate : stats.receiveBitrate
+                            let loss = direction == .send ? stats.totalPacketsLostOnSend : stats.totalPacketsLostOnReceive
+                            networkSummary = String(format: "%@ %.2f Mbps · RTT %.1f ms · Total loss %lld", direction == .send ? "TX" : "RX", rate / 1_000_000, stats.roundTripTimeMillis ?? 0, loss ?? 0)
+                            if direction == .send { await history.sample(stats, stream: stream, mixer: mixer) }
                         }
                         try? await Task.sleep(for: .seconds(1))
                     }
@@ -321,6 +329,7 @@ final class TVStudioModel: ObservableObject {
                 guard run == generation, !Task.isCancelled else { return }
                 phase = .idle
                 errorMessage = "SRT connection failed: \(error)"
+                if direction == .send { await history.event("session_closed", reason: "connection_failed"); await history.stop() }
             }
         }
     }
@@ -340,6 +349,8 @@ final class TVStudioModel: ObservableObject {
         let connecting = connectionTask
         await connection?.close()
         await connecting?.value
+        await history.event("session_closed", reason: "client_closed")
+        await history.stop()
         if let stream {
             await mixer.removeOutput(stream)
             await stream.attachAudioPlayer(nil)
@@ -421,6 +432,7 @@ final class TVStudioModel: ObservableObject {
                     await media.setSoundTransform(.init(volume: muted ? 0 : 1))
                 }
                 guard run == generation, !Task.isCancelled else { throw CancellationError() }
+                if direction == .send { await history.watch(session, protocolName: transport == .rtmp ? "RTMP" : "WHIP", mixer: mixer) }
                 try await session.connect { [weak self] in
                     Task { @MainActor in
                         guard let self, self.generation == run else { return }
@@ -444,6 +456,7 @@ final class TVStudioModel: ObservableObject {
                             return
                         }
                         if let rtmp = media as? RTMPStream, direction == .receive {
+                            _ = await session.updateStatistics(resetInterval: true)
                             let info = await rtmp.info
                             networkSummary = String(format: "RTMP RX %.2f Mbps", Double(info.currentBytesPerSecond) * 8 / 1_000_000)
                         } else {
@@ -469,6 +482,7 @@ final class TVStudioModel: ObservableObject {
             await otherStream.attachAudioPlayer(nil)
         }
         do { try await otherSession?.close() } catch { errorMessage = "Could not close the server session: \(error)" }
+        await history.stop()
         if let rtc = otherStream as? RTCStream { await rtc.close() }
         otherSession = nil
         otherStream = nil

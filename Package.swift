@@ -80,7 +80,9 @@ let package = Package(
             name: "HaishinKit",
             dependencies: ["Logboard"],
             path: "HaishinKit/Sources",
-            swiftSettings: swiftSettings
+            resources: [.process("Resources")],
+            swiftSettings: swiftSettings,
+            linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .target(
             name: "RTMPHaishinKit",

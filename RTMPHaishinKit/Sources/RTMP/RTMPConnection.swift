@@ -236,7 +236,8 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     private var socket: RTMPSocket?
     private var chunks: [UInt16: RTMPChunkMessageHeader] = [:]
     private var streams: [RTMPStream] = []
-    private var sequence: Int64 = 0
+    private var acknowledgements = RTMPAcknowledgementTracker()
+    private var receivedBytes: Int64 = 0
     private var bandWidth: UInt32 = 0
     private var handshake: RTMPHandshake = .init()
     private var handshakeStartedAt: DispatchTime?
@@ -271,6 +272,12 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     private nonisolated let output = MediaQueue<(RTMPChunkType, RTMPChunkStreamId, any RTMPMessage)>()
     private let authenticator = RTMPAuthenticator()
     private var networkMonitor: NetworkMonitor?
+    private var statisticsSampler = StreamStatisticsSampler()
+    private var mediaWriteObserver: (@Sendable (Int64) -> Void)?
+
+    func setMediaWriteObserver(_ observer: (@Sendable (Int64) -> Void)?) {
+        mediaWriteObserver = observer
+    }
     private var statusContinuation: AsyncStream<RTMPStatus>.Continuation?
     private var currentTransactionId = RTMPConnection.connectTransactionId
 
@@ -361,7 +368,10 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
         handshakeStartedAt = nil
         handshake.clear()
         chunks.removeAll()
-        sequence = 0
+        acknowledgements = RTMPAcknowledgementTracker()
+        receivedBytes = 0
+        windowSizeS = Self.defaultWindowSizeS
+        statisticsSampler.reset()
         readyState = .uninitialized
         inputBuffer = RTMPChunkBuffer()
         chunkSizeC = RTMPChunkMessageHeader.chunkSize
@@ -369,7 +379,7 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
         currentTransactionId = Self.connectTransactionId
         socket = RTMPSocket(qualityOfService: qualityOfService, securityLevel: secure ? .negotiatedSSL : .none)
         networkMonitor = await socket?.makeNetworkMonitor()
-        guard let socket, let networkMonitor else {
+        guard let socket else {
             throw Error.invalidState
         }
         do {
@@ -388,19 +398,20 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
                         while self.socket === socket {
                             let (data, receivedAt) = try await socket.recv()
                             guard self.socket === socket else { return }
+                            receivedBytes += Int64(data.count)
                             try await listen(data, receivedAt: receivedAt, from: socket)
+                            guard self.socket === socket else { return }
+                            if readyState == .handshakeDone,
+                               let ack = acknowledgements.receive(total: receivedBytes, window: windowSizeS) {
+                                doOutput(ack.first ? .zero : .one, chunkStreamId: .control,
+                                         message: RTMPAcknowledgementMessage(sequence: ack.sequence))
+                            }
                         }
                     } catch {
                         // An old receive loop can finish after a reconnect has replaced its socket.
                         guard self.socket === socket else { return }
                         try? await close()
                     }
-                }
-            }
-            Task {
-                for await event in await networkMonitor.event {
-                    guard self.socket === socket else { return }
-                    await dispatch(event)
                 }
             }
             for stream in streams {
@@ -429,7 +440,7 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
                     case .success(let command):
                         self.socket = nil
                         await socket.close()
-                        await networkMonitor.stopRunning()
+                        networkMonitor = nil
                         isConnecting = false
                         return try await connect(command, arguments: arguments)
                     case .failure:
@@ -460,7 +471,7 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
         }
         output.cancel()
         await socket?.close()
-        await networkMonitor?.stopRunning()
+        networkMonitor = nil
 
         let status = readyState == .handshakeDone ?
             Code.connectClosed.status("") :
@@ -518,11 +529,11 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
                 try await close()
                 break
             }
+            let observer = mediaWriteObserver
             output.start(on: socket) { socket, item in
-                socket.send(item.0, chunkStreamId: item.1, message: item.2)
+                socket.send(item.0, chunkStreamId: item.1, message: item.2, mediaWriteObserver: observer)
             }
             doOutput(.zero, chunkStreamId: .command, message: message)
-            await networkMonitor?.startRunning()
         case .handshakeDone:
             inputBuffer.put(data)
             var rollbackPosition = inputBuffer.position
@@ -553,20 +564,32 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
         }
     }
 
-    private func dispatch(_ event: NetworkMonitorEvent) async {
-        switch event {
-        case .status(let report), .publishInsufficientBWOccured(let report):
-            if windowSizeS * (sequence + 1) <= report.totalBytesIn {
-                doOutput(sequence == 0 ? .zero : .one, chunkStreamId: .control, message: RTMPAcknowledgementMessage(sequence: UInt32(report.totalBytesIn)))
-                sequence += 1
+    /// Samples the legacy monitor and optionally updates stream information and bitrate strategies.
+    /// - Parameter resetInterval: Pass true to advance the monitor and dispatch the sample.
+    /// - Returns: The current event, or nil before the first complete interval or while disconnected.
+    public func updateStatistics(resetInterval: Bool) async -> NetworkMonitorEvent? {
+        guard connected, !isClosing, let socket, let monitor = networkMonitor,
+              let event = try? await monitor.collect(resetInterval: resetInterval),
+              self.socket === socket, connected, !isClosing else { return nil }
+        if resetInterval {
+            for stream in streams {
+                guard self.socket === socket, connected, !isClosing else { return nil }
+                await stream.dispatch(event)
             }
-        case .reset:
-            // noop
-            break
         }
-        for stream in streams {
-            await stream.dispatch(event)
-        }
+        return event
+    }
+
+    /// Measures application bytes including RTMP headers and control messages before TLS.
+    /// - Parameter resetInterval: Start a new rate interval after reading the cumulative totals.
+    /// - Returns: A transport snapshot or nil if the connection or interval is unavailable.
+    public func getStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
+        guard connected, !isClosing, let socket else { return nil }
+        let report = await socket.statisticsCounters()
+        guard self.socket === socket, connected, !isClosing else { return nil }
+        return statisticsSampler.sample(sent: Int64(report.totalBytesOut), received: Int64(report.totalBytesIn),
+                                        queued: Int64(report.queueBytesOut), layer: "tcp_transport",
+                                        resetInterval: resetInterval, time: report.timestampNanos)
     }
 
     private func dispatch(_ message: some RTMPMessage, type: RTMPChunkType) async {
