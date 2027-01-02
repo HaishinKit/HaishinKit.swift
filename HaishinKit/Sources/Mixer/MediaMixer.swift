@@ -131,6 +131,14 @@ public final actor MediaMixer {
     /// Whether the mixer is accepting captured and manually supplied samples.
     public private(set) var isRunning = false
 
+    /// AVFoundation camera callbacks across attached cameras, before mixing/encoding.
+    /// Manual/test-signal sources return nil; dropped callbacks are not encoder drops.
+    /// - Parameter resetInterval: Start a new measurement interval after this read.
+    /// - Returns: A fresh snapshot, or nil if unavailable.
+    public func getCaptureStatistics(resetInterval: Bool) -> StreamCaptureStatistics? {
+        videoIO.getCaptureStatistics(resetInterval: resetInterval)
+    }
+
     private var outputs: [any MediaMixerOutput] = []
     private nonisolated let renderOutputs = RenderOutputs()
     #if os(iOS) || os(tvOS) || os(visionOS)

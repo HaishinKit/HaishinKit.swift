@@ -6,6 +6,48 @@ import Testing
 @testable import RTCHaishinKit
 
 @Suite struct HTTPSessionTests {
+    @Test(.timeLimit(.minutes(1)))
+    func pendingDeleteCannotCloseTheNextAttempt() async throws {
+        let server = try OfferGateServer()
+        defer { server.stop() }
+        let uri = try await server.start()
+        let session = HTTPSession(uri: uri, mode: .playback, configuration: nil)
+        let first = Task { try await session.connect {} }
+        defer { first.cancel() }
+        for _ in 0..<250 where server.capturedOffer() == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let offer = try #require(server.capturedOffer())
+        // Accept the signaling request without establishing an ICE connection.
+        let peer = try RTCPeerConnection(RTCConfiguration(isAutoNegotionEnabled: false))
+        defer { peer.close() }
+        try peer.setRemoteDesciption(offer, type: .offer)
+        let answer = try peer.createAnswer()
+        server.acceptOffer(answer)
+        try await first.value
+        #expect(await session.latestSessionEvent()?.name == "connection_attempt")
+        #expect(await session.getStatistics(resetInterval: false) == nil)
+        let closing = Task { try await session.close() }
+        defer { closing.cancel() }
+        for _ in 0..<250 where !server.hasPendingDelete() {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(server.hasPendingDelete())
+        let second = Task { try await session.connect {} }
+        defer { second.cancel() }
+        for _ in 0..<250 where server.capturedOffer() == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(server.capturedOffer() != nil)
+        let attempt = try #require(await session.latestSessionEvent())
+        #expect(attempt.name == "connection_attempt")
+        server.finishDelete()
+        try await closing.value
+        #expect(await session.latestSessionEvent() == attempt)
+        server.rejectOffer()
+        _ = await second.result
+    }
+
     @Test func closingWhileNegotiatingDoesNotEnableASecondAttempt() async throws {
         let server = try OfferGateServer()
         defer { server.stop() }
@@ -73,6 +115,7 @@ private final class OfferGateServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "haishinkit.http-offer-test")
     private let lock = NSLock()
+    private var pendingDelete: NWConnection?
     private var offer: String?
     private var count = 0
     private var connections: [NWConnection] = []
@@ -118,10 +161,16 @@ private final class OfferGateServer: @unchecked Sendable {
             let separator = Data("\r\n\r\n".utf8)
             if let boundary = self.received.range(of: separator) {
                 let header = String(decoding: self.received[..<boundary.lowerBound], as: UTF8.self)
+                if header.hasPrefix("DELETE ") {
+                    self.received.removeAll()
+                    self.lock.withLock { self.pendingDelete = connection }
+                    return
+                }
                 let length = header.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }
                     .flatMap { Int($0.split(separator: ":", maxSplits: 1)[1].trimmingCharacters(in: .whitespaces)) }
                 if let length, self.received.count - boundary.upperBound >= length {
                     let body = self.received[boundary.upperBound..<(boundary.upperBound + length)]
+                    self.received.removeAll()
                     self.lock.lock(); self.offer = String(decoding: body, as: UTF8.self); self.lock.unlock()
                     return
                 }
@@ -132,6 +181,23 @@ private final class OfferGateServer: @unchecked Sendable {
 
     func capturedOffer() -> String? { lock.lock(); defer { lock.unlock() }; return offer }
     func connectionCount() -> Int { lock.lock(); defer { lock.unlock() }; return count }
+    func acceptOffer(_ answer: String) {
+        queue.async { [self] in
+            guard let first = connections.first else { return }
+            lock.withLock { offer = nil }
+            let headers = "HTTP/1.1 201 Created\r\nLocation: /resource\r\nContent-Type: application/sdp\r\nContent-Length: \(answer.utf8.count)\r\nConnection: close\r\n\r\n"
+            first.send(content: Data((headers + answer).utf8), completion: .contentProcessed { _ in first.cancel() })
+        }
+    }
+
+    func hasPendingDelete() -> Bool { lock.withLock { pendingDelete != nil } }
+
+    func finishDelete() {
+        guard let connection = lock.withLock({ pendingDelete }) else { return }
+        connection.send(content: Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8),
+                        completion: .contentProcessed { _ in connection.cancel() })
+    }
+
     func rejectOffer() {
         queue.async { [self] in
             for connection in connections { connection.send(content: Data("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8),

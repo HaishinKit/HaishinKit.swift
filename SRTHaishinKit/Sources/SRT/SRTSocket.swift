@@ -20,8 +20,15 @@ final actor SRTSocket {
         })
     }
 
-    var performanceData: SRTPerformanceData {
-        .init(mon: perf)
+    func getPerformanceData(resetInterval: Bool) throws -> SRTPerformanceData? {
+        guard isRunning, status == .connected else { return nil }
+        var snapshot = CBytePerfMon()
+        guard srt_bstats(socket, &snapshot, resetInterval ? 1 : 0) != SRT_ERROR else {
+            let message = String(cString: srt_getlasterror_str())
+            guard status == .connected else { return nil }
+            throw Error.illegalState(message)
+        }
+        return .init(mon: snapshot)
     }
 
     var status: SRTSocketStatus {
@@ -29,7 +36,6 @@ final actor SRTSocket {
     }
 
     private(set) var isRunning = false
-    private var perf: CBytePerfMon = .init()
     private var socket: SRTSOCKET = SRT_INVALID_SOCK
     private weak var connection: SRTConnection?
     private var registration: SRTEventLoop.Registration?
@@ -211,18 +217,17 @@ final actor SRTSocket {
 
 extension SRTSocket: NetworkTransportReporter {
     // MARK: NetworkTransportReporter
-    func makeNetworkTransportReport() -> NetworkTransportReport {
+    func makeNetworkTransportReport(resetInterval: Bool = false) throws -> NetworkTransportReport {
+        // The strategy uses cumulative counters. Only explicit SRT samples own the native interval.
+        let data = try getPerformanceData(resetInterval: false)
         var bytes = 0
-        if isRunning, bstats() != SRT_ERROR {
-            // byteSndBuf is averaged. Use the current payload count alongside queued Swift bytes.
-            if srt_getsndbuffer(socket, nil, &bytes) == SRT_ERROR {
-                bytes = Int(perf.byteSndBuf)
-            }
+        if let data, srt_getsndbuffer(socket, nil, &bytes) == SRT_ERROR {
+            bytes = Int(data.byteSndBuf)
         }
         return .init(
             queueBytesOut: bytes + pendingBytes,
-            totalBytesIn: Int(perf.byteRecvTotal),
-            totalBytesOut: Int(perf.byteSentTotal)
+            totalBytesIn: Int(clamping: data?.byteRecvTotal ?? 0),
+            totalBytesOut: Int(clamping: data?.byteSentTotal ?? 0)
         )
     }
 
@@ -273,13 +278,6 @@ extension SRTSocket {
             return false
         }
         return true
-    }
-
-    private func bstats() -> Int32 {
-        guard socket != SRT_INVALID_SOCK else {
-            return SRT_ERROR
-        }
-        return srt_bstats(socket, &perf, 1)
     }
 
     private func makeSocketError() -> Error {

@@ -1,4 +1,5 @@
 import Foundation
+import HaishinKit
 import Network
 import Testing
 
@@ -91,6 +92,101 @@ import Testing
         #expect(await connection.handshakeDuration == nil)
         try await connection.close()
         _ = await secondAttempt.result
+    }
+
+    enum DisconnectTiming: CaseIterable {
+        case beforePlayStart, afterPlayStart, whileClosing
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: DisconnectTiming.allCases)
+    func disconnectWhileWaitingForPlayClosesSessionAttempt(timing: DisconnectTiming) async throws {
+        let queue = DispatchQueue(label: "RTMPConnectionTests.play")
+        let (listener, peers, url) = try await listen(on: queue)
+        defer { listener.cancel() }
+        let session = RTMPSession(uri: URL(string: url + "/stream")!, mode: .playback, configuration: nil)
+        let stream = try #require(await session.stream as? RTMPStream)
+        await session.setMaxRetryCount(0)
+        let attempt = Task { try await session.connect {} }
+        var connections = peers.makeAsyncIterator()
+        let peer = try #require(await connections.next())
+        peer.start(queue: queue)
+        defer { peer.cancel() }
+        let size = RTMPHandshake.sigSize
+        try await receive(1 + size, from: peer)
+        // A second caller during the handshake must leave the pending attempt intact.
+        let original = try #require(await session.latestSessionEvent())
+        try await session.connect {}
+        #expect(await session.latestSessionEvent() == original)
+        var handshake = Data(count: 1 + 2 * size)
+        handshake[0] = RTMPHandshake.protocolVersion
+        try await send(handshake, to: peer)
+        try await receive(size, from: peer)
+        // Respond to connect and createStream before exercising both sides of Play.Start.
+        let buffer = RTMPChunkBuffer()
+        for transaction in 1...2 {
+            let command = Data((transaction == 1 ? "connect" : "createStream").utf8)
+            var received = Data()
+            while received.range(of: command) == nil {
+                received.append(try await receive(1, from: peer))
+            }
+            let response = RTMPCommandMessage(streamId: 0, transactionId: transaction, objectEncoding: .amf0,
+                                              commandName: "_result", commandObject: nil, arguments: [1.0])
+            for chunk in buffer.putMessage(.zero, chunkStreamId: RTMPChunkStreamId.command.rawValue, message: response) {
+                try await send(chunk, to: peer)
+            }
+        }
+        for _ in 0..<200 where await stream.readyState != .play {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(await stream.readyState == .play)
+        if timing != .beforePlayStart {
+            let start = RTMPCommandMessage(streamId: 1, transactionId: 0, objectEncoding: .amf0,
+                                           commandName: "onStatus", commandObject: nil,
+                                           arguments: [["level": "status", "code": "NetStream.Play.Start"] as AMFObject])
+            for chunk in buffer.putMessage(.zero, chunkStreamId: RTMPChunkStreamId.command.rawValue, message: start) {
+                try await send(chunk, to: peer)
+            }
+            try await attempt.value
+            peer.cancel()
+            // A lost peer cannot acknowledge closeStream. Allow the existing request timeout.
+            let deadline = ContinuousClock.now.advanced(by: .milliseconds(Int(RTMPConnection.defaultRequestTimeout) + 3000))
+            if timing == .whileClosing {
+                while await stream.readyState != .idle, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                // The stream is idle but the receive loop is still waiting for closeStream.
+                await #expect(throws: RTMPConnection.Error.self) { try await session.close() }
+                while await session.connected, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                try #require(await !session.connected)
+            }
+            while await session.latestSessionEvent()?.name != "session_closed", ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        } else {
+            peer.cancel()
+            await #expect(throws: (any Error).self) { try await attempt.value }
+        }
+        let last = await session.latestSessionEvent()
+        #expect(last?.attemptId == original.attemptId)
+        #expect(last?.name == "session_closed")
+        switch timing {
+        case .beforePlayStart:
+            #expect(last?.reason == "publication_failed")
+        case .afterPlayStart:
+            #expect(last?.reason == "transport_closed")
+        case .whileClosing:
+            #expect(last?.reason == "client_closed")
+            let reconnect = Task { try await session.connect {} }
+            let next = try #require(await connections.next())
+            next.start(queue: queue)
+            defer { next.cancel() }
+            try await receive(1 + size, from: next)
+            #expect(await session.latestSessionEvent()?.attemptId != original.attemptId)
+            next.cancel()
+            _ = await reconnect.result
+        }
     }
 
     @Test(.timeLimit(.minutes(1)))

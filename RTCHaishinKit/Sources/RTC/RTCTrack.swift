@@ -76,7 +76,10 @@ class RTCTrack: RTCChannel {
     private var packetizer: (any RTPPacketizer)?
     private var receivingPacketizers: [UInt8: any RTPPacketizer] = [:]
 
-    init(id: Int32) throws {
+    private let statistics: RTCStatisticsCounter?
+
+    init(id: Int32, statistics: RTCStatisticsCounter? = nil) throws {
+        self.statistics = statistics
         self.id = id
         try RTCError.check(id)
         do {
@@ -112,21 +115,26 @@ class RTCTrack: RTCChannel {
 
     func send(_ buffer: CMSampleBuffer, runID: UUID) {
         packetizer?.append(buffer, runID: runID) { packet in
-            try? send(packet.data)
+            sendRTP(packet.data, video: true)
         }
     }
 
     func send(_ buffer: AVAudioCompressedBuffer, when: AVAudioTime) {
         packetizer?.append(buffer, when: when) { packet in
-            try? send(packet.data)
+            sendRTP(packet.data, video: false)
         }
     }
 
     func didReceiveMessage(_ message: Data) {
         // RTCP shares this callback when RTP/RTCP multiplexing is negotiated.
-        guard message.count >= 2, !(192...223).contains(message[1]) else { return }
+        guard message.count >= 2 else { return }
+        if (192...223).contains(message[message.startIndex + 1]) {
+            statistics?.feedback(message)
+            return
+        }
         do {
             let packet = try RTPPacket(message, allowPaddingOnly: true)
+            statistics?.record(message, outgoing: false, video: false)
             // The local receive description retains all offered codecs. Route by
             // the actual negotiated RTP payload type rather than the offer's first entry.
             let receiver: (any RTPPacketizer)?
@@ -141,6 +149,15 @@ class RTCTrack: RTCChannel {
             receiver.append(packet)
         } catch {
             logger.warn(error)
+        }
+    }
+
+    private func sendRTP(_ data: Data, video: Bool) {
+        do {
+            try send(data)
+            statistics?.record(data, outgoing: true, video: video)
+        } catch {
+            // Preserve the existing send behavior; failed submissions are not counted.
         }
     }
 

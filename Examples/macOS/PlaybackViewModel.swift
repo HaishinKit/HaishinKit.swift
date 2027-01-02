@@ -116,8 +116,8 @@ final class PlaybackViewModel: ObservableObject {
                 receiverMonitor = Task { [weak self] in
                     while !Task.isCancelled {
                         guard let self else { return }
-                        if let stats = await connection.performanceData, !Task.isCancelled {
-                            self.receiverSummary = String(format: NSLocalizedString("SRT RX %.0f kbps · RTT %.1f ms · Lost packets %d", comment: "SRT receive metrics"), stats.mbpsRecvRate * 1000, stats.msRTT, stats.pktRcvLoss)
+                        if let stats = try? await connection.getPerformanceData(resetInterval: true), !Task.isCancelled {
+                            self.receiverSummary = String(format: NSLocalizedString("SRT RX %.0f kbps · RTT %.1f ms · Lost packets %d", comment: "SRT receive metrics"), stats.receiveRateMbps * 1000, stats.roundTripTimeMs, stats.pktRcvLoss)
                         }
                         try? await Task.sleep(for: .seconds(1))
                     }

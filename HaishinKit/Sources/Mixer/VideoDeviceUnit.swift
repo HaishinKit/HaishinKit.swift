@@ -198,12 +198,21 @@ final class VideoCaptureUnitDataOutput: NSObject, AVCaptureVideoDataOutputSample
     private let track: UInt8
     private let videoMixer: VideoMixer
 
-    init(track: UInt8, videoMixer: VideoMixer) {
+    private let counter: CaptureStatisticsCounter
+
+    init(track: UInt8, videoMixer: VideoMixer, counter: CaptureStatisticsCounter) {
+        self.counter = counter
         self.track = track
         self.videoMixer = videoMixer
     }
 
     func captureOutput(_ captureOutput: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        videoMixer.capture(track, sampleBuffer: sampleBuffer, cameraArrival: CMClock.hostTimeClock.time.seconds)
+        let arrival = CMClock.hostTimeClock.time.seconds
+        counter.record()
+        videoMixer.capture(track, sampleBuffer: sampleBuffer, cameraArrival: arrival)
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        counter.record(dropped: true)
     }
 }

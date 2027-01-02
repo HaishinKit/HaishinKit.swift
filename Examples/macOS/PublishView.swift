@@ -250,6 +250,7 @@ struct PublishDestinationRow: View {
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
+                ConnectionHistoryButton(model: destination.history)
                 Button {
                     if destination.state == .open { stopTarget = PublishStopTarget(destination); confirmingStop = true }
                     else if hasReviewedDestination { publisher.startPublishing(destination) }

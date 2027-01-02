@@ -37,6 +37,21 @@ package final class OutgoingStream {
     private var audioCodec = AudioCodec()
     private var videoCodec = VideoCodec()
     private var delivery: CodecDelivery?
+    private var encodingSampler = EncodingStatisticsSampler()
+
+    package func getEncodingStatistics(resetInterval: Bool) -> StreamEncodingStatistics {
+        let video = videoEncodingStatistics.map {
+            EncodedMediaStatistics(generation: $0.generation, totalBytes: $0.totalBytes, totalOutputBuffers: $0.totalOutputBuffers)
+        }
+        let now = streamMonotonicTime()
+        return .init(
+            configuredVideoBitrate: videoSettings.bitRate,
+            configuredAudioBitrate: audioSettings.bitRate,
+            encoderVideoTargetBitrate: videoSettings.bitRate,
+            audio: encodingSampler.sample("audio", value: audioCodec.encodingCounter.snapshot, reset: resetInterval, time: now),
+            video: encodingSampler.sample("video", value: video, reset: resetInterval, time: now)
+        )
+    }
 
     /// Create a new instance.
     package init() {

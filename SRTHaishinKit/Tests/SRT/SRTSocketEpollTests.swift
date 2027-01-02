@@ -19,13 +19,13 @@ import Testing
             // on a separate queue would still stall this call.
             try await sender.setSocketOption(.init(name: .maxbw, value: 1_000_000))
             #expect(try await sender.getSocketOption(.maxbw).intValue == 1_000_000)
-            let report = await sender.makeNetworkTransportReport()
+            let report = try await sender.makeNetworkTransportReport()
             #expect(report.totalBytesOut > 0)
             // The peer has only 128 KiB of receive space and never reads.
             // The native send buffer alone cannot account for this backlog.
             #expect(report.queueBytesOut > size / 2)
             await sender.stopRunning()
-            #expect(await sender.makeNetworkTransportReport().queueBytesOut == 0)
+            #expect(try await sender.makeNetworkTransportReport().queueBytesOut == 0)
         }
     }
 
@@ -65,7 +65,7 @@ import Testing
                 try #require(received == expected)
             }
             // Allow the last ACK to reach the sender while it remains open.
-            while await sender.makeNetworkTransportReport().queueBytesOut != 0 {
+            while try await sender.makeNetworkTransportReport().queueBytesOut != 0 {
                 try await Task.sleep(for: .milliseconds(10))
             }
             #expect(await sender.status == .connected)
@@ -111,7 +111,7 @@ import Testing
             try await receiver.send(reply)
             let received = await pending
             #expect(received == reply)
-            #expect(await sender.makeNetworkTransportReport().queueBytesOut > 0)
+            #expect(try await sender.makeNetworkTransportReport().queueBytesOut > 0)
         }
     }
 
@@ -141,7 +141,7 @@ import Testing
             while await sender.isRunning {
                 try await Task.sleep(for: .milliseconds(10))
             }
-            #expect(await sender.makeNetworkTransportReport().queueBytesOut == 0)
+            #expect(try await sender.makeNetworkTransportReport().queueBytesOut == 0)
         }
     }
 
@@ -176,10 +176,10 @@ import Testing
 
     private static func waitForFullSendBuffer(_ sender: SRTSocket) async throws {
         while true {
-            let report = await sender.makeNetworkTransportReport()
+            let report = try await sender.makeNetworkTransportReport()
             // Wait for the peer to advertise a zero window as well. A burst
             // alone can briefly exhaust the local buffer before the first ACK.
-            let window = await sender.performanceData.pktFlowWindow
+            let window = try await sender.getPerformanceData(resetInterval: false)?.pktFlowWindow
             let events = try await sender.getSocketOption(.event).intValue
             if report.totalBytesOut > 0 && window == 0 && events & Int(SRT_EPOLL_OUT.rawValue) == 0 {
                 return

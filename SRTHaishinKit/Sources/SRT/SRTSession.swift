@@ -1,7 +1,7 @@
 import Foundation
 import HaishinKit
 
-actor SRTSession: StreamSession {
+actor SRTSession: StreamSession, StreamSessionStatisticsProvider, StreamSessionMonitoringDriver {
     var connected: Bool {
         get async {
             await connection.connected
@@ -18,6 +18,25 @@ actor SRTSession: StreamSession {
     private(set) lazy var connection = SRTConnection()
     private let uri: URL
     private let mode: StreamSessionMode
+
+    private let eventSource = StreamSessionEventSource()
+
+    func observeSessionEvents() async -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
+    func latestSessionEvent() async -> StreamSessionEvent? { eventSource.latestEvent }
+
+    func driveNetworkMonitor(resetInterval: Bool) async -> NetworkMonitorEvent? {
+        await connection.updateStatistics(resetInterval: resetInterval)
+    }
+
+    func sampleStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
+        guard _readyState.value == .open, let attempt = eventSource.attemptId,
+              var result = await connection.getStatistics(resetInterval: resetInterval) else { return nil }
+        result.encoding = await _stream.getEncodingStatistics(resetInterval: resetInterval)
+        guard _readyState.value == .open, eventSource.attemptId == attempt else { return nil }
+        result.connectionAttemptId = attempt
+        return result
+    }
+
     private var maxRetryCount = kStreamSession_maxRetryCount
     private lazy var _stream = SRTStream(connection: connection)
     private var transitionTask: Task<Void, any Error>?
@@ -67,6 +86,7 @@ actor SRTSession: StreamSession {
         case .connecting, .open:
             break
         }
+        eventSource.requestClose()
         _readyState.value = .closing
         statusTask?.cancel()
         statusTask = nil
@@ -76,6 +96,7 @@ actor SRTSession: StreamSession {
             // Closing the socket wakes a pending accept. Cancellation stops a retry delay.
             await connection.close()
             _ = await start?.result
+            eventSource.end(reason: "client_closed")
             transitionTask = nil
             _readyState.value = .closed
         }
@@ -108,9 +129,14 @@ actor SRTSession: StreamSession {
         case .publish:
             await _stream.publish()
         }
+        // Stream setup can return idle if the peer closes while input is draining.
+        let state = await _stream.readyState
         try Task.checkCancellation()
         transitionTask = nil
         _readyState.value = .open
+        if state == (mode == .publish ? .publishing : .playing) {
+            eventSource.emit(mode == .publish ? "publish_started" : "playback_started")
+        }
         statusTask = Task { [weak self] in
             for await status in statuses where status == .closed {
                 await self?.didDisconnect(disconnected)
@@ -122,10 +148,14 @@ actor SRTSession: StreamSession {
     private func connectWithRetry() async throws {
         var retryCount = 0
         while true {
+            try Task.checkCancellation()
+            let attempt = eventSource.begin()
             do {
                 try await connection.connect(uri)
+                eventSource.emit("connection_success", attemptId: attempt)
                 return
             } catch {
+                eventSource.end(reason: "connection_failed", attemptId: attempt)
                 try Task.checkCancellation()
                 if case SRTConnection.Error.failedToConnect(let reason) = error, reason != .timeout {
                     throw error
@@ -140,6 +170,7 @@ actor SRTSession: StreamSession {
     private func didDisconnect(_ disconnected: @Sendable () -> Void) {
         guard !Task.isCancelled, _readyState.value == .open else { return }
         statusTask = nil
+        eventSource.end(reason: "transport_closed")
         _readyState.value = .closed
         disconnected()
     }

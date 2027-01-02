@@ -78,7 +78,24 @@ public protocol StreamConvertible: Actor, MediaMixerOutput {
     func dispatch(_ event: NetworkMonitorEvent) async
 }
 
-package protocol _Stream: StreamConvertible {
+/// Optional encoder statistics, preserving existing StreamConvertible requirements.
+public protocol StreamEncodingStatisticsProvider: Actor {
+    /// Samples the active encoder generations.
+    /// - Parameter resetInterval: Start a new measurement interval after this read.
+    /// - Returns: A fresh snapshot, or nil if unavailable.
+    func encodingStatistics(resetInterval: Bool) async -> StreamEncodingStatistics?
+}
+
+extension StreamConvertible {
+    /// Samples compressed output before transport. Custom streams may omit this capability.
+    /// - Parameter resetInterval: Start a new measurement interval after this read.
+    /// - Returns: A fresh snapshot, or nil if unavailable.
+    public func getEncodingStatistics(resetInterval: Bool) async -> StreamEncodingStatistics? {
+        await (self as? any StreamEncodingStatisticsProvider)?.encodingStatistics(resetInterval: resetInterval)
+    }
+}
+
+package protocol _Stream: StreamConvertible, StreamEncodingStatisticsProvider {
     nonisolated var input: MediaQueue<StreamSample> { get }
     func process(_ sampleBuffer: CMSampleBuffer)
     func process(_ audioBuffer: AVAudioBuffer, when: AVAudioTime)
@@ -91,6 +108,13 @@ package protocol _Stream: StreamConvertible {
 }
 
 extension _Stream {
+    /// Samples the stream's current encoders.
+    /// - Parameter resetInterval: Start a new measurement interval after this read.
+    /// - Returns: A fresh snapshot, or nil if unavailable.
+    public func encodingStatistics(resetInterval: Bool) -> StreamEncodingStatistics? {
+        outgoing.getEncodingStatistics(resetInterval: resetInterval)
+    }
+
     /// Waits for earlier input in the current queue, including synchronous output callbacks.
     ///
     /// Stop submitting and await this method before closing, changing direction or

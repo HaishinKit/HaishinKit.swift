@@ -21,7 +21,11 @@ final actor RTMPSocket {
     private var totalBytesIn = 0
     private var queueBytesOut = 0
     private let outputBuffer = RTMPChunkBuffer()
-    private let output = MediaQueue<[Data]>()
+    private struct Write: Sendable {
+        let chunks: [Data]
+        let firstChunkCompleted: (@Sendable (Int64) -> Void)?
+    }
+    private let output = MediaQueue<Write>()
     private var totalBytesOut = 0
     private var parameters: NWParameters = .tcp
     private var dataTransferReport: NWConnection.PendingDataTransferReport?
@@ -88,23 +92,34 @@ final actor RTMPSocket {
         guard connected else { return nil }
         queueBytesOut += data.count
         let queuedAt = DispatchTime.now()
-        output.append([data])
+        output.append(Write(chunks: [data], firstChunkCompleted: nil))
         return queuedAt
     }
 
-    func send(_ type: RTMPChunkType, chunkStreamId: RTMPChunkStreamId, message: some RTMPMessage) {
+    func send(_ type: RTMPChunkType, chunkStreamId: RTMPChunkStreamId, message: some RTMPMessage,
+              mediaWriteObserver: (@Sendable (Int64) -> Void)? = nil) {
         guard connected else { return }
         let chunks = Array(outputBuffer.putMessage(type, chunkStreamId: chunkStreamId.rawValue, message: message))
         for chunk in chunks { queueBytesOut += chunk.count }
-        output.append(chunks)
+        let observer = mediaWriteObserver != nil && isCodedMedia(message) ? mediaWriteObserver : nil
+        output.append(Write(chunks: chunks, firstChunkCompleted: observer))
         // Serialize the control message at the old size before switching the chunk writer.
         if let resize = message as? RTMPSetChunkSizeMessage {
             outputBuffer.chunkSize = Int(resize.size)
         }
     }
 
-    private func write(_ chunks: [Data], to connection: NWConnection) async {
-        for data in chunks {
+    private func isCodedMedia(_ message: some RTMPMessage) -> Bool {
+        guard message.type == .video || message.type == .audio else { return false }
+        let payload = message.payload
+        guard let header = payload.first else { return false }
+        if message.type == .video, header & 0x80 != 0 { return [1, 3].contains(header & 15) }
+        if message.type == .audio, header >> 4 == 9 { return header & 15 == 1 }
+        return payload.count > 1 && payload[payload.startIndex + 1] == 1
+    }
+
+    private func write(_ item: Write, to connection: NWConnection) async {
+        for (index, data) in item.chunks.enumerated() {
             guard self.connection === connection, !Task.isCancelled else { return }
             do {
                 try await write(data, to: connection)
@@ -115,6 +130,7 @@ final actor RTMPSocket {
             guard self.connection === connection else { return }
             totalBytesOut += data.count
             queueBytesOut -= data.count
+            if index == 0 { item.firstChunkCompleted?(streamMonotonicTime()) }
         }
     }
 
@@ -228,8 +244,12 @@ extension RTMPSocket: NetworkTransportReporter {
         return .init(self)
     }
 
-    func makeNetworkTransportReport() async -> NetworkTransportReport {
-        await updateTransportStatistics()
+    func makeNetworkTransportReport(resetInterval: Bool) async -> NetworkTransportReport {
+        if resetInterval { await updateTransportStatistics() }
+        return statisticsCounters()
+    }
+
+    func statisticsCounters() -> NetworkTransportReport {
         return .init(queueBytesOut: queueBytesOut, totalBytesIn: totalBytesIn, totalBytesOut: totalBytesOut)
     }
 }

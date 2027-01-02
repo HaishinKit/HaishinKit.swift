@@ -25,6 +25,7 @@ final class AudioCodec {
         return audioConverter?.outputFormat
     }
 
+    let encodingCounter = EncodedMediaCounter()
     weak var delegate: (any AudioCodecDelegate)?
 
     /// This instance is running to process(true) or not(false).
@@ -39,6 +40,11 @@ final class AudioCodec {
             outputBuffers.removeAll()
             ringBuffer = nil
             audioConverter = makeAudioConverter()
+            if isRunning, audioConverter != nil, settings.format != .pcm {
+                encodingCounter.start()
+            } else {
+                encodingCounter.stop()
+            }
             guard let inputFormat, inputFormat.formatDescription.mediaSubType == .linearPCM else { return }
             for _ in 0..<settings.format.inputBufferCounts {
                 if let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: Self.defaultFrameCapacity) {
@@ -148,6 +154,9 @@ final class AudioCodec {
                 if packet == nil {
                     audioTime.advanced(AVAudioFramePosition(audioConverter.outputFormat.streamDescription.pointee.mFramesPerPacket))
                 }
+                if let compressed = outputBuffer as? AVAudioCompressedBuffer, let generation = encodingCounter.generation {
+                    encodingCounter.record(bytes: Int(compressed.byteLength), outputs: Int(compressed.packetCount), generation: generation)
+                }
                 delegate?.audioCodec(didOutput: outputBuffer, when: packet == nil ? audioTime.at : when)
                 // The delegate can replace the converter or restart this same instance.
                 guard isRunning, self.runID == runID, self.audioConverter === audioConverter else { return false }
@@ -209,6 +218,7 @@ extension AudioCodec: Runner {
         audioTime.reset()
         ringBuffer?.reset()
         audioConverter?.reset()
+        if audioConverter != nil, settings.format != .pcm { encodingCounter.start() }
         inputBuffersCursor = Self.defaultInputBuffersCursor
         runID &+= 1
         isRunning = true
@@ -219,5 +229,6 @@ extension AudioCodec: Runner {
             return
         }
         isRunning = false
+        encodingCounter.stop()
     }
 }

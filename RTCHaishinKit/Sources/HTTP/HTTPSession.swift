@@ -1,7 +1,7 @@
 import Foundation
 import HaishinKit
 
-actor HTTPSession: StreamSession {
+actor HTTPSession: StreamSession, StreamSessionStatisticsProvider {
     var connected: Bool {
         get async {
             peerConnection?.connectionState == .connected
@@ -16,6 +16,19 @@ actor HTTPSession: StreamSession {
     }
 
     private let uri: URL
+    private let eventSource = StreamSessionEventSource()
+
+    func observeSessionEvents() async -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
+    func latestSessionEvent() async -> StreamSessionEvent? { eventSource.latestEvent }
+
+    func sampleStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
+        guard _readyState.value == .open, peerConnection?.connectionState == .connected, let attempt = eventSource.attemptId,
+              var result = peerConnection?.getStatistics(resetInterval: resetInterval) else { return nil }
+        result.encoding = await _stream.getEncodingStatistics(resetInterval: resetInterval)
+        guard eventSource.attemptId == attempt, _readyState.value == .open else { return nil }
+        result.connectionAttemptId = attempt
+        return result
+    }
     private var location: URL?
     private var maxRetryCount: Int = 0
     private var _stream = RTCStream()
@@ -45,6 +58,7 @@ actor HTTPSession: StreamSession {
             throw URLError(.badURL)
         }
         _readyState.value = .connecting
+        eventSource.begin()
         do {
             let offer = try await makeOffer()
             guard let peerConnection else { throw URLError(.cancelled) }
@@ -57,6 +71,7 @@ actor HTTPSession: StreamSession {
             peerConnection?.close()
             receivingTracks.removeAll()
             _readyState.value = .closed
+            eventSource.end(reason: "negotiation_failed")
             throw error
         }
     }
@@ -65,12 +80,15 @@ actor HTTPSession: StreamSession {
         // Preserve the existing contract: callers cancel/await negotiation before closing.
         guard _readyState.value == .open else { return }
         _readyState.value = .closing
+        eventSource.requestClose()
         let location = location
         self.location = nil
         await _stream.close()
         peerConnection?.close()
         peerConnection = nil
         receivingTracks.removeAll()
+        // Finish this attempt before DELETE suspends and a new connection can start.
+        eventSource.end(reason: "client_closed")
         _readyState.value = .closed
         if let location {
             var request = URLRequest(url: location)
@@ -112,6 +130,13 @@ actor HTTPSession: StreamSession {
     private func makePeerConnection()
  async throws -> RTCPeerConnection {
         let peerConnection = try RTCPeerConnection(configuration)
+        let source = eventSource
+        let attempt = source.attemptId
+        let mode = mode
+        peerConnection.observeStatisticsState { state, timestamp in
+            guard let attempt else { return }
+            source.recordPeerState(state, mode: mode, attempt: attempt, timestamp: timestamp)
+        }
         peerConnection.delegate = self
         switch mode {
         case .publish:
@@ -125,6 +150,22 @@ actor HTTPSession: StreamSession {
             receivingTracks.append(try peerConnection.addTrack(.video, stream: _stream))
         }
         return peerConnection
+    }
+}
+
+extension StreamSessionEventSource {
+    func recordPeerState(_ state: RTCPeerConnection.ConnectionState, mode: StreamSessionMode, attempt: String, timestamp: Int64) {
+        switch state {
+        case .connected:
+            // A peer may recover from a transient disconnect within the same attempt.
+            guard latestEvent?.name == "connection_attempt" else { return }
+            emit("connection_success", timestamp: timestamp, attemptId: attempt)
+            emit(mode == .publish ? "publish_started" : "playback_started", timestamp: timestamp, attemptId: attempt)
+        case .failed, .closed:
+            end(reason: "rtc_transport_closed", timestamp: timestamp, attemptId: attempt)
+        case .new, .connecting, .disconnected:
+            break
+        }
     }
 }
 

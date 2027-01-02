@@ -49,6 +49,53 @@ extension SRTConnection {
         #expect(await connection.uri == nil)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func nativeAndCommonStatisticsShareTheInterval() async throws {
+        let sender = SRTConnection()
+        #expect(try await sender.getPerformanceData(resetInterval: false) == nil)
+        let options = "passphrase=statistics-test&pbkeylen=16"
+        try await withListener("srt://:10189?\(options)", connection: sender) { sender, accepting, receiver in
+            #expect(try await receiver.getPerformanceData(resetInterval: true) == nil)
+            try await sender.connect(URL(string: "srt://127.0.0.1:10189?\(options)&conntimeo=1000"))
+            try await accepting.value
+            let reader = try #require(await receiver.beginPlayback(for: SRTStream(connection: receiver)))
+            var iterator = reader.inputs.makeAsyncIterator()
+            let payload = Data(repeating: 0x47, count: 2 * SRTSocket.payloadSize + 17)
+            await sender.send(payload)
+            var received = Data()
+            for _ in 0..<3 {
+                let chunk = try #require(await iterator.next())
+                received.append(chunk)
+            }
+            try #require(received == payload)
+            let peek = try #require(try await sender.getPerformanceData(resetInterval: false))
+            #expect(peek.pktSent >= 3)
+            #expect(peek.bytesSent >= payload.count)
+            #expect(peek.bytesSent == peek.byteSentTotal)
+            #expect(peek.sendRateMbps == peek.mbpsSendRate)
+            #expect(peek.roundTripTimeMs == peek.msRTT)
+            _ = await sender.updateStatistics(resetInterval: true)
+            let common = try #require(await sender.getStatistics(resetInterval: false))
+            #expect(common.totalPacketsSent == peek.pktSentTotal)
+            #expect(common.totalBytesSent == Int64(peek.byteSentTotal))
+            #expect(try await sender.getPerformanceData(resetInterval: false)?.pktSent == peek.pktSent)
+            let reset = try #require(await sender.getStatistics(resetInterval: true))
+            #expect(reset.totalBytesSent == common.totalBytesSent)
+            let idle = try #require(try await sender.getPerformanceData(resetInterval: false))
+            #expect(idle.pktSent == 0)
+            #expect(idle.pktSentTotal == peek.pktSentTotal)
+            let incoming = try #require(try await receiver.getPerformanceData(resetInterval: true))
+            #expect(incoming.pktRecv >= 3)
+            #expect(incoming.bytesReceived == incoming.byteRecvTotal)
+            #expect(incoming.receiveRateMbps == incoming.mbpsRecvRate)
+            #expect(incoming.receiveBufferBytes == incoming.byteRcvBuf)
+            #expect(try await receiver.getPerformanceData(resetInterval: false)?.pktRecv == 0)
+            #expect(await receiver.getStatistics(resetInterval: false)?.totalPacketsReceived == incoming.pktRecvTotal)
+        }
+        #expect(try await sender.getPerformanceData(resetInterval: true) == nil)
+        #expect(await sender.getStatistics(resetInterval: false) == nil)
+    }
+
     @Test func streamid_success() async throws {
         try await withListener("srt://:10000?streamid=test") { connection, accepting, _ in
             try await connection.connect(URL(string: "srt://127.0.0.1:10000?streamid=test&conntimeo=1000"))
