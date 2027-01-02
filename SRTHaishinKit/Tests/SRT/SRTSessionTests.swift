@@ -134,6 +134,24 @@ import Testing
         #expect(changes == [.closed, .connecting, .closed, .connecting, .closed])
     }
 
+    @Test func closingDuringRetrySeparatesTheNextBroadcast() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let session = SRTSession(uri: URL(string: "srt://127.0.0.1:10187?passphrase=short")!, mode: .playback, configuration: nil)
+        let recorder = try StreamSessionRecorder(directory: directory)
+        try await recorder.start(session: session, metadata: .init(protocol: "SRT", videoCodec: "H.264", audioCodec: "AAC", targetVideoBitrate: 0))
+        for _ in 0..<2 {
+            let events = await session.events()
+            let connecting = Task { try await session.connect {} }
+            let observed = await events.collect { $0.last?.reason == "connection_failed" }
+            try await session.close()
+            _ = await connecting.result
+            try #require(observed.last?.name == "session_closed")
+        }
+        await recorder.stop()
+        #expect(try await recorder.store.list().count == 2)
+    }
+
     @Test func cancellingAcceptAllowsImmediateReuse() async throws {
         let uri = try #require(URL(string: "srt://:10103"))
         let session = SRTSession(uri: uri, mode: .playback, configuration: nil)

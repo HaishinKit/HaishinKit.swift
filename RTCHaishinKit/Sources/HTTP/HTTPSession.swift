@@ -18,11 +18,11 @@ actor HTTPSession: StreamSession, StreamSessionStatisticsProvider {
     private let uri: URL
     private let eventSource = StreamSessionEventSource()
 
-    func observeSessionEvents() -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
-    func latestSessionEvent() -> StreamSessionEvent? { eventSource.latestEvent }
+    func observeSessionEvents() async -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
+    func latestSessionEvent() async -> StreamSessionEvent? { eventSource.latestEvent }
 
     func sampleStatistics(resetInterval: Bool) async -> StreamSessionStatistics? {
-        guard _readyState.value == .open, let attempt = eventSource.attemptId,
+        guard _readyState.value == .open, peerConnection?.connectionState == .connected, let attempt = eventSource.attemptId,
               var result = peerConnection?.getStatistics(resetInterval: resetInterval) else { return nil }
         result.encoding = await _stream.getEncodingStatistics(resetInterval: resetInterval)
         guard eventSource.attemptId == attempt, _readyState.value == .open else { return nil }
@@ -65,7 +65,6 @@ actor HTTPSession: StreamSession, StreamSessionStatisticsProvider {
             let answer = try await requestOffer(uri, offer: offer)
             try peerConnection.setRemoteDesciption(answer, type: .answer)
             _readyState.value = .open
-            eventSource.emit(mode == .publish ? "publish_started" : "playback_started")
         } catch {
             logger.warn(error)
             await _stream.close()
@@ -82,13 +81,14 @@ actor HTTPSession: StreamSession, StreamSessionStatisticsProvider {
         guard _readyState.value == .open else { return }
         _readyState.value = .closing
         eventSource.requestClose()
-        defer { eventSource.end(reason: "client_closed") }
         let location = location
         self.location = nil
         await _stream.close()
         peerConnection?.close()
         peerConnection = nil
         receivingTracks.removeAll()
+        // Finish this attempt before DELETE suspends and a new connection can start.
+        eventSource.end(reason: "client_closed")
         _readyState.value = .closed
         if let location {
             var request = URLRequest(url: location)
@@ -132,9 +132,13 @@ actor HTTPSession: StreamSession, StreamSessionStatisticsProvider {
         let peerConnection = try RTCPeerConnection(configuration)
         let source = eventSource
         let attempt = source.attemptId
+        let started = mode == .publish ? "publish_started" : "playback_started"
         peerConnection.observeStatisticsState { state, timestamp in
             guard let attempt else { return }
-            if state == .connected { source.emit("connection_success", timestamp: timestamp, attemptId: attempt) }
+            if state == .connected {
+                source.emit("connection_success", timestamp: timestamp, attemptId: attempt)
+                source.emit(started, timestamp: timestamp, attemptId: attempt)
+            }
             if state == .disconnected || state == .failed || state == .closed {
                 source.end(reason: "rtc_transport_closed", timestamp: timestamp, attemptId: attempt)
             }

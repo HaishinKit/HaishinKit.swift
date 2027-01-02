@@ -53,8 +53,8 @@ RTMP/SRT no longer start an internal one-second monitoring task. `getStatistics`
 it does not drive a bitrate strategy. The opt-in recorder schedules its own explicit sampling,
 without dispatching strategy events. RTC uses the canonical snapshots and has no legacy monitor.
 
-To drive a configured bitrate strategy or refresh `RTMPStream.currentFPS` and
-`RTMPStream.info.currentBytesPerSecond`, own a task for the broadcast lifetime.
+To drive a configured bitrate strategy or refresh `RTMPConnection.transportStatistics`,
+`RTMPStream.currentFPS` and `RTMPStream.info.currentBytesPerSecond`, own a task for the broadcast lifetime.
 
 ```swift
 let monitoring = Task {
@@ -165,7 +165,8 @@ their own counters. GPU/muxer/encoder drops and RTMP/RTC queue residence are not
 
 `await session.events()` creates an independent ordered subscription, without taking over the
 existing `readyState` stream. Events include connection attempts/success, publication start,
-closure and safe reason identifiers. The recorder maps RTMP `media_written` to `media_send_started`/`media_send_resumed` when the
+closure and safe reason identifiers. Closing during SRT retry backoff emits `broadcast_ended`
+after the failed attempt has already closed. RTC emits start events when the peer connects. The recorder maps RTMP `media_written` to `media_send_started`/`media_send_resumed` when the
 first coded chunk completes local content processing in an attempt. Remote decoding remains unknown. RTC `rtp_media_submitted` records the first sampled evidence of RTP
 submission. SRT does not fabricate a media-write completion observation.
 

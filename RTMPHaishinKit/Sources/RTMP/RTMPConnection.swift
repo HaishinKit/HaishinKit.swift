@@ -221,6 +221,7 @@ public actor RTMPConnection: HaishinKit.NetworkConnection {
     public let objectEncoding = RTMPConnection.defaultObjectEncoding
     /// The TCP statistics of the connection.
     ///
+    /// Call `updateStatistics(resetInterval: true)` on the connection or session to refresh this report.
     /// The value is `nil` until the first report is available and is reset when the next connection attempt starts.
     public var transportStatistics: NWConnection.DataTransferReport.PathReport? {
         get async {

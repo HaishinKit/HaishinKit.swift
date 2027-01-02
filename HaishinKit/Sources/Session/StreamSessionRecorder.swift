@@ -90,7 +90,15 @@ public actor StreamSessionRecorder {
         intervalNanos = UInt64(interval * 1_000_000_000)
     }
 
-    deinit { watchTask?.cancel(); pollTask?.cancel() }
+    deinit {
+        watchTask?.cancel()
+        pollTask?.cancel()
+        // Without an explicit stop, keep the file marked as interrupted but make it readable.
+        if let attempt {
+            Task { [store] in await store.release(attempt) }
+        }
+        for subscriber in subscribers.values { subscriber.finish() }
+    }
 
     /// Observes the recorder without starting it. Slow readers receive the newest state.
     /// - Returns: The current state followed by changes until the subscription is cancelled.
@@ -118,7 +126,7 @@ public actor StreamSessionRecorder {
         let token = UUID()
         lifetime = token
         guard await session.connected == false else { throw Error.sessionAlreadyActive }
-        if let latest = await session.recordingCheckpoint(), latest.name != "session_closed" { throw Error.sessionAlreadyActive }
+        if let latest = await session.recordingCheckpoint(), latest.name != "session_closed", latest.name != "broadcast_ended" { throw Error.sessionAlreadyActive }
         attachedAt = streamMonotonicTime()
         let events = await session.events()
         guard lifetime == token else { throw CancellationError() }
@@ -200,6 +208,11 @@ public actor StreamSessionRecorder {
             let completed = stopWaiters.filter { $0.sequence <= processedSequence }
             stopWaiters.removeAll { $0.sequence <= processedSequence }
             completed.forEach { $0.continuation.resume() }
+        }
+        if event.name == "broadcast_ended", attempt == nil {
+            broadcastId = nil
+            mediaObserved = false
+            return
         }
         if event.name == "connection_attempt" {
             pollTask?.cancel()
@@ -287,7 +300,7 @@ public actor StreamSessionRecorder {
             } catch { storageFailed = true }
         }
         guard lifetime == token, attempt?.attemptId == current.attemptId, open else { return }
-        let points = Array((state.points + [.init(elapsedMillis: (statistics.timestampNanos - epochNanos) / 1_000_000, bitrate: statistics.sendBitrate, attemptId: current.attemptId)]).suffix(60))
+        let points = Array((state.points + [.init(elapsedNanos: statistics.timestampNanos - epochNanos, bitrate: statistics.sendBitrate, attemptId: current.attemptId)]).suffix(60))
         state = .init(statistics: statistics, points: points, recording: !storageFailed, limited: limited, storageError: storageFailed)
         publish()
     }

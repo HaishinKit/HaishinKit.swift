@@ -21,8 +21,8 @@ actor SRTSession: StreamSession, StreamSessionStatisticsProvider, StreamSessionM
 
     private let eventSource = StreamSessionEventSource()
 
-    func observeSessionEvents() -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
-    func latestSessionEvent() -> StreamSessionEvent? { eventSource.latestEvent }
+    func observeSessionEvents() async -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
+    func latestSessionEvent() async -> StreamSessionEvent? { eventSource.latestEvent }
 
     func driveNetworkMonitor(resetInterval: Bool) async -> NetworkMonitorEvent? {
         await connection.updateStatistics(resetInterval: resetInterval)

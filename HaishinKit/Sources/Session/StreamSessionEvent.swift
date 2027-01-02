@@ -81,7 +81,15 @@ package final class StreamSessionEventSource: @unchecked Sendable {
         }
     }
 
-    package func requestClose() { lock.withLock { closingByClient = true } }
+    package func requestClose() {
+        lock.withLock {
+            closingByClient = true
+            // During retry backoff the failed attempt has already emitted session_closed.
+            if attempt == nil, let latest, latest.name == "session_closed", latest.reason != "client_closed" {
+                yield("broadcast_ended", attempt: latest.attemptId, reason: "client_closed")
+            }
+        }
+    }
 
     package func mediaWritten(attemptId: String, timestamp: Int64) {
         lock.withLock {

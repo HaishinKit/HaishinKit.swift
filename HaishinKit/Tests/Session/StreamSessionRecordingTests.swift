@@ -101,6 +101,20 @@ import Testing
         #expect(await recorder.state.recording == false)
     }
 
+    @Test func deallocatingRecorderReleasesInterruptedHistory() async throws {
+        let directory = try temporary()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StreamSessionRecordingStore(directory: directory)
+        var recorder: StreamSessionRecorder? = try StreamSessionRecorder(store: store)
+        await recorder?.record(.init(name: "connection_attempt", attemptId: UUID().uuidString), metadata: metadata)
+        #expect(try await store.list().isEmpty)
+        recorder = nil
+        try await waitUntil { (try? await store.list().count) == 1 }
+        let summary = try #require(try await store.list().first)
+        #expect(summary.status == "interrupted")
+        try await store.delete(summary.id)
+    }
+
     @Test func storeSupportsUppercaseIdsExactTimelineAndPortableExport() async throws {
         let directory = try temporary()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -108,7 +122,10 @@ import Testing
         let id = "ABCDEF01-ABCD-4000-8000-ABCDEFABCDEF"
         let current = RecordingAttempt(recordingId: id, attemptId: UUID().uuidString, originMillis: 1000, epochNanos: 10)
         try await store.begin(current, metadata: metadata, timestamp: 10)
-        var statistics = StreamSessionStatistics(timestampNanos: 1_000_000_010, totalBytesSent: 1000, totalBytesReceived: 200, sendBitrate: 8000.5, receiveBitrate: 1600, queuedSendBytes: 50, transportLayer: "tcp_transport")
+        await #expect(throws: StreamSessionRecordingStore.Error.activeRecording) {
+            try await store.delete(id.lowercased())
+        }
+        var statistics = StreamSessionStatistics(timestampNanos: 1_000_456_799, totalBytesSent: 1000, totalBytesReceived: 200, sendBitrate: 8000.5, receiveBitrate: 1600, queuedSendBytes: 50, transportLayer: "tcp_transport")
         statistics.encoding = .init(configuredVideoBitrate: 2_000_000, configuredAudioBitrate: 128_000, encoderVideoTargetBitrate: 1_500_000,
                                     video: .init(generation: 7, totalBytes: 900, totalOutputBuffers: 30, bitrate: 7200, outputsPerSecond: 30, intervalMillis: 1000))
         #expect(try await store.append(statistics, attempt: current, targetBitrate: 2_000_000))
@@ -116,7 +133,10 @@ import Testing
         try await store.event(closed, attempt: current)
         try await store.finish(current, status: "stopped", timestamp: closed.timestampNanos)
         #expect(try await store.list().first?.id == id)
-        #expect(try await store.sampleAt(id)?.statistics.sendBitrate == 8000.5)
+        let point = try #require(try await store.points(id).first)
+        #expect(point.elapsedMillis == 1000)
+        #expect(point.elapsedNanos == 1_000_456_789)
+        #expect(try await store.sampleAt(id, elapsedNanos: point.elapsedNanos)?.statistics.sendBitrate == 8000.5)
         #expect(try await store.sampleAt(id, elapsedNanos: 500_000_000) == nil)
         let lines = String(decoding: try await store.exportJSONLines(id), as: UTF8.self).split(separator: "\n")
         let rows = try lines.map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any] }

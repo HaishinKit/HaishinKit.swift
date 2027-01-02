@@ -20,8 +20,8 @@ actor RTMPSession: StreamSession, StreamSessionStatisticsProvider, StreamSession
     private var retryCount: Int = 0
     private let eventSource = StreamSessionEventSource()
 
-    func observeSessionEvents() -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
-    func latestSessionEvent() -> StreamSessionEvent? { eventSource.latestEvent }
+    func observeSessionEvents() async -> AsyncStream<StreamSessionEvent> { eventSource.subscribe() }
+    func latestSessionEvent() async -> StreamSessionEvent? { eventSource.latestEvent }
 
     func driveNetworkMonitor(resetInterval: Bool) async -> NetworkMonitorEvent? {
         await connection.updateStatistics(resetInterval: resetInterval)
@@ -105,9 +105,12 @@ actor RTMPSession: StreamSession, StreamSessionStatisticsProvider, StreamSession
         } catch {
             // Errors at the NetStream layer, such as incorrect stream names,
             // cannot be resolved by retrying, so they are thrown as exceptions.
-            try await connection.close()
-            _readyState.value = .closed
-            eventSource.end(reason: "publication_failed", attemptId: attempt)
+            // The receive loop may already be closing this connection.
+            try? await connection.close()
+            if eventSource.attemptId == attempt {
+                _readyState.value = .closed
+                eventSource.end(reason: "publication_failed", attemptId: attempt)
+            }
             throw error
         }
         disconnctedTask = Task {

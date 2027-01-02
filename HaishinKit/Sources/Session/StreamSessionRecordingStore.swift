@@ -52,8 +52,10 @@ public struct StreamSessionRecordingSummary: Identifiable, Sendable, Equatable {
 
 /// A send-rate measurement on the recording timeline.
 public struct StreamSessionRatePoint: Sendable, Equatable {
-    /// Milliseconds since the recording began.
-    public let elapsedMillis: Int64
+    /// Exact offset in nanoseconds for looking up this sample in the recording.
+    public let elapsedNanos: Int64
+    /// Whole milliseconds since the recording began, for display.
+    public var elapsedMillis: Int64 { elapsedNanos / 1_000_000 }
     /// Measured send rate in bits per second.
     public let bitrate: Double
     /// UUID string identifying one connection attempt.
@@ -149,12 +151,12 @@ public actor StreamSessionRecordingStore {
             }
             try write(eventFields(attempt, name: "connection_attempt", timestamp: timestamp, reason: nil), attempt: attempt, db: db)
         }
-        active[attempt.recordingId] = attempt.attemptId
+        active[attempt.recordingId.lowercased()] = attempt.attemptId
         try prune()
     }
 
     func append(_ statistics: StreamSessionStatistics, attempt: RecordingAttempt, targetBitrate: Int) throws -> Bool {
-        guard active[attempt.recordingId] == attempt.attemptId else { return false }
+        guard active[attempt.recordingId.lowercased()] == attempt.attemptId else { return false }
         return try withDatabase(attempt.recordingId) { db in
             if try db.scalar("SELECT stored_bytes FROM recordings") >= maximumRecordingBytes || db.scalar("SELECT limited FROM recordings") != 0 {
                 try db.execute("UPDATE recordings SET limited=1")
@@ -174,15 +176,15 @@ public actor StreamSessionRecordingStore {
     }
 
     func event(_ event: StreamSessionEvent, attempt: RecordingAttempt, name: String? = nil) throws {
-        guard active[attempt.recordingId] == attempt.attemptId else { return }
+        guard active[attempt.recordingId.lowercased()] == attempt.attemptId else { return }
         try withDatabase(attempt.recordingId) { db in
             try write(eventFields(attempt, name: name ?? event.name, timestamp: event.timestampNanos, reason: event.reason), attempt: attempt, db: db)
         }
     }
 
     func finish(_ attempt: RecordingAttempt, status: String, timestamp: Int64) throws {
-        guard active[attempt.recordingId] == attempt.attemptId else { return }
-        defer { active[attempt.recordingId] = nil }
+        guard active[attempt.recordingId.lowercased()] == attempt.attemptId else { return }
+        defer { active[attempt.recordingId.lowercased()] = nil }
         try withDatabase(attempt.recordingId) { db in
             try db.transaction {
                 let count = try db.scalar("SELECT sample_count FROM recordings")
@@ -199,19 +201,19 @@ public actor StreamSessionRecordingStore {
                 try db.execute("UPDATE recordings SET status=?,duration_ms=?", [status, (timestamp - attempt.epochNanos) / 1_000_000])
             }
         }
-        active[attempt.recordingId] = nil
+        active[attempt.recordingId.lowercased()] = nil
         try prune()
     }
 
     func release(_ attempt: RecordingAttempt) {
-        if active[attempt.recordingId] == attempt.attemptId { active[attempt.recordingId] = nil }
+        if active[attempt.recordingId.lowercased()] == attempt.attemptId { active[attempt.recordingId.lowercased()] = nil }
     }
 
     /// Lists readable recordings outside active attempts.
     /// - Returns: Recording summaries, newest first.
     /// - Throws: A file error if the directory cannot be read.
     public func list() throws -> [StreamSessionRecordingSummary] {
-        try files().filter { active[$0.deletingPathExtension().lastPathComponent] == nil }.compactMap { file in
+        try files().filter { active[$0.deletingPathExtension().lastPathComponent.lowercased()] == nil }.compactMap { file in
             try? withDatabase(file.deletingPathExtension().lastPathComponent) { db in
                 let query = try db.prepare("SELECT recording_id,started_at_ms,duration_ms,protocol,video_codec,status,sample_count,bitrate_sum,peak_bitrate,limited FROM recordings")
                 guard sqlite3_step(query.pointer) == SQLITE_ROW else { throw Error.invalidArchive }
@@ -235,7 +237,7 @@ public actor StreamSessionRecordingStore {
             let query = try db.prepare("SELECT elapsed_ns,send_bitrate,attempt_id FROM records WHERE record_type='sample' ORDER BY elapsed_ns,sequence")
             var result: [StreamSessionRatePoint] = []
             while sqlite3_step(query.pointer) == SQLITE_ROW {
-                result.append(.init(elapsedMillis: sqlite3_column_int64(query.pointer, 0) / 1_000_000, bitrate: sqlite3_column_double(query.pointer, 1), attemptId: query.text(2)))
+                result.append(.init(elapsedNanos: sqlite3_column_int64(query.pointer, 0), bitrate: sqlite3_column_double(query.pointer, 1), attemptId: query.text(2)))
             }
             guard result.count > 300 else { return result }
             let stride = Int(ceil(Double(result.count) / 300))
@@ -302,7 +304,7 @@ public actor StreamSessionRecordingStore {
     /// - Parameter id: The UUID string from the recording summary.
     /// - Throws: A store error for active or invalid identifiers, or a file deletion error.
     public func delete(_ id: String) throws {
-        guard active[id] == nil else { throw Error.activeRecording }
+        guard active[id.lowercased()] == nil else { throw Error.activeRecording }
         try FileManager.default.removeItem(at: file(id))
     }
 

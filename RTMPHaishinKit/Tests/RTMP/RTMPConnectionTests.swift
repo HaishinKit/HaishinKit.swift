@@ -1,4 +1,5 @@
 import Foundation
+import HaishinKit
 import Network
 import Testing
 
@@ -91,6 +92,50 @@ import Testing
         #expect(await connection.handshakeDuration == nil)
         try await connection.close()
         _ = await secondAttempt.result
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func disconnectWhileWaitingForPlayClosesSessionAttempt() async throws {
+        let queue = DispatchQueue(label: "RTMPConnectionTests.play")
+        let (listener, peers, url) = try await listen(on: queue)
+        defer { listener.cancel() }
+        let session = RTMPSession(uri: URL(string: url + "/stream")!, mode: .playback, configuration: nil)
+        let stream = try #require(await session.stream as? RTMPStream)
+        await session.setMaxRetryCount(0)
+        let attempt = Task { try await session.connect {} }
+        var connections = peers.makeAsyncIterator()
+        let peer = try #require(await connections.next())
+        peer.start(queue: queue)
+        defer { peer.cancel() }
+        let size = RTMPHandshake.sigSize
+        try await receive(1 + size, from: peer)
+        var handshake = Data(count: 1 + 2 * size)
+        handshake[0] = RTMPHandshake.protocolVersion
+        try await send(handshake, to: peer)
+        try await receive(size, from: peer)
+        // Respond to connect and createStream, then drop the socket before Play.Start.
+        let buffer = RTMPChunkBuffer()
+        for transaction in 1...2 {
+            let command = Data((transaction == 1 ? "connect" : "createStream").utf8)
+            var received = Data()
+            while received.range(of: command) == nil {
+                received.append(try await receive(1, from: peer))
+            }
+            let response = RTMPCommandMessage(streamId: 0, transactionId: transaction, objectEncoding: .amf0,
+                                              commandName: "_result", commandObject: nil, arguments: [1.0])
+            for chunk in buffer.putMessage(.zero, chunkStreamId: RTMPChunkStreamId.command.rawValue, message: response) {
+                try await send(chunk, to: peer)
+            }
+        }
+        for _ in 0..<200 where await stream.readyState != .play {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(await stream.readyState == .play)
+        peer.cancel()
+        await #expect(throws: (any Error).self) { try await attempt.value }
+        let last = await session.latestSessionEvent()
+        #expect(last?.name == "session_closed")
+        #expect(last?.reason == "publication_failed")
     }
 
     @Test(.timeLimit(.minutes(1)))

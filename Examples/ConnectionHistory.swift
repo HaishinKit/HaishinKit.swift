@@ -240,7 +240,14 @@ private struct ConnectionRecordingDetail: View {
     @State private var points: [StreamSessionRatePoint] = []
     @State private var events: [StreamSessionRecordedEvent] = []
     @State private var sample: StreamSessionRecordedSample?
+    #if os(tvOS)
+    @State private var selectedNanos = Int64.max
+    #else
     @State private var elapsed: Double = 0
+    private var selectedNanos: Int64 {
+        elapsed >= Double(summary.durationMillis) ? .max : Int64(elapsed * 1_000_000)
+    }
+    #endif
     @State private var loaded = false
     @State private var issue: String?
     #if !os(tvOS)
@@ -301,15 +308,17 @@ private struct ConnectionRecordingDetail: View {
                 points = try await ConnectionHistoryModel.store.points(summary.id)
                 events = try await ConnectionHistoryModel.store.events(summary.id)
                 sample = try await ConnectionHistoryModel.store.sampleAt(summary.id)
+                #if !os(tvOS)
                 elapsed = Double(summary.durationMillis)
+                #endif
             } catch { issue = historyText("Could not read history.") }
             loaded = true
         }
-        .task(id: elapsed) {
+        .task(id: selectedNanos) {
             guard loaded else { return }
             do {
                 try await Task.sleep(nanoseconds: 120_000_000)
-                let selected = try await ConnectionHistoryModel.store.sampleAt(summary.id, elapsedNanos: Int64(elapsed * 1_000_000))
+                let selected = try await ConnectionHistoryModel.store.sampleAt(summary.id, elapsedNanos: selectedNanos)
                 if !Task.isCancelled { sample = selected }
             } catch is CancellationError { } catch { issue = historyText("Could not read history.") }
         }
@@ -320,13 +329,13 @@ private struct ConnectionRecordingDetail: View {
         #endif
     }
 
+    #if os(tvOS)
     private func selectPoint(_ direction: Int) {
         guard !points.isEmpty else { return }
-        let current = points.lastIndex { Double($0.elapsedMillis) <= elapsed } ?? 0
-        elapsed = Double(points[min(points.count - 1, max(0, current + direction))].elapsedMillis)
+        let current = points.lastIndex { $0.elapsedNanos <= selectedNanos } ?? 0
+        selectedNanos = points[min(points.count - 1, max(0, current + direction))].elapsedNanos
     }
-
-    #if !os(tvOS)
+    #else
     private func export(json: Bool) {
         Task {
             do {
