@@ -63,6 +63,13 @@ package protocol _Stream: StreamConvertible {
 }
 
 extension _Stream {
+    package func encodeVideo(_ sampleBuffer: CMSampleBuffer) {
+        guard let status = outgoing.append(video: sampleBuffer) else { return }
+        for output in outputs {
+            output.stream(self, didFailToEncodeVideoWithStatus: status)
+        }
+    }
+
     package func didReceive(_ buffer: CMSampleBuffer) {
         append(buffer)
     }

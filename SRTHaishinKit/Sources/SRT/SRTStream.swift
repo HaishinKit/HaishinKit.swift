@@ -116,7 +116,7 @@ public actor SRTStream {
         }
         Task {
             for await buffer in outgoing.videoInputStream {
-                outgoing.append(video: buffer)
+                encodeVideo(buffer)
             }
         }
         Task {

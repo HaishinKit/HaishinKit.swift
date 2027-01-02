@@ -65,9 +65,10 @@ final class VideoToolboxCodec {
 
     func setOutput(_ output: @escaping VideoCodecOutputHandler) { externalOutput = output }
 
-    func append(_ sampleBuffer: CMSampleBuffer) {
+    @discardableResult
+    func append(_ sampleBuffer: CMSampleBuffer) -> OSStatus? {
         guard isRunning else {
-            return
+            return nil
         }
         do {
             inputFormat = sampleBuffer.formatDescription
@@ -79,7 +80,7 @@ final class VideoToolboxCodec {
                 }
             }
             guard let session, let output = currentOutput else {
-                return
+                return nil
             }
             if sampleBuffer.formatDescription?.isCompressed == true {
                 try session.convert(sampleBuffer, output: output)
@@ -91,7 +92,10 @@ final class VideoToolboxCodec {
             }
         } catch {
             logger.warn(error)
+            guard sampleBuffer.formatDescription?.isCompressed != true else { return nil }
+            return (error as? VTSessionError)?.encoderRecoveryStatus
         }
+        return nil
     }
 
     private func encode(_ sampleBuffer: CMSampleBuffer, using session: any VTSessionConvertible, output: @escaping VideoCodecOutputHandler) throws {
@@ -99,8 +103,7 @@ final class VideoToolboxCodec {
             try session.convert(sampleBuffer, output: output)
         } catch let error as VTSessionError {
             // A codec service restart can invalidate the encoder without a media services notification.
-            if case .failedToConvert(let status) = error,
-               status == kVTVideoEncoderMalfunctionErr || status == kVTInvalidSessionErr {
+            if error.encoderRecoveryStatus != nil {
                 self.session = nil
                 invalidateSession = true
             }

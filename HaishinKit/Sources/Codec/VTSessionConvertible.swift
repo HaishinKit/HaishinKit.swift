@@ -6,6 +6,13 @@ enum VTSessionError: Swift.Error {
     case failedToCreate(status: OSStatus)
     case failedToPrepare(status: OSStatus)
     case failedToConvert(status: OSStatus)
+
+    /// Only frame submission failures that require replacing the compression session.
+    var encoderRecoveryStatus: OSStatus? {
+        guard case .failedToConvert(let status) = self,
+              status == kVTVideoEncoderMalfunctionErr || status == kVTInvalidSessionErr else { return nil }
+        return status
+    }
 }
 
 protocol VTSessionConvertible {
