@@ -132,16 +132,10 @@ actor HTTPSession: StreamSession, StreamSessionStatisticsProvider {
         let peerConnection = try RTCPeerConnection(configuration)
         let source = eventSource
         let attempt = source.attemptId
-        let started = mode == .publish ? "publish_started" : "playback_started"
+        let mode = mode
         peerConnection.observeStatisticsState { state, timestamp in
             guard let attempt else { return }
-            if state == .connected {
-                source.emit("connection_success", timestamp: timestamp, attemptId: attempt)
-                source.emit(started, timestamp: timestamp, attemptId: attempt)
-            }
-            if state == .disconnected || state == .failed || state == .closed {
-                source.end(reason: "rtc_transport_closed", timestamp: timestamp, attemptId: attempt)
-            }
+            source.recordPeerState(state, mode: mode, attempt: attempt, timestamp: timestamp)
         }
         peerConnection.delegate = self
         switch mode {
@@ -156,6 +150,22 @@ actor HTTPSession: StreamSession, StreamSessionStatisticsProvider {
             receivingTracks.append(try peerConnection.addTrack(.video, stream: _stream))
         }
         return peerConnection
+    }
+}
+
+extension StreamSessionEventSource {
+    func recordPeerState(_ state: RTCPeerConnection.ConnectionState, mode: StreamSessionMode, attempt: String, timestamp: Int64) {
+        switch state {
+        case .connected:
+            // A peer may recover from a transient disconnect within the same attempt.
+            guard latestEvent?.name == "connection_attempt" else { return }
+            emit("connection_success", timestamp: timestamp, attemptId: attempt)
+            emit(mode == .publish ? "publish_started" : "playback_started", timestamp: timestamp, attemptId: attempt)
+        case .failed, .closed:
+            end(reason: "rtc_transport_closed", timestamp: timestamp, attemptId: attempt)
+        case .new, .connecting, .disconnected:
+            break
+        }
     }
 }
 

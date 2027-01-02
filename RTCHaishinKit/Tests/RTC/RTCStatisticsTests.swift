@@ -1,8 +1,24 @@
 import Foundation
+import HaishinKit
 import Testing
 @testable import RTCHaishinKit
 
 @Suite struct RTCStatisticsTests {
+    @Test func temporaryDisconnectKeepsTheAttemptWithoutStartingAnotherPoll() throws {
+        let source = StreamSessionEventSource()
+        let attempt = source.begin()
+        source.recordPeerState(.connected, mode: .publish, attempt: attempt, timestamp: 1)
+        let started = try #require(source.latestEvent)
+        #expect(started.name == "publish_started")
+        source.recordPeerState(.disconnected, mode: .publish, attempt: attempt, timestamp: 2)
+        #expect(source.attemptId == attempt)
+        source.recordPeerState(.connected, mode: .publish, attempt: attempt, timestamp: 3)
+        #expect(source.latestEvent == started)
+        source.recordPeerState(.failed, mode: .publish, attempt: attempt, timestamp: 4)
+        #expect(source.attemptId == nil)
+        #expect(source.latestEvent?.name == "session_closed")
+    }
+
     @Test func countsRTPAndIgnoresOtherSSRCLossReports() throws {
         let counter = RTCStatisticsCounter(time: 0)
         let packet = Data([0x80, 98, 0, 1, 0, 0, 0, 1, 0x12, 0x34, 0x56, 0x78, 9])

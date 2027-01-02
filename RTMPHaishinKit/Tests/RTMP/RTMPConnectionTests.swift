@@ -94,8 +94,8 @@ import Testing
         _ = await secondAttempt.result
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func disconnectWhileWaitingForPlayClosesSessionAttempt() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func disconnectWhileWaitingForPlayClosesSessionAttempt(acknowledgePlay: Bool) async throws {
         let queue = DispatchQueue(label: "RTMPConnectionTests.play")
         let (listener, peers, url) = try await listen(on: queue)
         defer { listener.cancel() }
@@ -109,11 +109,15 @@ import Testing
         defer { peer.cancel() }
         let size = RTMPHandshake.sigSize
         try await receive(1 + size, from: peer)
+        // A second caller during the handshake must leave the pending attempt intact.
+        let original = try #require(await session.latestSessionEvent())
+        try await session.connect {}
+        #expect(await session.latestSessionEvent() == original)
         var handshake = Data(count: 1 + 2 * size)
         handshake[0] = RTMPHandshake.protocolVersion
         try await send(handshake, to: peer)
         try await receive(size, from: peer)
-        // Respond to connect and createStream, then drop the socket before Play.Start.
+        // Respond to connect and createStream before exercising both sides of Play.Start.
         let buffer = RTMPChunkBuffer()
         for transaction in 1...2 {
             let command = Data((transaction == 1 ? "connect" : "createStream").utf8)
@@ -131,11 +135,28 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(await stream.readyState == .play)
-        peer.cancel()
-        await #expect(throws: (any Error).self) { try await attempt.value }
+        if acknowledgePlay {
+            let start = RTMPCommandMessage(streamId: 1, transactionId: 0, objectEncoding: .amf0,
+                                           commandName: "onStatus", commandObject: nil,
+                                           arguments: [["level": "status", "code": "NetStream.Play.Start"] as AMFObject])
+            for chunk in buffer.putMessage(.zero, chunkStreamId: RTMPChunkStreamId.command.rawValue, message: start) {
+                try await send(chunk, to: peer)
+            }
+            try await attempt.value
+            peer.cancel()
+            // A lost peer cannot acknowledge closeStream. Allow the existing request timeout.
+            let deadline = ContinuousClock.now.advanced(by: .milliseconds(Int(RTMPConnection.defaultRequestTimeout) + 3000))
+            while await session.latestSessionEvent()?.name != "session_closed", ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        } else {
+            peer.cancel()
+            await #expect(throws: (any Error).self) { try await attempt.value }
+        }
         let last = await session.latestSessionEvent()
+        #expect(last?.attemptId == original.attemptId)
         #expect(last?.name == "session_closed")
-        #expect(last?.reason == "publication_failed")
+        #expect(last?.reason == (acknowledgePlay ? "transport_closed" : "publication_failed"))
     }
 
     @Test(.timeLimit(.minutes(1)))

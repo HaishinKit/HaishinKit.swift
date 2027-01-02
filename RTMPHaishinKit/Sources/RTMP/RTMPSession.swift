@@ -17,6 +17,7 @@ actor RTMPSession: StreamSession, StreamSessionStatisticsProvider, StreamSession
 
     private let uri: RTMPURL
     private let mode: StreamSessionMode
+    private var isConnecting = false
     private var retryCount: Int = 0
     private let eventSource = StreamSessionEventSource()
 
@@ -68,10 +69,16 @@ actor RTMPSession: StreamSession, StreamSessionStatisticsProvider, StreamSession
     }
 
     func connect(_ disconnected: @Sendable @escaping () -> Void) async throws {
-        guard await connection.connected == false else {
-            return
-        }
+        // Claim the attempt before the first suspension. Only its own retries may replace it.
+        guard !isConnecting, _readyState.value != .closing else { return }
+        isConnecting = true
+        defer { isConnecting = false }
+        guard await connection.connected == false else { return }
         _readyState.value = .connecting
+        try await connectWithRetry(disconnected)
+    }
+
+    private func connectWithRetry(_ disconnected: @Sendable @escaping () -> Void) async throws {
         let attempt = eventSource.begin()
         let source = eventSource
         await connection.setMediaWriteObserver { timestamp in source.mediaWritten(attemptId: attempt, timestamp: timestamp) }
@@ -88,10 +95,18 @@ actor RTMPSession: StreamSession, StreamSessionStatisticsProvider, StreamSession
                 throw error
             }
             // It is being delayed using backoff for congestion control.
-            try await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(retryCount))) * 1_000_000_000)
+            do {
+                try await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(retryCount))) * 1_000_000_000)
+            } catch {
+                retryCount = 0
+                _readyState.value = .closed
+                throw error
+            }
             retryCount += 1
-            return try await connect(disconnected)
+            return try await connectWithRetry(disconnected)
         }
+        // Buffer a peer close that arrives immediately after the stream start response.
+        let statuses = await connection.status
         do {
             retryCount = 0
             switch mode {
@@ -114,12 +129,14 @@ actor RTMPSession: StreamSession, StreamSessionStatisticsProvider, StreamSession
             throw error
         }
         disconnctedTask = Task {
-            for await event in await connection.status {
+            for await event in statuses {
                 switch event.code {
                 case RTMPConnection.Code.connectClosed.rawValue:
+                    guard !Task.isCancelled, eventSource.attemptId == attempt else { return }
                     eventSource.end(reason: "transport_closed", attemptId: attempt)
                     _readyState.value = .closed
                     disconnected()
+                    return
                 default:
                     break
                 }
