@@ -145,15 +145,18 @@ actor RTMPSession: StreamSession, StreamSessionStatisticsProvider, StreamSession
     }
 
     func close() async throws {
-        guard await connection.connected else {
+        guard await connection.connected, _readyState.value != .closing else {
             return
         }
         _readyState.value = .closing
         eventSource.requestClose()
-        defer { eventSource.end(reason: "client_closed") }
+        defer {
+            // The receive loop may have started tearing down the transport first.
+            eventSource.end(reason: "client_closed")
+            retryCount = 0
+            _readyState.value = .closed
+        }
         disconnctedTask = nil
         try await connection.close()
-        retryCount = 0
-        _readyState.value = .closed
     }
 }

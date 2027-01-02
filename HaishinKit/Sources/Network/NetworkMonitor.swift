@@ -26,14 +26,13 @@ package final actor NetworkMonitor {
             currentQueueBytesOut: report.queueBytesOut,
             currentBytesInPerSecond: Int(clamping: Int64(min(Double(Int64.max).nextDown, value.receiveBitrate / 8))),
             currentBytesOutPerSecond: Int(clamping: Int64(min(Double(Int64.max).nextDown, value.sendBitrate / 8))))
+        let congested = previousQueueBytesOut.count == 2 &&
+            previousQueueBytesOut[0] < previousQueueBytesOut[1] &&
+            previousQueueBytesOut[1] < report.queueBytesOut
         if resetInterval {
             previousQueueBytesOut.append(report.queueBytesOut)
-            if previousQueueBytesOut.count > 3 { previousQueueBytesOut.removeFirst() }
+            if previousQueueBytesOut.count > 2 { previousQueueBytesOut.removeFirst() }
         }
-        if previousQueueBytesOut.count == 3,
-           previousQueueBytesOut[0] < previousQueueBytesOut[1], previousQueueBytesOut[1] < previousQueueBytesOut[2] {
-            return .publishInsufficientBWOccured(report: event)
-        }
-        return .status(report: event)
+        return congested ? .publishInsufficientBWOccured(report: event) : .status(report: event)
     }
 }

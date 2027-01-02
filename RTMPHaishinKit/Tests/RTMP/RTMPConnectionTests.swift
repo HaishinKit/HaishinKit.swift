@@ -94,8 +94,12 @@ import Testing
         _ = await secondAttempt.result
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func disconnectWhileWaitingForPlayClosesSessionAttempt(acknowledgePlay: Bool) async throws {
+    enum DisconnectTiming: CaseIterable {
+        case beforePlayStart, afterPlayStart, whileClosing
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: DisconnectTiming.allCases)
+    func disconnectWhileWaitingForPlayClosesSessionAttempt(timing: DisconnectTiming) async throws {
         let queue = DispatchQueue(label: "RTMPConnectionTests.play")
         let (listener, peers, url) = try await listen(on: queue)
         defer { listener.cancel() }
@@ -135,7 +139,7 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(await stream.readyState == .play)
-        if acknowledgePlay {
+        if timing != .beforePlayStart {
             let start = RTMPCommandMessage(streamId: 1, transactionId: 0, objectEncoding: .amf0,
                                            commandName: "onStatus", commandObject: nil,
                                            arguments: [["level": "status", "code": "NetStream.Play.Start"] as AMFObject])
@@ -146,6 +150,17 @@ import Testing
             peer.cancel()
             // A lost peer cannot acknowledge closeStream. Allow the existing request timeout.
             let deadline = ContinuousClock.now.advanced(by: .milliseconds(Int(RTMPConnection.defaultRequestTimeout) + 3000))
+            if timing == .whileClosing {
+                while await stream.readyState != .idle, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                // The stream is idle but the receive loop is still waiting for closeStream.
+                await #expect(throws: RTMPConnection.Error.self) { try await session.close() }
+                while await session.connected, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                try #require(await !session.connected)
+            }
             while await session.latestSessionEvent()?.name != "session_closed", ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))
             }
@@ -156,7 +171,22 @@ import Testing
         let last = await session.latestSessionEvent()
         #expect(last?.attemptId == original.attemptId)
         #expect(last?.name == "session_closed")
-        #expect(last?.reason == (acknowledgePlay ? "transport_closed" : "publication_failed"))
+        switch timing {
+        case .beforePlayStart:
+            #expect(last?.reason == "publication_failed")
+        case .afterPlayStart:
+            #expect(last?.reason == "transport_closed")
+        case .whileClosing:
+            #expect(last?.reason == "client_closed")
+            let reconnect = Task { try await session.connect {} }
+            let next = try #require(await connections.next())
+            next.start(queue: queue)
+            defer { next.cancel() }
+            try await receive(1 + size, from: next)
+            #expect(await session.latestSessionEvent()?.attemptId != original.attemptId)
+            next.cancel()
+            _ = await reconnect.result
+        }
     }
 
     @Test(.timeLimit(.minutes(1)))

@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import HaishinKit
 
@@ -143,6 +144,28 @@ import Testing
         #expect(rows.last?["type"] as? String == "end")
         #expect((rows.last?["elapsedNanos"] as? NSNumber)?.int64Value == 1_123_456_789)
         #expect(try await store.export(id).prefix(16) == Data("SQLite format 3\0".utf8))
+    }
+
+    @Test func sqliteReadErrorsCannotProducePartialExportsOrEmptyResults() async throws {
+        let directory = try temporary()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let id = UUID().uuidString
+        let file = directory.appendingPathComponent(id).appendingPathExtension("sqlite")
+        // Force a runtime error in sqlite3_step after successfully preparing each query.
+        let schema = """
+        PRAGMA user_version = 1;
+        CREATE VIEW records AS SELECT 1 AS sequence, 0 AS timestamp_ms, 0 AS elapsed_ns,
+            'id' AS attempt_id, 0 AS send_bitrate, 'sample' AS record_type, '{}' AS payload_json
+            WHERE abs(-9223372036854775808) > 0;
+        """
+        var db: OpaquePointer?
+        try #require(sqlite3_open(file.path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        try #require(sqlite3_exec(db, schema, nil, nil, nil) == SQLITE_OK)
+        let store = StreamSessionRecordingStore(directory: directory)
+        await #expect(throws: StreamSessionRecordingStore.Error.unavailable) { try await store.exportJSONLines(id) }
+        await #expect(throws: StreamSessionRecordingStore.Error.unavailable) { try await store.sampleAt(id) }
+        await #expect(throws: StreamSessionRecordingStore.Error.unavailable) { try await store.points(id) }
     }
 
     @Test func retentionAndPayloadCapKeepLiveReadsAvailable() async throws {

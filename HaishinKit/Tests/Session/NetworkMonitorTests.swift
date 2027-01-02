@@ -20,9 +20,15 @@ import Testing
         else { Issue.record("Expected status") }
         await reporter.set(sent: 1600, queued: 20, time: 7_000_000_000)
         _ = try await monitor.collect(resetInterval: true)
+        await reporter.set(sent: 1800, queued: 30, time: 8_000_000_000)
+        let rising = try #require(try await monitor.collect(resetInterval: false))
+        if case .publishInsufficientBWOccured = rising {} else { Issue.record("Peek must include the current queue") }
         await reporter.set(sent: 2100, queued: 30, time: 9_000_000_000)
         let congested = try #require(try await monitor.collect(resetInterval: true))
         if case .publishInsufficientBWOccured = congested {} else { Issue.record("Expected three rising queue samples") }
+        await reporter.set(sent: 2200, queued: 0, time: 9_500_000_000)
+        let drained = try #require(try await monitor.collect(resetInterval: false))
+        if case .status = drained {} else { Issue.record("An empty queue is no longer congested") }
         await reporter.set(sent: 1, queued: 0, time: 10_000_000_000)
         #expect(try await monitor.collect(resetInterval: false) == nil)
     }

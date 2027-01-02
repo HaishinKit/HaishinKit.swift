@@ -129,10 +129,14 @@ actor SRTSession: StreamSession, StreamSessionStatisticsProvider, StreamSessionM
         case .publish:
             await _stream.publish()
         }
+        // Stream setup can return idle if the peer closes while input is draining.
+        let state = await _stream.readyState
         try Task.checkCancellation()
         transitionTask = nil
         _readyState.value = .open
-        eventSource.emit(mode == .publish ? "publish_started" : "playback_started")
+        if state == (mode == .publish ? .publishing : .playing) {
+            eventSource.emit(mode == .publish ? "publish_started" : "playback_started")
+        }
         statusTask = Task { [weak self] in
             for await status in statuses where status == .closed {
                 await self?.didDisconnect(disconnected)

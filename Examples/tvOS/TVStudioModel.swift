@@ -292,7 +292,9 @@ final class TVStudioModel: ObservableObject {
                 }
                 if direction == .send { await history.event("connection_success") }
                 if direction == .receive { await stream.play() } else { await stream.publish() }
-                if direction == .send { await history.event("publish_started") }
+                if direction == .send, await stream.readyState == .publishing, run == generation, !Task.isCancelled {
+                    await history.event("publish_started")
+                }
                 guard run == generation, !Task.isCancelled else {
                     await stream.close()
                     return

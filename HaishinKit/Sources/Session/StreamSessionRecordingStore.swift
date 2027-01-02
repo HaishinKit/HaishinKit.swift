@@ -216,7 +216,7 @@ public actor StreamSessionRecordingStore {
         try files().filter { active[$0.deletingPathExtension().lastPathComponent.lowercased()] == nil }.compactMap { file in
             try? withDatabase(file.deletingPathExtension().lastPathComponent) { db in
                 let query = try db.prepare("SELECT recording_id,started_at_ms,duration_ms,protocol,video_codec,status,sample_count,bitrate_sum,peak_bitrate,limited FROM recordings")
-                guard sqlite3_step(query.pointer) == SQLITE_ROW else { throw Error.invalidArchive }
+                guard try query.nextRow() else { throw Error.invalidArchive }
                 let id = query.text(0)
                 guard id == file.deletingPathExtension().lastPathComponent else { throw Error.invalidArchive }
                 let count = sqlite3_column_int64(query.pointer, 6)
@@ -236,7 +236,7 @@ public actor StreamSessionRecordingStore {
         try withDatabase(id) { db in
             let query = try db.prepare("SELECT elapsed_ns,send_bitrate,attempt_id FROM records WHERE record_type='sample' ORDER BY elapsed_ns,sequence")
             var result: [StreamSessionRatePoint] = []
-            while sqlite3_step(query.pointer) == SQLITE_ROW {
+            while try query.nextRow() {
                 result.append(.init(elapsedNanos: sqlite3_column_int64(query.pointer, 0), bitrate: sqlite3_column_double(query.pointer, 1), attemptId: query.text(2)))
             }
             guard result.count > 300 else { return result }
@@ -256,7 +256,7 @@ public actor StreamSessionRecordingStore {
     public func sampleAt(_ id: String, elapsedNanos: Int64 = Int64.max) throws -> StreamSessionRecordedSample? {
         try withDatabase(id) { db in
             let query = try db.prepare("SELECT timestamp_ms,elapsed_ns,payload_json FROM records WHERE record_type='sample' AND elapsed_ns<=? ORDER BY elapsed_ns DESC,sequence DESC LIMIT 1", [elapsedNanos])
-            guard sqlite3_step(query.pointer) == SQLITE_ROW else { return nil }
+            guard try query.nextRow() else { return nil }
             let wrapper = try JSONDecoder().decode(SamplePayload.self, from: Data(query.text(2).utf8))
             return .init(timestampMillis: sqlite3_column_int64(query.pointer, 0), elapsedNanos: sqlite3_column_int64(query.pointer, 1), statistics: wrapper.statistics)
         }
@@ -270,7 +270,7 @@ public actor StreamSessionRecordingStore {
         try withDatabase(id) { db in
             let query = try db.prepare("SELECT timestamp_ms,elapsed_ns,attempt_id,payload_json FROM records WHERE record_type='event' ORDER BY elapsed_ns DESC,sequence DESC LIMIT 200")
             var result: [StreamSessionRecordedEvent] = []
-            while sqlite3_step(query.pointer) == SQLITE_ROW {
+            while try query.nextRow() {
                 let wrapper = try JSONDecoder().decode(EventPayload.self, from: Data(query.text(3).utf8))
                 result.append(.init(timestampMillis: sqlite3_column_int64(query.pointer, 0), elapsedNanos: sqlite3_column_int64(query.pointer, 1), attemptId: query.text(2), name: wrapper.event, reason: wrapper.reason))
             }
@@ -295,7 +295,7 @@ public actor StreamSessionRecordingStore {
         try withDatabase(id) { db in
             let query = try db.prepare("SELECT payload_json FROM records ORDER BY elapsed_ns,sequence")
             var data = Data()
-            while sqlite3_step(query.pointer) == SQLITE_ROW { data.append(contentsOf: (query.text(0) + "\n").utf8) }
+            while try query.nextRow() { data.append(contentsOf: (query.text(0) + "\n").utf8) }
             return data
         }
     }
@@ -397,12 +397,12 @@ private final class RecordingDatabase {
     }
     func scalar(_ sql: String, _ values: [Any?] = []) throws -> Int64 {
         let query = try prepare(sql, values)
-        guard sqlite3_step(query.pointer) == SQLITE_ROW else { throw StreamSessionRecordingStore.Error.invalidArchive }
+        guard try query.nextRow() else { throw StreamSessionRecordingStore.Error.invalidArchive }
         return sqlite3_column_int64(query.pointer, 0)
     }
     func double(_ sql: String) throws -> Double {
         let query = try prepare(sql)
-        guard sqlite3_step(query.pointer) == SQLITE_ROW else { throw StreamSessionRecordingStore.Error.invalidArchive }
+        guard try query.nextRow() else { throw StreamSessionRecordingStore.Error.invalidArchive }
         return sqlite3_column_double(query.pointer, 0)
     }
     func transaction(_ action: () throws -> Void) throws {
@@ -436,5 +436,14 @@ private final class RecordingStatement {
         completed = true
     }
     deinit { if let handle { sqlite3_finalize(handle) } }
+    func nextRow() throws -> Bool {
+        switch sqlite3_step(pointer) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        case SQLITE_CORRUPT, SQLITE_NOTADB: throw StreamSessionRecordingStore.Error.invalidArchive
+        default: throw StreamSessionRecordingStore.Error.unavailable
+        }
+    }
+
     func text(_ column: Int32) -> String { sqlite3_column_text(pointer, column).map { String(cString: $0) } ?? "" }
 }
