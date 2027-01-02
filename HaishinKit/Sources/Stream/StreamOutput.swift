@@ -2,7 +2,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
-/// Receives local capture and decoded playback buffers and video encoder failures.
+/// Receives local capture buffers, decoded playback buffers, and stream errors.
 public protocol StreamOutput: AnyObject, Sendable {
     /// Receives an audio buffer supplied by capture or playback.
     /// - Parameters:
@@ -17,20 +17,19 @@ public protocol StreamOutput: AnyObject, Sendable {
     ///   - stream: The stream providing the sample.
     ///   - video: The delivered video sample buffer.
     func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer)
-    /// Reports a failed video frame submission that discarded the VideoToolbox encoder session.
+
+    /// Reports a stream processing failure.
     ///
-    /// Called synchronously on the publishing stream's actor once per failed submission.
-    /// Return promptly. HaishinKit attempts to create a session on the next video input.
-    /// A failure does not imply a system-wide reset or guarantee successful recovery.
-    /// Session creation, decoding and asynchronous output errors are excluded.
-    /// The default implementation ignores the event.
+    /// Called synchronously on the publishing stream's actor once per failed video
+    /// submission that triggers encoder recovery. Return promptly to avoid delaying
+    /// the next frame. The default implementation ignores the event.
     /// - Parameters:
-    ///   - stream: The stream whose video encoder failed.
-    ///   - status: The VideoToolbox status, either `kVTVideoEncoderMalfunctionErr` or `kVTInvalidSessionErr`.
-    func stream(_ stream: some StreamConvertible, didFailToEncodeVideoWithStatus status: OSStatus)
+    ///   - stream: The stream that encountered the failure.
+    ///   - error: The failure and its underlying status.
+    func stream(_ stream: some StreamConvertible, didFailWithError error: StreamError)
 }
 
 extension StreamOutput {
-    /// Ignores video encoder failures for outputs that only consume media buffers.
-    public func stream(_ stream: some StreamConvertible, didFailToEncodeVideoWithStatus status: OSStatus) {}
+    /// Ignores stream errors for outputs that only consume media buffers.
+    public func stream(_ stream: some StreamConvertible, didFailWithError error: StreamError) {}
 }

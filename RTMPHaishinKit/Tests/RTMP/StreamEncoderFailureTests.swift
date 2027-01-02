@@ -25,7 +25,11 @@ import VideoToolbox
 
         var senders: [ObjectIdentifier] = []
         var statuses: [OSStatus] = []
-        for await (sender, status) in output.events.stream {
+        for await (sender, error) in output.events.stream {
+            guard case .videoCodec(.encode, let status) = error else {
+                Issue.record("Expected a video encoding failure")
+                continue
+            }
             senders.append(sender)
             statuses.append(status)
         }
@@ -36,10 +40,10 @@ import VideoToolbox
     }
 
     private final class Output: StreamOutput {
-        let events = AsyncStream<(ObjectIdentifier, OSStatus)>.makeStream()
+        let events = AsyncStream<(ObjectIdentifier, StreamError)>.makeStream()
 
-        func stream(_ stream: some StreamConvertible, didFailToEncodeVideoWithStatus status: OSStatus) {
-            events.continuation.yield((ObjectIdentifier(stream), status))
+        func stream(_ stream: some StreamConvertible, didFailWithError error: StreamError) {
+            events.continuation.yield((ObjectIdentifier(stream), error))
         }
 
         func stream(_ stream: some StreamConvertible, didOutput video: CMSampleBuffer) {}
