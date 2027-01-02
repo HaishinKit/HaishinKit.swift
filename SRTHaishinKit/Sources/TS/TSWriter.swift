@@ -68,8 +68,8 @@ final class TSWriter {
         }
         return false
     }
-    private var videoTimeStamp: CMTime = .invalid
-    private var audioTimeStamp: CMTime = .invalid
+    // One origin for both tracks: a separate one each would hide the time between their first samples.
+    private var startTimeStamp: CMTime = .invalid
     private var clockTimeStamp: CMTime = .zero
     private var segmentDuration: Double = TSWriter.defaultSegmentDuration
     private var rotatedTimeStamp: CMTime = .zero
@@ -91,13 +91,10 @@ final class TSWriter {
         guard let audioBuffer = audioBuffer as? AVAudioCompressedBuffer, canWriteFor else {
             return
         }
-        if audioTimeStamp == .invalid {
-            audioTimeStamp = when.makeTime()
-            if pcrPID == TSWriter.defaultAudioPID {
-                clockTimeStamp = audioTimeStamp
-            }
+        guard start(at: when.makeTime()) else {
+            return
         }
-        if var pes = PacketizedElementaryStream(audioBuffer, when: when, timeStamp: audioTimeStamp) {
+        if var pes = PacketizedElementaryStream(audioBuffer, when: when, timeStamp: startTimeStamp) {
             pes.streamID = 192
             writePacketizedElementaryStream(
                 TSWriter.defaultAudioPID,
@@ -115,13 +112,10 @@ final class TSWriter {
         }
         switch sampleBuffer.formatDescription?.mediaType {
         case .video:
-            if videoTimeStamp == .invalid {
-                videoTimeStamp = sampleBuffer.presentationTimeStamp
-                if pcrPID == Self.defaultVideoPID {
-                    clockTimeStamp = videoTimeStamp
-                }
+            guard start(at: sampleBuffer.presentationTimeStamp) else {
+                return
             }
-            if var pes = PacketizedElementaryStream(sampleBuffer, timeStamp: videoTimeStamp) {
+            if var pes = PacketizedElementaryStream(sampleBuffer, timeStamp: startTimeStamp) {
                 let timestamp = sampleBuffer.decodeTimeStamp == .invalid ?
                     sampleBuffer.presentationTimeStamp : sampleBuffer.decodeTimeStamp
                 pes.streamID = 224
@@ -147,12 +141,20 @@ final class TSWriter {
         pat.programs.removeAll()
         pat.programs = [1: Self.defaultPMTPID]
         pmt = TSProgramMap()
-        videoTimeStamp = .invalid
-        audioTimeStamp = .invalid
+        startTimeStamp = .invalid
         clockTimeStamp = .zero
         rotatedTimeStamp = .zero
         expectedMedias.removeAll()
         continuation = nil
+    }
+
+    /// The first sample sets the origin. Returns false for a sample from before it, which has no valid timestamp.
+    private func start(at timeStamp: CMTime) -> Bool {
+        if startTimeStamp == .invalid {
+            startTimeStamp = timeStamp
+            clockTimeStamp = timeStamp
+        }
+        return startTimeStamp <= timeStamp
     }
 
     private func writePacketizedElementaryStream(_ PID: UInt16, PES: PacketizedElementaryStream, timeStamp: CMTime, randomAccessIndicator: Bool) {
@@ -218,7 +220,7 @@ final class TSWriter {
         var PCR: UInt64?
         let duration: Double = timestamp.seconds - clockTimeStamp.seconds
         if pcrPID == PID && 0.02 <= duration {
-            PCR = UInt64((timestamp.seconds - (PID == Self.defaultVideoPID ? videoTimeStamp : audioTimeStamp).seconds) * TSTimestamp.resolution)
+            PCR = UInt64((timestamp.seconds - startTimeStamp.seconds) * TSTimestamp.resolution)
             clockTimeStamp = timestamp
         }
         var packets: [TSPacket] = []
