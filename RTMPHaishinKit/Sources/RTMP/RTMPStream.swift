@@ -456,7 +456,7 @@ public actor RTMPStream {
             }
             Task {
                 for await video in outgoing.videoInputStream {
-                    outgoing.append(video: video)
+                    encodeVideo(video)
                 }
             }
             return response

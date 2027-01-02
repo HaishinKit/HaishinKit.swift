@@ -62,8 +62,9 @@ final class VideoCodec {
         self.settings = settings
     }
 
-    func append(_ sample: CMSampleBuffer) {
-        guard running, let continuation else { return }
+    @discardableResult
+    func append(_ sample: CMSampleBuffer) -> OSStatus? {
+        guard running, let continuation else { return nil }
         do {
             if sample.formatDescription?.isCompressed == true {
                 guard let format = sample.formatDescription else { throw VideoCodecError.invalidInput }
@@ -82,7 +83,7 @@ final class VideoCodec {
                 if strategy == nil || decodingCodec != nil { try configure(settings) }
                 guard let strategy else { throw VideoCodecError.notRegistered }
                 if settings.frameInterval > 0, let lastPresentationTime,
-                   sample.presentationTimeStamp.seconds - lastPresentationTime.seconds < settings.frameInterval { return }
+                   sample.presentationTimeStamp.seconds - lastPresentationTime.seconds < settings.frameInterval { return nil }
                 try strategy.convert(sample, output: outputHandler(for: .encode, continuation))
                 lastPresentationTime = sample.presentationTimeStamp
             } else {
@@ -92,9 +93,14 @@ final class VideoCodec {
                 }
                 legacy.startRunning()
                 legacy.setOutput(outputHandler(for: .encode, continuation))
-                legacy.append(sample)
+                return legacy.append(sample)
             }
-        } catch { logger.warn("Video codec conversion failed:", error) }
+        } catch {
+            logger.warn("Video codec conversion failed:", error)
+            guard sample.formatDescription?.isCompressed != true else { return nil }
+            return (error as? VTSessionError)?.encoderRecoveryStatus
+        }
+        return nil
     }
 
     func startRunning() { guard !running else { return }; running = true }

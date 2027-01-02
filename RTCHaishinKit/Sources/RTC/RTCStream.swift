@@ -93,7 +93,7 @@ public actor RTCStream {
             Task {
                 for await video in videoInput {
                     guard !Task.isCancelled else { break }
-                    outgoing.append(video: video)
+                    encodeVideo(video)
                 }
             }
         ]

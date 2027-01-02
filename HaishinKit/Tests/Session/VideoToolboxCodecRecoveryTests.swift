@@ -40,7 +40,7 @@ import VideoToolbox
         if registered {
             try codec.convert(first, output: output)
         } else {
-            codec.append(first)
+            #expect(codec.append(first) == nil)
         }
         #expect(creations == 1)
         #expect(failed.conversionCount == 1)
@@ -55,7 +55,7 @@ import VideoToolbox
                 #expect(actual == status)
             }
         } else {
-            codec.append(second)
+            #expect(codec.append(second) == (status == kVTParameterErr ? nil : status))
         }
         #expect(creations == 1)
         #expect(failed.conversionCount == 2)
@@ -69,7 +69,7 @@ import VideoToolbox
         if registered {
             try codec.convert(third, output: output)
         } else {
-            codec.append(third)
+            #expect(codec.append(third) == nil)
         }
 
         #expect(creations == (recoverableSessionFailure ? 2 : 1))
@@ -100,9 +100,9 @@ import VideoToolbox
         codec.startRunning()
         defer { codec.stopRunning() }
         let base = try #require(CMVideoSampleBufferFactory.makeSampleBuffer(width: 64, height: 64))
-        codec.append(try retime(base, frame: 1))
+        #expect(try codec.append(retime(base, frame: 1)) == kVTVideoEncoderMalfunctionErr)
         #expect(failed.invalidated)
-        codec.append(try retime(base, frame: 2))
+        #expect(try codec.append(retime(base, frame: 2)) == nil)
         #expect(codec.session == nil)
         #expect(attempts == 2)
         let third = try retime(base, frame: 3)

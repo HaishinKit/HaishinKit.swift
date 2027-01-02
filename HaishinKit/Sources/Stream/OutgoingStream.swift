@@ -92,8 +92,9 @@ package final class OutgoingStream {
         audioCodec.append(audioBuffer, when: when)
     }
 
-    /// Appends a video buffer.
-    package func append(video sampleBuffer: CMSampleBuffer) {
+    /// Returns the status if submitting the frame discarded the encoder session.
+    @discardableResult
+    package func append(video sampleBuffer: CMSampleBuffer) -> OSStatus? {
         videoCodec.append(sampleBuffer)
     }
 }
