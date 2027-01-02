@@ -10,6 +10,8 @@ struct FrameClock {
     private var targetDelay: TimeInterval?
     private var previousCapture: TimeInterval?
     private var capturePeriod: TimeInterval?
+    private var lastCameraInput: TimeInterval?
+    private var cameraIntervals = 0
 
     var deadline: TimeInterval {
         nextPresentationTimeStamp.seconds + delay
@@ -36,11 +38,17 @@ struct FrameClock {
 
     /// Sample the main input in host time. Never use a file's relative timeline
     /// or an old queued sample to schedule a live composition.
-    mutating func observe(capture: TimeInterval, arrival: TimeInterval) {
+    mutating func observe(capture: TimeInterval, arrival: TimeInterval, isCamera: Bool = false) {
         let latency = arrival - capture
-        guard (0...0.5).contains(latency) else { return }
+        guard (0...0.5).contains(latency) else {
+            lastCameraInput = nil
+            cameraIntervals = 0
+            return
+        }
         let previous = previousCapture
         previousCapture = capture
+        let cameraInterval = isCamera && lastCameraInput != nil
+        lastCameraInput = isCamera ? arrival : nil
         let period = duration.seconds
         guard let previous, capture > previous, capture - previous < 0.5 else {
             resetEstimates()
@@ -51,6 +59,7 @@ struct FrameClock {
         let samplePeriod = capture - previous
         let interval = capturePeriod.map { $0 + (samplePeriod - $0) / 8 } ?? samplePeriod
         capturePeriod = interval
+        cameraIntervals = cameraInterval ? min(8, cameraIntervals + 1) : 0
 
         // At matching rates draw just after the camera callback. Align to the
         // nearest output slot, keeping the previous choice near a slot boundary.
@@ -72,12 +81,25 @@ struct FrameClock {
 
     mutating func resetInput() {
         previousCapture = nil
+        lastCameraInput = nil
         resetEstimates()
     }
 
     private mutating func resetEstimates() {
         capturePeriod = nil
         targetDelay = nil
+        cameraIntervals = 0
+    }
+
+    /// Only a recent, rate-matched camera can justify delaying a repeated image.
+    /// Call after reserving the output timestamp so the wait cannot retime it.
+    func cameraWait(at now: TimeInterval) -> TimeInterval? {
+        let period = duration.seconds
+        guard cameraIntervals >= 8, let capturePeriod, let lastCameraInput,
+              abs(capturePeriod - period) <= period * 0.01,
+              now - lastCameraInput < 1.5 * period else { return nil }
+        let limit = min(0.005, period / 4)
+        return deadline - now > limit ? limit : nil
     }
 
     /// Advance directly to the most recent due slot after a slow render.
@@ -125,6 +147,7 @@ extension FrameClock {
         private var lastArrival: TimeInterval?
         private var validUntil = -TimeInterval.infinity
         private var waiter: AsyncStream<Void>.Continuation?
+        private var mainInputWaiter: AsyncStream<Void>.Continuation?
 
         func observe(arrival: TimeInterval, duration: CMTime) {
             // Allow for jitter at normal rates, and at least two capture periods
@@ -141,7 +164,30 @@ extension FrameClock {
         func reset() {
             lastArrival = nil
             validUntil = -.infinity
+            resumeMainInput()
             wake()
+        }
+
+        /// The render loop is the sole consumer. A timeout can only finish
+        /// its own signal, even when a new wait starts before the timer fires.
+        func waitForMainInput(for limit: TimeInterval) async {
+            let deadline = DispatchTime.now() + limit
+            let (stream, signal) = AsyncStream<Void>.makeStream()
+            mainInputWaiter = signal
+            let timer = DispatchSource.makeTimerSource(flags: .strict, queue: .global(qos: .userInitiated))
+            timer.setEventHandler { signal.finish() }
+            timer.schedule(deadline: deadline, leeway: .nanoseconds(0))
+            timer.activate()
+            defer {
+                timer.cancel()
+                mainInputWaiter = nil
+            }
+            var iterator = stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+
+        func resumeMainInput() {
+            mainInputWaiter?.finish()
         }
 
         func shouldWait(at now: TimeInterval) -> Bool {

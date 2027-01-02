@@ -99,11 +99,13 @@ import Testing
         let next = tick + duration
         let rendered = try await withPendingRender(screen, at: tick) { _ in
             screen.append(0, buffer: try sample(at: next + duration), isMainTrack: true)
+            #expect(screen.hasPendingMainInput)
             #expect(await screen.makeSampleBuffer(presentationTimeStamp: next, duration: duration) == nil)
         }
         #expect(rendered)
         #expect(counter.count == 0)
         _ = try #require(await screen.makeSampleBuffer(presentationTimeStamp: next, duration: duration))
+        #expect(!screen.hasPendingMainInput)
         #expect(counter.count == 1)
     }
 
